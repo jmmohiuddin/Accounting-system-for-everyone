@@ -162,6 +162,46 @@ and Exit Test (§4 below) are met — not when a new idea feels urgent enough to
 
 ---
 
+# IMPLEMENTATION METHODOLOGY: THE ELEVEN-STEP FEATURE PIPELINE (MANDATORY, added 2026-07-16)
+
+**The database and accounting engine are always the source of truth.** Every feature, from
+Phase 1 onward, is built as a complete vertical slice, in this exact order, never out of
+sequence and never with a later step started before an earlier one is done and verified:
+
+| #   | Step                    | What it means in this project                                                                                                                                                                                                |
+| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Database Schema**     | The Prisma models for this feature, including any raw-SQL trigger the Architecture requires (§2.2)                                                                                                                           |
+| 2   | **Database Migration**  | A real migration, generated and applied against an actual running PostgreSQL instance — not just an edited `schema.prisma`                                                                                                   |
+| 3   | **Database Tests**      | Tests that exercise the schema and any triggers directly against a live database — the Equity Change Rule and Two-Check Rule triggers (Architecture §7.2, §7.6) can only be meaningfully verified this way, never by mocking |
+| 4   | **Service Layer**       | The one code path allowed to construct journal entries for this feature (Development Specification §2.1)                                                                                                                     |
+| 5   | **API**                 | The versioned Fastify endpoint(s), API-first (§2.3)                                                                                                                                                                          |
+| 6   | **API Tests**           | Integration tests hitting the real endpoint (Fastify `.inject()` at minimum; against a live DB where the feature touches money)                                                                                              |
+| 7   | **WebSocket Events**    | The domain event(s) this feature broadcasts (§2.4) — e.g. `equity.updated`                                                                                                                                                   |
+| 8   | **UI**                  | Built only from the existing component library (Design System) — never a bespoke layout, and never started before steps 1–7 are working                                                                                      |
+| 9   | **UI Tests**            | Component/interaction tests for the new screen(s)                                                                                                                                                                            |
+| 10  | **Manual Verification** | The feature actually exercised end-to-end by a human (or an equivalent scripted walkthrough), not just green CI                                                                                                              |
+| 11  | **Documentation**       | This Development Specification (schema/phase notes) and, if a new UI pattern was needed, the Design System — updated in the same unit of work, not deferred                                                                  |
+
+**Do not build the UI first.** A feature with a beautiful screen and no working database
+trigger underneath it is not a feature — it's a mockup, and this project does not ship mockups.
+
+## Phase / Feature Completion Criteria
+
+No feature, and no Phase, is considered done until all four of the following are true:
+
+- **Working implementation** — all 11 steps above complete for that feature.
+- **Passing automated tests** — database, API, and UI test layers all green.
+- **Updated documentation** — this document (and the Design System, if applicable) reflects
+  what was actually built, not what was planned.
+- **Demonstration using realistic Nimikh financial scenarios** — the feature is exercised with
+  the same worked examples already defined in the Architecture (e.g. §6.1's Maruf ৳100,000
+  contribution/return, §7.1's ৳1,000,000 revenue / ৳200,000 expense allocation, §10.1's
+  Capital-Return-capped-by-losses example) — never synthetic "foo/bar/test123" data. The
+  Architecture's own worked examples are the test oracles; a feature isn't demonstrated until it
+  reproduces them exactly.
+
+---
+
 # 1. DATABASE SCHEMA
 
 **Engine:** PostgreSQL, single shared instance (Architecture §24 SEC-04 — hard constraint, do not build a sync/replica architecture). **ORM:** Prisma (see §2.2 for how database triggers are handled, since Prisma's schema file cannot author them directly).
