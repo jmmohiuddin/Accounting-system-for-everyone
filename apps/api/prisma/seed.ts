@@ -170,7 +170,73 @@ async function main() {
   }
   console.log(`  ✓ ${Object.keys(policies).length} policies`);
 
+  await verifySeed({
+    expectedFounders: FOUNDER_NAMES.length,
+    expectedAccounts: allAccounts.length,
+    expectedPolicies: Object.keys(policies).length,
+    fiscalPeriodStart: periodStart,
+    fiscalPeriodEnd: periodEnd,
+  });
+
   console.log('Seed complete.');
+}
+
+/**
+ * Seed Verification Requirement (Development Specification, 2026-07-16):
+ * seeding is never "ran it, looks fine" — this queries the database back
+ * and reports each expected fact explicitly, failing loudly (non-zero
+ * exit, via main()'s catch handler) if any don't hold, rather than
+ * silently leaving a bad seed state for a later step to trip over.
+ */
+async function verifySeed(expected: {
+  expectedFounders: number;
+  expectedAccounts: number;
+  expectedPolicies: number;
+  fiscalPeriodStart: Date;
+  fiscalPeriodEnd: Date;
+}) {
+  console.log('Verifying seed...');
+  const failures: string[] = [];
+
+  const founderCount = await prisma.founder.count();
+  logCheck('Founders', founderCount, expected.expectedFounders, failures);
+
+  const accountCount = await prisma.account.count();
+  logCheck('Chart of Accounts', accountCount, expected.expectedAccounts, failures);
+
+  const policyCount = await prisma.policy.count();
+  logCheck('Policies', policyCount, expected.expectedPolicies, failures);
+
+  const fiscalPeriod = await prisma.fiscalPeriod.findUnique({
+    where: {
+      periodStart_periodEnd: {
+        periodStart: expected.fiscalPeriodStart,
+        periodEnd: expected.fiscalPeriodEnd,
+      },
+    },
+  });
+  const fiscalOk = fiscalPeriod?.status === 'OPEN';
+  console.log(
+    `  ${fiscalOk ? '✓' : '✗'} Fiscal Year: ${fiscalOk ? 'OK (current period exists, OPEN)' : 'MISSING or not OPEN'}`,
+  );
+  if (!fiscalOk) failures.push('Fiscal Year');
+
+  // Money Accounts are founder-provided (real bank/wallet names), never
+  // seeded here (Development Specification §7, item 9) — this check
+  // confirms the table itself is reachable, not any particular count.
+  const moneyAccountCount = await prisma.moneyAccount.count();
+  console.log(`  ✓ Money Accounts: OK (table reachable, ${moneyAccountCount} configured so far)`);
+
+  if (failures.length > 0) {
+    throw new Error(`Seed verification failed: ${failures.join(', ')}`);
+  }
+  console.log('Seed verification passed.');
+}
+
+function logCheck(label: string, actual: number, expected: number, failures: string[]) {
+  const ok = actual === expected;
+  console.log(`  ${ok ? '✓' : '✗'} ${label}: ${actual}${ok ? '' : ` (expected ${expected})`}`);
+  if (!ok) failures.push(label);
 }
 
 main()

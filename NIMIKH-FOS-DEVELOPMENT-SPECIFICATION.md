@@ -168,22 +168,124 @@ and Exit Test (§4 below) are met — not when a new idea feels urgent enough to
 Phase 1 onward, is built as a complete vertical slice, in this exact order, never out of
 sequence and never with a later step started before an earlier one is done and verified:
 
-| #   | Step                    | What it means in this project                                                                                                                                                                                                |
-| --- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Database Schema**     | The Prisma models for this feature, including any raw-SQL trigger the Architecture requires (§2.2)                                                                                                                           |
-| 2   | **Database Migration**  | A real migration, generated and applied against an actual running PostgreSQL instance — not just an edited `schema.prisma`                                                                                                   |
-| 3   | **Database Tests**      | Tests that exercise the schema and any triggers directly against a live database — the Equity Change Rule and Two-Check Rule triggers (Architecture §7.2, §7.6) can only be meaningfully verified this way, never by mocking |
-| 4   | **Service Layer**       | The one code path allowed to construct journal entries for this feature (Development Specification §2.1)                                                                                                                     |
-| 5   | **API**                 | The versioned Fastify endpoint(s), API-first (§2.3)                                                                                                                                                                          |
-| 6   | **API Tests**           | Integration tests hitting the real endpoint (Fastify `.inject()` at minimum; against a live DB where the feature touches money)                                                                                              |
-| 7   | **WebSocket Events**    | The domain event(s) this feature broadcasts (§2.4) — e.g. `equity.updated`                                                                                                                                                   |
-| 8   | **UI**                  | Built only from the existing component library (Design System) — never a bespoke layout, and never started before steps 1–7 are working                                                                                      |
-| 9   | **UI Tests**            | Component/interaction tests for the new screen(s)                                                                                                                                                                            |
-| 10  | **Manual Verification** | The feature actually exercised end-to-end by a human (or an equivalent scripted walkthrough), not just green CI                                                                                                              |
-| 11  | **Documentation**       | This Development Specification (schema/phase notes) and, if a new UI pattern was needed, the Design System — updated in the same unit of work, not deferred                                                                  |
+| #   | Step                    | What it means in this project                                                                                                                                                                                                                 |
+| --- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Database Schema**     | The Prisma models for this feature, including any raw-SQL trigger the Architecture requires (§2.2)                                                                                                                                            |
+| 2   | **Database Migration**  | Generated, reviewed, approved, only then applied (Migration Review Rule below) — against a real running PostgreSQL instance, never just an edited `schema.prisma`. Proven reversible (Rollback Test Requirement below)                        |
+| 3   | **Database Tests**      | One dedicated suite per trigger (Per-Trigger Test Suite Rule below), directly against a live database — triggers can only be meaningfully verified this way, never by mocking. Seeding is self-verified (Seed Verification Requirement below) |
+| 4   | **Service Layer**       | The one code path allowed to construct journal entries for this feature (Development Specification §2.1)                                                                                                                                      |
+| 5   | **API**                 | The versioned Fastify endpoint(s), API-first (§2.3)                                                                                                                                                                                           |
+| 6   | **API Tests**           | Integration tests hitting the real endpoint (Fastify `.inject()` at minimum; against a live DB where the feature touches money)                                                                                                               |
+| 7   | **WebSocket Events**    | The domain event(s) this feature broadcasts (§2.4) — e.g. `equity.updated`                                                                                                                                                                    |
+| 8   | **UI**                  | Built only from the existing component library (Design System) — never a bespoke layout, and never started before steps 1–7 are working                                                                                                       |
+| 9   | **UI Tests**            | Component/interaction tests for the new screen(s)                                                                                                                                                                                             |
+| 10  | **Manual Verification** | The feature actually exercised end-to-end by a human (or an equivalent scripted walkthrough), not just green CI                                                                                                                               |
+| 11  | **Documentation**       | This Development Specification (schema/phase notes) and, if a new UI pattern was needed, the Design System — updated in the same unit of work, not deferred                                                                                   |
 
 **Do not build the UI first.** A feature with a beautiful screen and no working database
 trigger underneath it is not a feature — it's a mockup, and this project does not ship mockups.
+
+## Migration Review Rule (added 2026-07-16)
+
+No migration is ever blind-applied. Every migration goes through exactly this sequence:
+
+```
+Generated  →  Reviewed  →  Approved  →  Applied
+```
+
+- **Generated:** `prisma migrate dev --create-only` produces the migration SQL without applying
+  it. Any hand-written trigger SQL (`prisma/triggers.sql`) is inserted into the generated file at
+  this point.
+- **Reviewed:** the full SQL is read and understood before anything runs against the database —
+  every `CREATE`, every `ALTER`, every trigger, line by line.
+- **Approved:** for a financial system, this means the founder has seen and approved it, not just
+  that it compiles.
+- **Applied:** only then does the migration run against the live database (`prisma migrate dev`
+  without `--create-only`, or `prisma migrate deploy`).
+
+## Rollback Test Requirement (added 2026-07-16)
+
+Every migration is proven reversible before it's considered done — a financial system's schema
+history is not a place to discover irreversibility after the fact:
+
+```
+Apply  →  Rollback  →  Apply Again
+```
+
+Prisma does not auto-generate down-migrations, so each migration that isn't purely additive
+(anything with a `DROP`, a data transformation, or — as in Phase 1A's first migration — new
+triggers) ships with a hand-written rollback script alongside it. The test: apply the migration
+to a scratch database, run the rollback script, confirm the schema matches the pre-migration
+state exactly (via `prisma migrate diff` between the two), then re-apply the forward migration
+and confirm it succeeds cleanly a second time.
+
+## Seed Verification Requirement (added 2026-07-16)
+
+Seeding is never "ran it, looks fine." After every seed run, an automated verification step
+queries the database back and reports each expected fact explicitly — and fails loudly if any
+don't hold:
+
+```
+Founders          2
+Chart of Accounts OK (count matches expected)
+Policies          OK (count matches expected)
+Fiscal Year       OK (current period exists, OPEN)
+Money Accounts    OK (table reachable — count is founder-dependent, not asserted)
+```
+
+This lives in `prisma/seed.ts` itself (a `verifySeed()` step at the end of `main()`), not as a
+separate manual step someone might skip.
+
+## Trigger Numbering (added 2026-07-16)
+
+The four ledger integrity triggers (`apps/api/prisma/triggers.sql`) are numbered by **execution
+order in the codebase**, which is deliberately different from how the Architecture's prose
+refers to them in §7.2/§31 — the mapping is explicit here so the two numbering schemes are never
+confused:
+
+| Dev Spec / code (`trg_N_*`)        | What it enforces                   | Architecture's own name                |
+| ---------------------------------- | ---------------------------------- | -------------------------------------- |
+| **Trigger 1** — Journal Balance    | BR-01, debits == credits per entry | Unnumbered in Architecture §31's prose |
+| **Trigger 2** — Equity Change Rule | BR-24                              | Architecture's own **"Trigger 1"**     |
+| **Trigger 3** — Two-Check Rule     | BR-19, BR-25                       | Architecture's own **"Trigger 2"**     |
+| **Trigger 4** — Atomic Reversal    | BR-26                              | Architecture's own **"Trigger 3"**     |
+
+Four, not three: Journal Balance is a pre-existing Architecture promise (§31: "journal balance
+enforced at commit") that simply had no trigger number assigned to it until now — implementing
+it isn't new scope, numbering it is just bookkeeping hygiene for future maintenance.
+
+## Per-Trigger Test Suite Rule (added 2026-07-16)
+
+**Every trigger has its own dedicated automated test file. Never two triggers verified in one
+test.** Each suite covers four categories (Concurrency only where the trigger's logic actually
+depends on concurrent access):
+
+| Category        | What it means                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Positive**    | The action that should succeed, succeeds, and the resulting state is exactly correct                                                             |
+| **Negative**    | The action that should be rejected, is rejected, with the right error                                                                            |
+| **Boundary**    | Exact-zero, exact-limit, and off-by-one-paisa cases — where floors and caps actually get tested for real                                         |
+| **Concurrency** | Two near-simultaneous conflicting actions — only Trigger 3 (Two-Check Rule) needs this, since it's the one with a real race condition to prevent |
+
+A bug found later in "the Two-Check Rule" should point at one file, not require untangling which
+of several co-mingled assertions actually failed.
+
+## Docker-Ready Execution Sequence (added 2026-07-16)
+
+Once Docker Desktop is confirmed installed and running, Phase 1A's Steps 2–3 execute in exactly
+this order, each step's output checked before the next begins:
+
+```
+1. docker compose up -d postgres
+2. Health check (container healthy, /api/v1/health/db reachable)
+3. Migration (Migration Review Rule above — generate, review, approve, apply)
+4. Prisma Client generation
+5. Seed (+ Seed Verification Requirement above)
+6. Trigger tests (Per-Trigger Test Suite Rule above — all four, Positive/Negative/Boundary/Concurrency)
+7. API tests
+8. Manual financial-scenario tests (Phase Completion Criteria below — the Architecture's own worked examples)
+9. Commit
+```
 
 ## Phase / Feature Completion Criteria
 

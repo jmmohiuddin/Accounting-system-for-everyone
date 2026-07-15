@@ -3,19 +3,29 @@
 -- STAGED SQL, NOT YET APPLIED. This is Step 1 (Database Schema) design work
 -- for Phase 1A. It will be inserted into the real migration file generated
 -- by `prisma migrate dev --create-only` once a live PostgreSQL instance is
--- available (Step 2), then verified with real inserts (Step 3) before this
--- file is deleted and its content lives only in the applied migration.
+-- available (Step 2 — subject to the Migration Review Rule, Development
+-- Specification §"Migration Review Rule": generated, reviewed, approved,
+-- only then applied — never a blind apply), then verified with real
+-- inserts (Step 3) before this file is deleted and its content lives only
+-- in the applied migration.
 --
 -- Prisma's schema.prisma cannot author triggers (Development Specification
 -- §2.2) — this file is authored by hand, reviewed here, then pasted into
 -- the migration.
 --
--- FOUR triggers, not three: Architecture names three ("Trigger 1/2/3" —
--- Equity Change Rule, Two-Check Rule, Atomic Reversal), but Architecture
--- §31's Integrity Mechanics also separately promises "journal balance
--- enforced at commit" (BR-01) — that is not optional and has no other home,
--- so it is implemented here as a fourth trigger fulfilling an
--- already-documented guarantee, not new scope.
+-- NUMBERING (Development Specification, 2026-07-16 — execution-order
+-- numbering, chosen for maintainability, deliberately DIFFERENT from
+-- Architecture's own prose numbering in §7.2/§31; see the Development
+-- Specification's trigger mapping table for the full explanation):
+--   Trigger 1 — Journal Balance        (Architecture calls this "BR-01",
+--                                        unnumbered in §31's prose)
+--   Trigger 2 — Equity Change Rule      (Architecture's own "Trigger 1")
+--   Trigger 3 — Two-Check Rule          (Architecture's own "Trigger 2")
+--   Trigger 4 — Atomic Reversal         (Architecture's own "Trigger 3")
+-- This file's four triggers are not optional extras — journal balance
+-- enforcement is a pre-existing Architecture promise (§31 Integrity
+-- Mechanics: "journal balance enforced at commit") that simply had no
+-- trigger number assigned to it until now.
 --
 -- Concurrency note: none of these triggers take explicit row locks. Their
 -- correctness under concurrent access depends entirely on the calling
@@ -23,9 +33,15 @@
 -- §2.2) — Postgres's Serializable Snapshot Isolation detects the write
 -- conflict and aborts one transaction automatically; that is a stronger,
 -- more general guarantee than hand-rolled row locking would provide.
+--
+-- Testing note: per the Development Specification's trigger test rule,
+-- each of these four gets its own dedicated test file with Positive,
+-- Negative, Boundary, and (where applicable — Trigger 3's money/equity
+-- floors) Concurrency test groups. Never two triggers verified in one
+-- test.
 
 -- ═══════════════════════════════════════════════════════════════════════
--- TRIGGER A — Journal Balance (BR-01, Architecture §31)
+-- TRIGGER 1 — Journal Balance (BR-01, Architecture §31)
 -- Every journal entry's lines must sum to zero net (debits == credits).
 -- Deferred to commit time because a multi-line entry is necessarily
 -- "unbalanced" while its lines are still being inserted one at a time.
@@ -52,14 +68,15 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE CONSTRAINT TRIGGER trg_journal_balance
+CREATE CONSTRAINT TRIGGER trg_1_journal_balance
   AFTER INSERT ON journal_entries
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION enforce_journal_balance();
 
 -- ═══════════════════════════════════════════════════════════════════════
--- TRIGGER 1 — Equity Change Rule (Architecture §7.1, §7.2, BR-24)
+-- TRIGGER 2 — Equity Change Rule (Architecture's "Trigger 1" — §7.1, §7.2,
+-- BR-24)
 -- A line may only touch an EQUITY account if its parent entry is one of
 -- the permitted types. OPENING_BALANCE and REVERSAL are included because
 -- (a) OPENING_BALANCE may seed 3300 Retained Earnings at setup time, and
@@ -93,13 +110,14 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_equity_change_rule
+CREATE TRIGGER trg_2_equity_change_rule
   AFTER INSERT ON journal_lines
   FOR EACH ROW
   EXECUTE FUNCTION enforce_equity_change_rule();
 
 -- ═══════════════════════════════════════════════════════════════════════
--- TRIGGER 2 — The Two-Check Rule (Architecture §7.6, BR-19, BR-25)
+-- TRIGGER 3 — The Two-Check Rule (Architecture's "Trigger 2" — §7.6,
+-- BR-19, BR-25)
 -- (a) No Money Location may ever go negative — applies to every entry
 --     type uniformly.
 -- (b) A Profit Withdrawal may never take Profit Share below zero.
@@ -113,15 +131,15 @@ CREATE TRIGGER trg_equity_change_rule
 CREATE OR REPLACE FUNCTION enforce_two_check_rule()
 RETURNS TRIGGER AS $$
 DECLARE
-  entry_type              "JournalEntryType";
-  acct_type                "AccountType";
-  acct_equity_subtype      "EquitySubtype";
-  acct_founder_id          UUID;
-  money_balance            NUMERIC(18,2);
-  profit_share_balance     NUMERIC(18,2);
-  profit_share_account_id  UUID;
-  capital_balance_before   NUMERIC(18,2);
-  available_capital_return NUMERIC(18,2);
+  entry_type               "JournalEntryType";
+  acct_type                 "AccountType";
+  acct_equity_subtype       "EquitySubtype";
+  acct_founder_id           UUID;
+  money_balance             NUMERIC(18,2);
+  profit_share_balance      NUMERIC(18,2);
+  profit_share_account_id   UUID;
+  capital_balance_before    NUMERIC(18,2);
+  available_capital_return  NUMERIC(18,2);
 BEGIN
   SELECT je.entry_type INTO entry_type
     FROM journal_entries je WHERE je.id = NEW.journal_entry_id;
@@ -180,13 +198,13 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_two_check_rule
+CREATE TRIGGER trg_3_two_check_rule
   AFTER INSERT ON journal_lines
   FOR EACH ROW
   EXECUTE FUNCTION enforce_two_check_rule();
 
 -- ═══════════════════════════════════════════════════════════════════════
--- TRIGGER 3 — Atomic Reversal (Architecture §7.2, BR-26)
+-- TRIGGER 4 — Atomic Reversal (Architecture's "Trigger 3" — §7.2, BR-26)
 -- Reversing an entry that triggered a Profit/Loss Allocation must, in the
 -- same transaction, also reverse that allocation entry. Deferred so the
 -- service layer can insert both reversal rows in either order within one
@@ -220,7 +238,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE CONSTRAINT TRIGGER trg_atomic_reversal
+CREATE CONSTRAINT TRIGGER trg_4_atomic_reversal
   AFTER INSERT ON journal_entries
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW

@@ -7,9 +7,14 @@
 // Scope: Core schema, Chart of Accounts, Money Accounts, Founder tables
 // (minimal identity only — auth fields are added later, in the Founder
 // Login feature, per Development Specification's 11-step pipeline), Fiscal
-// Periods, Policies, the Journal Engine, and the three integrity triggers.
-// Step 1 (this file) is complete; Step 2 (Migration) has NOT been applied —
-// it runs once a live PostgreSQL instance is confirmed.
+// Periods, Policies, the Journal Engine, and the four integrity triggers
+// (prisma/triggers.sql — Trigger 1 Journal Balance, Trigger 2 Equity Change
+// Rule, Trigger 3 Two-Check Rule, Trigger 4 Atomic Reversal; see that file's
+// header for the mapping to Architecture's own §7.2/§31 numbering, which
+// differs on purpose). Step 1 (this file) is complete; Step 2 (Migration,
+// gated by the Migration Review Rule — generated, reviewed, approved, only
+// then applied) has NOT run yet — it happens once a live PostgreSQL
+// instance is confirmed.
 //
 // Every field maps explicitly to a snake_case column (@map), matching the
 // snake_case table names (@@map) already used, and matching the identifiers
