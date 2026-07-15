@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-typecheck-test-build:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nfos_test
+          POSTGRES_PASSWORD: nfos_test_password
+          POSTGRES_DB: nfos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nfos_test -d nfos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://nfos_test:nfos_test_password@localhost:5432/nfos_test?schema=public
+      JWT_ACCESS_SECRET: ci_access_secret_placeholder_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_placeholder_1234567890
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Generate Prisma Client
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Run database migrations
+        run: npm run prisma:migrate:deploy --workspace=apps/api
+
+      - name: Run tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

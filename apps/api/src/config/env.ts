@@ -1,0 +1,44 @@
+import { z } from 'zod';
+
+/**
+ * Every environment variable the API needs, validated once at startup.
+ * A missing or malformed value fails fast here rather than surfacing as a
+ * confusing runtime error three layers deep — this is deliberate: a financial
+ * system should refuse to start rather than start in a half-configured state.
+ */
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  HOST: z.string().default('0.0.0.0'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+
+  JWT_ACCESS_SECRET: z.string().min(16, 'JWT_ACCESS_SECRET must be at least 16 characters'),
+  JWT_REFRESH_SECRET: z.string().min(16, 'JWT_REFRESH_SECRET must be at least 16 characters'),
+  JWT_ACCESS_TTL: z.string().default('15m'),
+  JWT_REFRESH_TTL: z.string().default('30d'),
+
+  MFA_ISSUER: z.string().default('Nimikh FOS'),
+
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  RATE_LIMIT_WINDOW: z.string().default('1 minute'),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+function loadEnv(): Env {
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    // eslint-disable-next-line no-console
+    console.error(`Invalid environment configuration:\n${issues}`);
+    process.exit(1);
+  }
+  return parsed.data;
+}
+
+export const env = loadEnv();

@@ -1,0 +1,7 @@
+node_modules
+dist
+build
+coverage
+apps/api/prisma/migrations
+package-lock.json
+pnpm-lock.yaml

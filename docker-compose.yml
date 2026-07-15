@@ -1,0 +1,36 @@
+name: nimikh-fos
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nfos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nfos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nfos_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-nfos}
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - nfos_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-nfos} -d ${POSTGRES_DB:-nfos}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  adminer:
+    image: adminer:4-standalone
+    container_name: nfos-adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '${ADMINER_PORT:-8080}:8080'
+    profiles:
+      - tools
+
+volumes:
+  nfos_postgres_data:
+    name: nfos_postgres_data
