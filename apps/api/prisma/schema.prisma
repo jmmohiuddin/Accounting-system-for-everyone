@@ -1,12 +1,39 @@
 // N-FOS — Prisma schema
 //
-// INFRASTRUCTURE PHASE ONLY.
-// This file intentionally contains no business tables (no chart of accounts,
-// no journal entries, no founder equity tables). Those are Phase 1 work per
-// NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md §1, built on top of this wiring.
+// PHASE 1A — Core Database Foundation (per founder direction 2026-07-16:
+// database and accounting engine before Founder Login, since the ledger is
+// the expensive-to-change permanent foundation and auth is cheap to redo).
 //
-// The single `HealthCheck` model below exists only to prove the pipeline —
-// schema -> migration -> Prisma Client -> Postgres -> query — works end to end.
+// Scope: Core schema, Chart of Accounts, Money Accounts, Founder tables
+// (minimal identity only — auth fields are added later, in the Founder
+// Login feature, per Development Specification's 11-step pipeline), Fiscal
+// Periods, Policies, the Journal Engine, and the three integrity triggers.
+// Step 1 (this file) is complete; Step 2 (Migration) has NOT been applied —
+// it runs once a live PostgreSQL instance is confirmed.
+//
+// Every field maps explicitly to a snake_case column (@map), matching the
+// snake_case table names (@@map) already used, and matching the identifiers
+// used in prisma/triggers.sql — verified via `prisma migrate diff
+// --from-empty --to-schema-datamodel` (no live DB needed) that Prisma
+// defaults to camelCase-quoted columns otherwise, which would have silently
+// broken every hand-written trigger the first time it ran.
+//
+// Implementation notes (extending the locked Architecture's specification,
+// not deviating from it — see NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md for
+// the full reasoning):
+//  - Architecture §2.3 already names a "P&L Summary" clearing account in its
+//    own worked example but does not add it to §2.4's Chart of Accounts
+//    list — added here as account 3900 (OTHER type) to close that gap.
+//  - "Profit Withdrawal" is used throughout Architecture (§7.5, §10.1,
+//    Example D) as a distinct founder action from the automatic "Profit
+//    Allocation" sweep — modeled here as its own JournalEntryType so the
+//    two can be governed by different rules (Allocation only ever
+//    increases Profit Share; Withdrawal decreases it and must floor at 0).
+//  - OPENING_BALANCE is a new entry type (not explicitly named in the
+//    Architecture) for establishing pre-existing balances that aren't
+//    attributable to a specific founder's contribution — see the
+//    Development Specification for the full rationale. Founder-attributed
+//    starting balances still use CAPITAL_CONTRIBUTION.
 
 generator client {
   provider = "prisma-client-js"
@@ -17,10 +44,229 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ─────────────────────────────────────────────────────────────
+// Health check (infrastructure phase — retained, still used by /health/db)
+// ─────────────────────────────────────────────────────────────
+
 model HealthCheck {
   id        String   @id @default(uuid())
   status    String   @default("ok")
-  checkedAt DateTime @default(now())
+  checkedAt DateTime @default(now()) @map("checked_at")
 
   @@map("health_check")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Founders — exactly two rows, ever (Architecture SEC-01). Auth fields
+// (passwordHash, mfaSecret, etc.) are added by the Founder Login feature,
+// not here — this table's only job in Phase 1A is to exist so equity
+// accounts and journal entries can reference "which founder."
+// ─────────────────────────────────────────────────────────────
+
+model Founder {
+  id   String @id @default(uuid())
+  name String @unique
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  accounts              Account[]
+  journalEntriesCreated JournalEntry[] @relation("EntryCreator")
+  journalLines          JournalLine[]
+
+  @@map("founders")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Chart of Accounts (Architecture §2.4)
+// ─────────────────────────────────────────────────────────────
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+  OTHER
+}
+
+/// Distinguishes the two founder-equity account natures the Equity Change
+/// Rule (Architecture §7) and the Two-Check Rule (§7.6) treat differently:
+/// Capital can be returned (capped by combined position, BR-25); Profit
+/// Share accrues from allocation and must never be debited below zero by an
+/// ordinary withdrawal, but MAY go negative from Loss Allocation.
+enum EquitySubtype {
+  CAPITAL
+  PROFIT_SHARE
+}
+
+model Account {
+  id            String         @id @default(uuid())
+  code          String         @unique
+  name          String
+  type          AccountType
+  equitySubtype EquitySubtype? @map("equity_subtype")
+
+  /// Set only for the per-founder 3100/3110/3200/3210-style accounts.
+  founderId String?  @map("founder_id")
+  founder   Founder? @relation(fields: [founderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  journalLines JournalLine[]
+
+  @@map("accounts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Money Locations (Architecture §2.2). No stored balance column —
+// balance is always computed live from journal_lines (SUM of debits minus
+// credits for that money account), never cached, so there is exactly one
+// financial truth (Architecture §1) and nothing can drift out of sync.
+// ─────────────────────────────────────────────────────────────
+
+enum MoneyAccountType {
+  BANK
+  WALLET
+  CASH
+}
+
+model MoneyAccount {
+  id   String           @id @default(uuid())
+  type MoneyAccountType
+  name String
+
+  archivedAt DateTime? @map("archived_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  journalLines JournalLine[]
+
+  @@map("money_accounts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Fiscal Periods (Architecture BR-04, AR-06 — Bangladesh statutory year)
+// ─────────────────────────────────────────────────────────────
+
+enum FiscalPeriodStatus {
+  OPEN
+  LOCKED
+}
+
+model FiscalPeriod {
+  id          String             @id @default(uuid())
+  periodStart DateTime           @map("period_start") @db.Date
+  periodEnd   DateTime           @map("period_end") @db.Date
+  status      FiscalPeriodStatus @default(OPEN)
+  lockedAt    DateTime?          @map("locked_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([periodStart, periodEnd])
+  @@map("fiscal_periods")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Policies — the founder-configurable parameters from the Development
+// Specification's Pre-Phase-1 Configuration Checklist (§7): reserve floor,
+// receipt threshold, reconciliation tolerance, etc. Simple key/value so new
+// policies never require a schema migration.
+// ─────────────────────────────────────────────────────────────
+
+model Policy {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("policies")
+}
+
+// ─────────────────────────────────────────────────────────────
+// The Journal Engine (Architecture §2.3, §7)
+// ─────────────────────────────────────────────────────────────
+
+enum JournalEntryType {
+  REVENUE
+  EXPENSE
+  CAPITAL_CONTRIBUTION
+  CAPITAL_RETURN
+  PROFIT_ALLOCATION
+  LOSS_ALLOCATION
+  PROFIT_WITHDRAWAL
+  FORMAL_EQUITY_ADJUSTMENT
+  TRANSFER
+  ASSET_CONVERSION
+  FOUNDER_LOAN
+  FOUNDER_LOAN_REPAYMENT
+  OPENING_BALANCE
+  REVERSAL
+}
+
+model JournalEntry {
+  id        String           @id @default(uuid())
+  entryType JournalEntryType @map("entry_type")
+
+  /// The business-effective date (may be backdated within an open period).
+  entryDate DateTime @map("entry_date") @db.Date
+
+  /// Server-assigned, never client-supplied (Architecture AT-07).
+  serverCreatedAt DateTime @default(now()) @map("server_created_at")
+
+  createdByFounderId String  @map("created_by_founder_id")
+  createdByFounder   Founder @relation("EntryCreator", fields: [createdByFounderId], references: [id])
+
+  /// Mandatory (enforced in the service layer) for FORMAL_EQUITY_ADJUSTMENT,
+  /// per Architecture EQ-01.
+  reason String?
+
+  /// Set when this entry reverses another (BR-02). Unique: an entry can be
+  /// reversed at most once.
+  reversalOfEntryId String?       @unique @map("reversal_of_entry_id")
+  reversalOfEntry   JournalEntry? @relation("Reversal", fields: [reversalOfEntryId], references: [id])
+  reversedByEntry   JournalEntry? @relation("Reversal")
+
+  /// Set on a PROFIT_ALLOCATION/LOSS_ALLOCATION entry, pointing back to the
+  /// REVENUE/EXPENSE entry that triggered it (Architecture §7.3's
+  /// continuous, per-transaction sweep). Used by Trigger 3 to enforce
+  /// atomic reversal (BR-26): reversing the source entry must also reverse
+  /// this one, in the same transaction.
+  sourceEntryId   String?       @unique @map("source_entry_id")
+  sourceEntry     JournalEntry? @relation("AllocationSweep", fields: [sourceEntryId], references: [id])
+  allocationEntry JournalEntry? @relation("AllocationSweep")
+
+  lines JournalLine[]
+
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id             String       @id @default(uuid())
+  journalEntryId String       @map("journal_entry_id")
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  accountId String  @map("account_id")
+  account   Account @relation(fields: [accountId], references: [id])
+
+  /// Exact decimals only, never floats (Architecture §31).
+  debit  Decimal @default(0) @db.Decimal(18, 2)
+  credit Decimal @default(0) @db.Decimal(18, 2)
+
+  /// Set when this line touches a Money Location (Architecture §2.2).
+  moneyAccountId String?       @map("money_account_id")
+  moneyAccount   MoneyAccount? @relation(fields: [moneyAccountId], references: [id])
+
+  /// Set on founder-equity lines for dimension/reporting purposes — always
+  /// equal to the referenced Account's own founderId when present; kept as
+  /// an explicit column (not just derived via the account) so founder-scoped
+  /// queries never need a join.
+  founderId String?  @map("founder_id")
+  founder   Founder? @relation(fields: [founderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([accountId])
+  @@index([moneyAccountId])
+  @@index([founderId])
+  @@map("journal_lines")
 }

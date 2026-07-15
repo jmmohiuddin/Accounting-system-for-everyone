@@ -1,0 +1,183 @@
+/* eslint-disable no-console -- this is a CLI seed script; console output is its actual UI */
+import { PrismaClient, type AccountType, type EquitySubtype } from '@prisma/client';
+
+/**
+ * Phase 1A seed data: the two founders, the Chart of Accounts (Architecture
+ * §2.4, plus the two implementation clarifications documented at the top of
+ * schema.prisma — account 3900 P&L Summary and the OPENING_BALANCE entry
+ * type), the current fiscal period, and default policies (Development
+ * Specification §7 Pre-Phase-1 Configuration Checklist).
+ *
+ * Idempotent: safe to run more than once (upserts throughout).
+ */
+
+const prisma = new PrismaClient();
+
+interface AccountSeed {
+  code: string;
+  name: string;
+  type: AccountType;
+  equitySubtype?: EquitySubtype;
+  founderName?: string;
+}
+
+const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
+  // 1000 ASSETS
+  { code: '1100', name: 'Bank Account(s)', type: 'ASSET' },
+  { code: '1120', name: 'Mobile Wallet (bKash/Nagad)', type: 'ASSET' },
+  { code: '1150', name: 'Cash on Hand', type: 'ASSET' },
+  { code: '1200', name: 'Accounts Receivable (Client Due)', type: 'ASSET' },
+  { code: '1250', name: 'Due from Founders (Founder Loans)', type: 'ASSET' },
+  { code: '1300', name: 'Prepayments', type: 'ASSET' },
+  { code: '1500', name: 'Fixed Assets', type: 'ASSET' },
+
+  // 2000 LIABILITIES
+  { code: '2100', name: 'Accounts Payable (Vendor Due)', type: 'LIABILITY' },
+  { code: '2200', name: 'Deferred Revenue', type: 'LIABILITY' },
+  { code: '2300', name: 'VAT Payable', type: 'LIABILITY' },
+  { code: '2400', name: 'Corporate Tax Provision', type: 'LIABILITY' },
+  { code: '2600', name: 'Accrued Expenses', type: 'LIABILITY' },
+
+  // 3000 FOUNDER EQUITY — company-level only; per-founder accounts below
+  { code: '3300', name: 'Retained Earnings / Company Reserve', type: 'EQUITY' },
+  { code: '3900', name: 'P&L Summary (Clearing)', type: 'OTHER' },
+
+  // 4000 REVENUE
+  { code: '4100', name: 'Project Revenue', type: 'REVENUE' },
+  { code: '4200', name: 'Time & Materials Revenue', type: 'REVENUE' },
+  { code: '4300', name: 'Retainer / Subscription Revenue', type: 'REVENUE' },
+  { code: '4400', name: 'Consulting Revenue', type: 'REVENUE' },
+  { code: '4900', name: 'Discounts & Write-offs', type: 'REVENUE' },
+
+  // 5000 DIRECT COSTS
+  { code: '5100', name: 'Salaries & Contractor Payments', type: 'EXPENSE' },
+  { code: '5300', name: 'Project-Specific Costs', type: 'EXPENSE' },
+
+  // 6000 OPERATING EXPENSES
+  { code: '6100', name: 'Facilities', type: 'EXPENSE' },
+  { code: '6200', name: 'Tooling & Subscriptions', type: 'EXPENSE' },
+  { code: '6300', name: 'Marketing', type: 'EXPENSE' },
+  { code: '6400', name: 'Professional Fees', type: 'EXPENSE' },
+  { code: '6500', name: 'Banking & Gateway Fees', type: 'EXPENSE' },
+  { code: '6600', name: 'Travel & Admin', type: 'EXPENSE' },
+  { code: '6700', name: 'Depreciation', type: 'EXPENSE' },
+
+  // 7000 OTHER
+  { code: '7300', name: 'Interest Income', type: 'OTHER' },
+];
+
+const FOUNDER_NAMES = ['Abul Bashar Maruf', 'Mohiuddin R'] as const;
+
+/** 3100/3200 Capital and 3110/3210 Profit Share, one pair per founder. */
+function founderAccountSeeds(
+  founderName: string,
+  capitalCode: string,
+  profitShareCode: string,
+): AccountSeed[] {
+  return [
+    {
+      code: capitalCode,
+      name: `Founder Capital — ${founderName}`,
+      type: 'EQUITY',
+      equitySubtype: 'CAPITAL',
+      founderName,
+    },
+    {
+      code: profitShareCode,
+      name: `Founder Profit Share — ${founderName}`,
+      type: 'EQUITY',
+      equitySubtype: 'PROFIT_SHARE',
+      founderName,
+    },
+  ];
+}
+
+async function main() {
+  console.log('Seeding founders...');
+  const founders = new Map<string, string>(); // name -> id
+  for (const name of FOUNDER_NAMES) {
+    const founder = await prisma.founder.upsert({
+      where: { name },
+      update: {},
+      create: { name },
+    });
+    founders.set(name, founder.id);
+    console.log(`  ✓ ${name} (${founder.id})`);
+  }
+
+  console.log('Seeding Chart of Accounts...');
+  const founderAccounts = [
+    ...founderAccountSeeds('Abul Bashar Maruf', '3100', '3110'),
+    ...founderAccountSeeds('Mohiuddin R', '3200', '3210'),
+  ];
+  const allAccounts = [...NON_FOUNDER_ACCOUNTS, ...founderAccounts];
+
+  for (const acc of allAccounts) {
+    const founderId = acc.founderName ? founders.get(acc.founderName) : undefined;
+    await prisma.account.upsert({
+      where: { code: acc.code },
+      update: {},
+      create: {
+        code: acc.code,
+        name: acc.name,
+        type: acc.type,
+        equitySubtype: acc.equitySubtype,
+        founderId,
+      },
+    });
+  }
+  console.log(
+    `  ✓ ${allAccounts.length} accounts (${NON_FOUNDER_ACCOUNTS.length} shared + ${founderAccounts.length} per-founder)`,
+  );
+
+  console.log('Seeding current fiscal period (Bangladesh statutory year, July–June)...');
+  const now = new Date();
+  // If we're in Jan–Jun, the fiscal year started the previous July.
+  const fyStartYear = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+  const periodStart = new Date(Date.UTC(fyStartYear, 6, 1)); // July 1
+  const periodEnd = new Date(Date.UTC(fyStartYear + 1, 5, 30)); // June 30
+  await prisma.fiscalPeriod.upsert({
+    where: { periodStart_periodEnd: { periodStart, periodEnd } },
+    update: {},
+    create: { periodStart, periodEnd, status: 'OPEN' },
+  });
+  console.log(
+    `  ✓ ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)}, OPEN`,
+  );
+
+  console.log('Seeding default policies (Development Specification §7)...');
+  const policies: Record<string, unknown> = {
+    reserve_enabled: false,
+    reserve_floor_amount: 0,
+    expense_receipt_threshold: 5000,
+    asset_capitalization_threshold: 50000,
+    reconciliation_date_tolerance_days: 3,
+    financial_health_weights: {
+      cashRunway: 30,
+      profitTrend: 25,
+      expenseControl: 20,
+      reserveAdequacy: 15,
+      reconciliationCurrency: 10,
+    },
+    founder_loan_interest_enabled: false,
+  };
+  for (const [key, value] of Object.entries(policies)) {
+    await prisma.policy.upsert({
+      where: { key },
+      update: {},
+      create: { key, value: value as never },
+    });
+  }
+  console.log(`  ✓ ${Object.keys(policies).length} policies`);
+
+  console.log('Seed complete.');
+}
+
+main()
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

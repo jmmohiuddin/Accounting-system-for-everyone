@@ -1,0 +1,227 @@
+-- N-FOS — Ledger Integrity Triggers
+--
+-- STAGED SQL, NOT YET APPLIED. This is Step 1 (Database Schema) design work
+-- for Phase 1A. It will be inserted into the real migration file generated
+-- by `prisma migrate dev --create-only` once a live PostgreSQL instance is
+-- available (Step 2), then verified with real inserts (Step 3) before this
+-- file is deleted and its content lives only in the applied migration.
+--
+-- Prisma's schema.prisma cannot author triggers (Development Specification
+-- §2.2) — this file is authored by hand, reviewed here, then pasted into
+-- the migration.
+--
+-- FOUR triggers, not three: Architecture names three ("Trigger 1/2/3" —
+-- Equity Change Rule, Two-Check Rule, Atomic Reversal), but Architecture
+-- §31's Integrity Mechanics also separately promises "journal balance
+-- enforced at commit" (BR-01) — that is not optional and has no other home,
+-- so it is implemented here as a fourth trigger fulfilling an
+-- already-documented guarantee, not new scope.
+--
+-- Concurrency note: none of these triggers take explicit row locks. Their
+-- correctness under concurrent access depends entirely on the calling
+-- transaction using SERIALIZABLE isolation (Development Specification
+-- §2.2) — Postgres's Serializable Snapshot Isolation detects the write
+-- conflict and aborts one transaction automatically; that is a stronger,
+-- more general guarantee than hand-rolled row locking would provide.
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER A — Journal Balance (BR-01, Architecture §31)
+-- Every journal entry's lines must sum to zero net (debits == credits).
+-- Deferred to commit time because a multi-line entry is necessarily
+-- "unbalanced" while its lines are still being inserted one at a time.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION enforce_journal_balance()
+RETURNS TRIGGER AS $$
+DECLARE
+  total_debit  NUMERIC(18,2);
+  total_credit NUMERIC(18,2);
+BEGIN
+  SELECT COALESCE(SUM(debit), 0), COALESCE(SUM(credit), 0)
+    INTO total_debit, total_credit
+    FROM journal_lines
+    WHERE journal_entry_id = NEW.id;
+
+  IF total_debit <> total_credit THEN
+    RAISE EXCEPTION 'BR-01 violation: journal entry % is not balanced (debits % != credits %)',
+      NEW.id, total_debit, total_credit
+      USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_journal_balance
+  AFTER INSERT ON journal_entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_journal_balance();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 1 — Equity Change Rule (Architecture §7.1, §7.2, BR-24)
+-- A line may only touch an EQUITY account if its parent entry is one of
+-- the permitted types. OPENING_BALANCE and REVERSAL are included because
+-- (a) OPENING_BALANCE may seed 3300 Retained Earnings at setup time, and
+-- (b) REVERSAL must be able to undo a prior equity-touching entry.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION enforce_equity_change_rule()
+RETURNS TRIGGER AS $$
+DECLARE
+  acct_type  "AccountType";
+  entry_type "JournalEntryType";
+BEGIN
+  SELECT type INTO acct_type FROM accounts WHERE id = NEW.account_id;
+
+  IF acct_type = 'EQUITY' THEN
+    SELECT je.entry_type INTO entry_type
+      FROM journal_entries je WHERE je.id = NEW.journal_entry_id;
+
+    IF entry_type NOT IN (
+      'CAPITAL_CONTRIBUTION', 'CAPITAL_RETURN', 'PROFIT_ALLOCATION',
+      'LOSS_ALLOCATION', 'PROFIT_WITHDRAWAL', 'FORMAL_EQUITY_ADJUSTMENT',
+      'OPENING_BALANCE', 'REVERSAL'
+    ) THEN
+      RAISE EXCEPTION 'BR-24 violation: entry type % may not post to equity account % (Equity Change Rule)',
+        entry_type, NEW.account_id
+        USING ERRCODE = 'P0002';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_equity_change_rule
+  AFTER INSERT ON journal_lines
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_equity_change_rule();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 2 — The Two-Check Rule (Architecture §7.6, BR-19, BR-25)
+-- (a) No Money Location may ever go negative — applies to every entry
+--     type uniformly.
+-- (b) A Profit Withdrawal may never take Profit Share below zero.
+-- (c) A Capital Return is capped at the founder's combined net position,
+--     not their Capital Balance alone (BR-25's worked example).
+-- Loss Allocation is deliberately EXEMPT from any equity floor — it must
+-- be able to take Profit Share negative; that is the accurate reflection
+-- of accumulated losses, not an error condition.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION enforce_two_check_rule()
+RETURNS TRIGGER AS $$
+DECLARE
+  entry_type              "JournalEntryType";
+  acct_type                "AccountType";
+  acct_equity_subtype      "EquitySubtype";
+  acct_founder_id          UUID;
+  money_balance            NUMERIC(18,2);
+  profit_share_balance     NUMERIC(18,2);
+  profit_share_account_id  UUID;
+  capital_balance_before   NUMERIC(18,2);
+  available_capital_return NUMERIC(18,2);
+BEGIN
+  SELECT je.entry_type INTO entry_type
+    FROM journal_entries je WHERE je.id = NEW.journal_entry_id;
+
+  -- (a) Money Location floor — every entry type, uniformly.
+  IF NEW.money_account_id IS NOT NULL THEN
+    SELECT COALESCE(SUM(debit) - SUM(credit), 0) INTO money_balance
+      FROM journal_lines WHERE money_account_id = NEW.money_account_id;
+
+    IF money_balance < 0 THEN
+      RAISE EXCEPTION 'BR-19 violation: money location % would go negative (balance %)',
+        NEW.money_account_id, money_balance
+        USING ERRCODE = 'P0003';
+    END IF;
+  END IF;
+
+  -- (b) and (c) — equity floors, entry-type-specific.
+  SELECT type, equity_subtype, founder_id
+    INTO acct_type, acct_equity_subtype, acct_founder_id
+    FROM accounts WHERE id = NEW.account_id;
+
+  IF acct_type = 'EQUITY' AND acct_equity_subtype = 'PROFIT_SHARE'
+     AND entry_type = 'PROFIT_WITHDRAWAL' THEN
+    SELECT COALESCE(SUM(credit) - SUM(debit), 0) INTO profit_share_balance
+      FROM journal_lines WHERE account_id = NEW.account_id;
+
+    IF profit_share_balance < 0 THEN
+      RAISE EXCEPTION 'WD-02 violation: Profit Withdrawal would take Profit Share account % negative (balance %)',
+        NEW.account_id, profit_share_balance
+        USING ERRCODE = 'P0004';
+    END IF;
+  END IF;
+
+  IF acct_type = 'EQUITY' AND acct_equity_subtype = 'CAPITAL'
+     AND entry_type = 'CAPITAL_RETURN' THEN
+    -- Balance excluding the row just inserted = the "before" state.
+    SELECT COALESCE(SUM(credit) - SUM(debit), 0) INTO capital_balance_before
+      FROM journal_lines WHERE account_id = NEW.account_id AND id <> NEW.id;
+
+    SELECT id INTO profit_share_account_id
+      FROM accounts WHERE founder_id = acct_founder_id AND equity_subtype = 'PROFIT_SHARE';
+
+    SELECT COALESCE(SUM(credit) - SUM(debit), 0) INTO profit_share_balance
+      FROM journal_lines WHERE account_id = profit_share_account_id;
+
+    available_capital_return := GREATEST(0, capital_balance_before + LEAST(0, profit_share_balance));
+
+    IF NEW.debit > available_capital_return THEN
+      RAISE EXCEPTION 'BR-25 violation: Capital Return of % exceeds available combined-position amount % (Capital % + min(0, Profit Share %))',
+        NEW.debit, available_capital_return, capital_balance_before, profit_share_balance
+        USING ERRCODE = 'P0005';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_two_check_rule
+  AFTER INSERT ON journal_lines
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_two_check_rule();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 3 — Atomic Reversal (Architecture §7.2, BR-26)
+-- Reversing an entry that triggered a Profit/Loss Allocation must, in the
+-- same transaction, also reverse that allocation entry. Deferred so the
+-- service layer can insert both reversal rows in either order within one
+-- transaction.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION enforce_atomic_reversal()
+RETURNS TRIGGER AS $$
+DECLARE
+  linked_allocation_id UUID;
+  allocation_reversed  BOOLEAN;
+BEGIN
+  IF NEW.entry_type = 'REVERSAL' AND NEW.reversal_of_entry_id IS NOT NULL THEN
+    SELECT id INTO linked_allocation_id
+      FROM journal_entries WHERE source_entry_id = NEW.reversal_of_entry_id;
+
+    IF linked_allocation_id IS NOT NULL THEN
+      SELECT EXISTS(
+        SELECT 1 FROM journal_entries WHERE reversal_of_entry_id = linked_allocation_id
+      ) INTO allocation_reversed;
+
+      IF NOT allocation_reversed THEN
+        RAISE EXCEPTION 'BR-26 violation: reversing entry % also requires reversing its linked allocation entry % in the same transaction',
+          NEW.reversal_of_entry_id, linked_allocation_id
+          USING ERRCODE = 'P0006';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE CONSTRAINT TRIGGER trg_atomic_reversal
+  AFTER INSERT ON journal_entries
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW
+  EXECUTE FUNCTION enforce_atomic_reversal();
