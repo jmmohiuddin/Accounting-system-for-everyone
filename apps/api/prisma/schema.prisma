@@ -7,14 +7,15 @@
 // Scope: Core schema, Chart of Accounts, Money Accounts, Founder tables
 // (minimal identity only — auth fields are added later, in the Founder
 // Login feature, per Development Specification's 11-step pipeline), Fiscal
-// Periods, Policies, the Journal Engine, and the four integrity triggers
+// Periods, Policies, the Journal Engine, and the six integrity triggers
 // (prisma/triggers.sql — Trigger 1 Journal Balance, Trigger 2 Equity Change
-// Rule, Trigger 3 Two-Check Rule, Trigger 4 Atomic Reversal; see that file's
-// header for the mapping to Architecture's own §7.2/§31 numbering, which
-// differs on purpose). Step 1 (this file) is complete; Step 2 (Migration,
-// gated by the Migration Review Rule — generated, reviewed, approved, only
-// then applied) has NOT run yet — it happens once a live PostgreSQL
-// instance is confirmed.
+// Rule, Trigger 3 Two-Check Rule, Trigger 4 Atomic Reversal, Trigger 5
+// Immutability, Trigger 6 Reference Number Assignment; see that file's
+// header for the mapping between Triggers 1-4 and Architecture's own
+// §7.2/§31 numbering, which differs on purpose). Step 1 (this file) is
+// complete; Step 2 (Migration, gated by the Migration Review Rule —
+// generated, reviewed, approved, only then applied) has NOT run yet — it
+// happens once a live PostgreSQL instance is confirmed.
 //
 // Every field maps explicitly to a snake_case column (@map), matching the
 // snake_case table names (@@map) already used, and matching the identifiers
@@ -22,6 +23,70 @@
 // --from-empty --to-schema-datamodel` (no live DB needed) that Prisma
 // defaults to camelCase-quoted columns otherwise, which would have silently
 // broken every hand-written trigger the first time it ran.
+//
+// Every UUID-holding field (id columns and the foreign keys that reference
+// them) carries `@db.Uuid`, making them genuine native Postgres UUID
+// columns rather than TEXT — caught while writing triggers.sql, whose
+// PL/pgSQL variables are typed `UUID`: without this, Prisma's default `id
+// String @id` maps to TEXT, a type mismatch the trigger functions would
+// have hit the first time they ran. Business-meaning strings that are NOT
+// UUIDs (Account.code, Founder.name, JournalEntry.referenceNumber,
+// Policy.key) stay plain `String`.
+//
+// Five implementation rules (Development Specification, 2026-07-16 —
+// implementation detail only, the locked Architecture is unchanged):
+//
+//  1. UUID v7 primary keys, generated in application code
+//     (apps/api/src/lib/id.ts), NOT via Prisma's `@default(uuid(7))`. That
+//     schema syntax is accepted by `prisma validate`/`prisma generate` at
+//     the pinned Prisma version (5.22.0), but no actual v7 generation logic
+//     could be found in the generated client runtime — rather than trust an
+//     unverifiable code path, generation moved to a directly-testable
+//     function using the `uuid` package's `v7()`, empirically confirmed
+//     (apps/api/test/id.test.ts) to produce correctly-versioned,
+//     time-sortable UUIDs. Every `id` field below is therefore a plain
+//     `String @id` with NO `@default` — every `.create()` call must supply
+//     `id: generateId()` explicitly. (Policy.key and
+//     ReferenceNumberCounter.year are natural/business keys, not surrogate
+//     UUIDs, and are unaffected by this rule.)
+//
+//  2. Every instant-in-time DateTime is `@db.Timestamptz(3)` (Postgres
+//     TIMESTAMP WITH TIME ZONE), which Postgres always normalizes to and
+//     stores as UTC internally regardless of session timezone — a database-
+//     level guarantee, not just an application convention that a stray
+//     `new Date()` call could violate. Fields that represent a calendar
+//     DATE rather than an instant (periodStart, periodEnd, entryDate) stay
+//     `@db.Date`, which has no timezone concept to begin with.
+//
+//  3. Monetary amounts are Decimal only, never float. journal_lines.debit/
+//     credit already were `@db.Decimal(18,2)`. Fixed a real gap this rule
+//     surfaced: three values in prisma/seed.ts's Policy data
+//     (expense_receipt_threshold, asset_capitalization_threshold,
+//     reserve_floor_amount) are monetary amounts that were being stored as
+//     native JSON numbers inside Policy.value (JSONB) — JSON numbers are
+//     IEEE754 doubles, which is exactly the float risk this rule exists to
+//     prevent. Fixed by storing those specific values as decimal-string
+//     literals ("5000.00") inside the JSON, with the convention documented
+//     in seed.ts: any policy value representing money is a string, parsed
+//     as Decimal by consuming code, never read as a native number for
+//     arithmetic.
+//
+//  4. Journal entries are immutable — enforced at the database level by
+//     Trigger 5 (prisma/triggers.sql), which unconditionally rejects any
+//     UPDATE or DELETE on journal_entries or journal_lines. This existed as
+//     a design principle (BR-02) and was enforced by the INSERT-time
+//     triggers 1-4, but nothing previously stopped an UPDATE/DELETE
+//     statement from succeeding — that gap is closed now, before Step 2.
+//
+//  5. Every JournalEntry gets a sequential, human-readable reference number
+//     (JE-2026-000001) via Trigger 6 (BEFORE INSERT, prisma/triggers.sql),
+//     backed by the ReferenceNumberCounter table below for gap-free,
+//     transactional numbering. The UUID stays the primary key; the
+//     reference number is for founders, reports, exports, audit trails, and
+//     printed documents. Numbered by the year of actual posting
+//     (transaction time), not the potentially-backdated business
+//     `entryDate`, so the sequence stays monotonic even when an entry is
+//     backdated within an open period.
 //
 // Implementation notes (extending the locked Architecture's specification,
 // not deviating from it — see NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md for
@@ -54,9 +119,9 @@ datasource db {
 // ─────────────────────────────────────────────────────────────
 
 model HealthCheck {
-  id        String   @id @default(uuid())
+  id        String   @id @db.Uuid
   status    String   @default("ok")
-  checkedAt DateTime @default(now()) @map("checked_at")
+  checkedAt DateTime @default(now()) @map("checked_at") @db.Timestamptz(3)
 
   @@map("health_check")
 }
@@ -69,11 +134,11 @@ model HealthCheck {
 // ─────────────────────────────────────────────────────────────
 
 model Founder {
-  id   String @id @default(uuid())
+  id   String @id @db.Uuid
   name String @unique
 
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   accounts              Account[]
   journalEntriesCreated JournalEntry[] @relation("EntryCreator")
@@ -106,18 +171,18 @@ enum EquitySubtype {
 }
 
 model Account {
-  id            String         @id @default(uuid())
+  id            String         @id @db.Uuid
   code          String         @unique
   name          String
   type          AccountType
   equitySubtype EquitySubtype? @map("equity_subtype")
 
   /// Set only for the per-founder 3100/3110/3200/3210-style accounts.
-  founderId String?  @map("founder_id")
+  founderId String?  @map("founder_id") @db.Uuid
   founder   Founder? @relation(fields: [founderId], references: [id])
 
-  archivedAt DateTime? @map("archived_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   journalLines JournalLine[]
 
@@ -138,12 +203,12 @@ enum MoneyAccountType {
 }
 
 model MoneyAccount {
-  id   String           @id @default(uuid())
+  id   String           @id @db.Uuid
   type MoneyAccountType
   name String
 
-  archivedAt DateTime? @map("archived_at")
-  createdAt  DateTime  @default(now()) @map("created_at")
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   journalLines JournalLine[]
 
@@ -160,13 +225,13 @@ enum FiscalPeriodStatus {
 }
 
 model FiscalPeriod {
-  id          String             @id @default(uuid())
+  id          String             @id @db.Uuid
   periodStart DateTime           @map("period_start") @db.Date
   periodEnd   DateTime           @map("period_end") @db.Date
   status      FiscalPeriodStatus @default(OPEN)
-  lockedAt    DateTime?          @map("locked_at")
+  lockedAt    DateTime?          @map("locked_at") @db.Timestamptz(3)
 
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@unique([periodStart, periodEnd])
   @@map("fiscal_periods")
@@ -177,14 +242,34 @@ model FiscalPeriod {
 // Specification's Pre-Phase-1 Configuration Checklist (§7): reserve floor,
 // receipt threshold, reconciliation tolerance, etc. Simple key/value so new
 // policies never require a schema migration.
+//
+// Convention (implementation rule 3): any policy value representing a
+// monetary amount is stored as a decimal-string literal inside the JSON
+// (e.g. "5000.00"), never a native JSON number — see seed.ts.
 // ─────────────────────────────────────────────────────────────
 
 model Policy {
   key       String   @id
   value     Json
-  updatedAt DateTime @updatedAt @map("updated_at")
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("policies")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Reference number counter (implementation rule 5) — one row per calendar
+// year of actual posting, incremented transactionally by Trigger 6 so
+// numbering stays gap-free even under concurrent inserts (a real Postgres
+// SEQUENCE object is not transactional/rollback-safe and can skip numbers
+// on an aborted transaction; this table, updated inside the same
+// transaction as the journal entry, cannot).
+// ─────────────────────────────────────────────────────────────
+
+model ReferenceNumberCounter {
+  year         Int @id
+  lastSequence Int @default(0) @map("last_sequence")
+
+  @@map("reference_number_counters")
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -209,16 +294,24 @@ enum JournalEntryType {
 }
 
 model JournalEntry {
-  id        String           @id @default(uuid())
+  id        String           @id @db.Uuid
   entryType JournalEntryType @map("entry_type")
+
+  /// Sequential, human-readable (JE-2026-000001) — assigned by Trigger 6,
+  /// never supplied by application code. The `@default("")` is a
+  /// Prisma-satisfying placeholder only: the BEFORE INSERT trigger
+  /// unconditionally overwrites it before the row is actually stored, so
+  /// the empty string is never what ends up in the database.
+  referenceNumber String @unique @default("") @map("reference_number")
 
   /// The business-effective date (may be backdated within an open period).
   entryDate DateTime @map("entry_date") @db.Date
 
-  /// Server-assigned, never client-supplied (Architecture AT-07).
-  serverCreatedAt DateTime @default(now()) @map("server_created_at")
+  /// Server-assigned, never client-supplied (Architecture AT-07) — the
+  /// Postgres column default, not an application-computed timestamp.
+  serverCreatedAt DateTime @default(now()) @map("server_created_at") @db.Timestamptz(3)
 
-  createdByFounderId String  @map("created_by_founder_id")
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
   createdByFounder   Founder @relation("EntryCreator", fields: [createdByFounderId], references: [id])
 
   /// Mandatory (enforced in the service layer) for FORMAL_EQUITY_ADJUSTMENT,
@@ -227,16 +320,16 @@ model JournalEntry {
 
   /// Set when this entry reverses another (BR-02). Unique: an entry can be
   /// reversed at most once.
-  reversalOfEntryId String?       @unique @map("reversal_of_entry_id")
+  reversalOfEntryId String?       @unique @map("reversal_of_entry_id") @db.Uuid
   reversalOfEntry   JournalEntry? @relation("Reversal", fields: [reversalOfEntryId], references: [id])
   reversedByEntry   JournalEntry? @relation("Reversal")
 
   /// Set on a PROFIT_ALLOCATION/LOSS_ALLOCATION entry, pointing back to the
   /// REVENUE/EXPENSE entry that triggered it (Architecture §7.3's
-  /// continuous, per-transaction sweep). Used by Trigger 3 to enforce
+  /// continuous, per-transaction sweep). Used by Trigger 4 to enforce
   /// atomic reversal (BR-26): reversing the source entry must also reverse
   /// this one, in the same transaction.
-  sourceEntryId   String?       @unique @map("source_entry_id")
+  sourceEntryId   String?       @unique @map("source_entry_id") @db.Uuid
   sourceEntry     JournalEntry? @relation("AllocationSweep", fields: [sourceEntryId], references: [id])
   allocationEntry JournalEntry? @relation("AllocationSweep")
 
@@ -246,29 +339,29 @@ model JournalEntry {
 }
 
 model JournalLine {
-  id             String       @id @default(uuid())
-  journalEntryId String       @map("journal_entry_id")
+  id             String       @id @db.Uuid
+  journalEntryId String       @map("journal_entry_id") @db.Uuid
   journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
 
-  accountId String  @map("account_id")
+  accountId String  @map("account_id") @db.Uuid
   account   Account @relation(fields: [accountId], references: [id])
 
-  /// Exact decimals only, never floats (Architecture §31).
+  /// Exact decimals only, never floats (Architecture §31, implementation rule 3).
   debit  Decimal @default(0) @db.Decimal(18, 2)
   credit Decimal @default(0) @db.Decimal(18, 2)
 
   /// Set when this line touches a Money Location (Architecture §2.2).
-  moneyAccountId String?       @map("money_account_id")
+  moneyAccountId String?       @map("money_account_id") @db.Uuid
   moneyAccount   MoneyAccount? @relation(fields: [moneyAccountId], references: [id])
 
   /// Set on founder-equity lines for dimension/reporting purposes — always
   /// equal to the referenced Account's own founderId when present; kept as
   /// an explicit column (not just derived via the account) so founder-scoped
   /// queries never need a join.
-  founderId String?  @map("founder_id")
+  founderId String?  @map("founder_id") @db.Uuid
   founder   Founder? @relation(fields: [founderId], references: [id])
 
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([accountId])
   @@index([moneyAccountId])

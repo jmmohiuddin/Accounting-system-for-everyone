@@ -236,23 +236,69 @@ Money Accounts    OK (table reachable — count is founder-dependent, not assert
 This lives in `prisma/seed.ts` itself (a `verifySeed()` step at the end of `main()`), not as a
 separate manual step someone might skip.
 
-## Trigger Numbering (added 2026-07-16)
+## Implementation Rules (added 2026-07-16)
 
-The four ledger integrity triggers (`apps/api/prisma/triggers.sql`) are numbered by **execution
+Five rules, applying to the schema from this point forward — implementation detail only, the
+locked Architecture is unchanged:
+
+1. **All primary keys use UUID v7.** Generated in application code
+   (`apps/api/src/lib/id.ts`'s `generateId()`), not via Prisma's `@default(uuid(7))` — that schema
+   syntax is accepted by `prisma validate`/`prisma generate` at the pinned Prisma version
+   (5.22.0), but no actual v7 generation logic could be found in the generated client runtime.
+   Rather than trust an unverifiable code path in a financial system, generation moved to a
+   directly-testable function using the `uuid` package's `v7()`, empirically confirmed
+   (`apps/api/test/id.test.ts`) to produce correctly-versioned (RFC 9562), time-sortable UUIDs —
+   the reason for v7 over v4 in the first place is better B-tree index locality on every
+   foreign-keyed insert. Every UUID column is also a genuine Postgres `UUID` type (`@db.Uuid`),
+   not `TEXT` — caught while writing the trigger SQL, whose PL/pgSQL variables are typed `UUID`
+   and would have hit a type mismatch against Prisma's default `TEXT` mapping.
+2. **Every datetime is stored in UTC.** Every instant-in-time field is `@db.Timestamptz(3)`
+   (Postgres `TIMESTAMP WITH TIME ZONE`), which Postgres always normalizes to and stores as UTC
+   internally — a database-level guarantee, not an application convention a stray `new Date()`
+   could violate. Calendar-date fields (`periodStart`, `periodEnd`, `entryDate`) stay `@db.Date`,
+   which has no timezone concept to begin with.
+3. **Every monetary amount uses Decimal only, never floating-point.** `journal_lines.debit`/
+   `credit` already were `@db.Decimal(18,2)`. This rule surfaced a real gap: three Policy values
+   (`expense_receipt_threshold`, `asset_capitalization_threshold`, `reserve_floor_amount`) are
+   monetary amounts that were stored as native JSON numbers inside `Policy.value` (JSONB) — JSON
+   numbers are IEEE754 doubles, exactly the float risk this rule exists to prevent. Fixed by
+   storing those specific values as decimal-string literals (`"5000.00"`) inside the JSON, with
+   the convention documented in `seed.ts`: any policy value representing money is a string,
+   parsed as Decimal by consuming code, never read as a native number for arithmetic.
+4. **Journal entries are immutable — UPDATE and DELETE are never allowed after posting.**
+   Enforced at the database level by **Trigger 5** (below) — this was always the design principle
+   (BR-02) and Triggers 1/2/3/4 already governed what a valid _insert_ looks like, but nothing
+   previously stopped an UPDATE or DELETE statement from succeeding. That gap is closed now,
+   before Step 2. Corrections are always a new REVERSAL entry.
+5. **Every Journal Entry receives a sequential, human-readable reference number**
+   (`JE-2026-000001`) via **Trigger 6** (below), backed by the new `ReferenceNumberCounter` table
+   for gap-free, transactional numbering. The UUID stays the primary key; the reference number
+   exists for founders, reports, exports, audit trails, and printed documents. Numbered by the
+   year of actual posting (transaction time via `NOW()`), not the potentially-backdated business
+   `entryDate`, so the sequence stays monotonic even when an entry is backdated within an open
+   period.
+
+## Trigger Numbering (added 2026-07-16, extended same day)
+
+The six ledger integrity triggers (`apps/api/prisma/triggers.sql`) are numbered by **execution
 order in the codebase**, which is deliberately different from how the Architecture's prose
-refers to them in §7.2/§31 — the mapping is explicit here so the two numbering schemes are never
-confused:
+refers to Triggers 1-3 in §7.2/§31 — the mapping is explicit here so the two numbering schemes
+are never confused:
 
-| Dev Spec / code (`trg_N_*`)        | What it enforces                   | Architecture's own name                |
-| ---------------------------------- | ---------------------------------- | -------------------------------------- |
-| **Trigger 1** — Journal Balance    | BR-01, debits == credits per entry | Unnumbered in Architecture §31's prose |
-| **Trigger 2** — Equity Change Rule | BR-24                              | Architecture's own **"Trigger 1"**     |
-| **Trigger 3** — Two-Check Rule     | BR-19, BR-25                       | Architecture's own **"Trigger 2"**     |
-| **Trigger 4** — Atomic Reversal    | BR-26                              | Architecture's own **"Trigger 3"**     |
+| Dev Spec / code (`trg_N_*`)                 | What it enforces                   | Architecture's own name                |
+| ------------------------------------------- | ---------------------------------- | -------------------------------------- |
+| **Trigger 1** — Journal Balance             | BR-01, debits == credits per entry | Unnumbered in Architecture §31's prose |
+| **Trigger 2** — Equity Change Rule          | BR-24                              | Architecture's own **"Trigger 1"**     |
+| **Trigger 3** — Two-Check Rule              | BR-19, BR-25                       | Architecture's own **"Trigger 2"**     |
+| **Trigger 4** — Atomic Reversal             | BR-26                              | Architecture's own **"Trigger 3"**     |
+| **Trigger 5** — Immutability                | BR-02                              | Unnumbered — implementation rule 4     |
+| **Trigger 6** — Reference Number Assignment | Implementation rule 5              | Not in Architecture — new              |
 
-Four, not three: Journal Balance is a pre-existing Architecture promise (§31: "journal balance
-enforced at commit") that simply had no trigger number assigned to it until now — implementing
-it isn't new scope, numbering it is just bookkeeping hygiene for future maintenance.
+Six, not three or four: Journal Balance and Immutability are pre-existing Architecture promises
+(§31: "journal balance enforced at commit," "posted rows immutable at the trigger level") that
+simply had no trigger implemented for them until now — implementing them isn't new scope,
+numbering them is bookkeeping hygiene for future maintenance. Reference Number Assignment is a
+genuinely new mechanism (implementation rule 5, 2026-07-16).
 
 ## Per-Trigger Test Suite Rule (added 2026-07-16)
 
@@ -260,12 +306,12 @@ it isn't new scope, numbering it is just bookkeeping hygiene for future maintena
 test.** Each suite covers four categories (Concurrency only where the trigger's logic actually
 depends on concurrent access):
 
-| Category        | What it means                                                                                                                                    |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Positive**    | The action that should succeed, succeeds, and the resulting state is exactly correct                                                             |
-| **Negative**    | The action that should be rejected, is rejected, with the right error                                                                            |
-| **Boundary**    | Exact-zero, exact-limit, and off-by-one-paisa cases — where floors and caps actually get tested for real                                         |
-| **Concurrency** | Two near-simultaneous conflicting actions — only Trigger 3 (Two-Check Rule) needs this, since it's the one with a real race condition to prevent |
+| Category        | What it means                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Positive**    | The action that should succeed, succeeds, and the resulting state is exactly correct                                                                                                        |
+| **Negative**    | The action that should be rejected, is rejected, with the right error                                                                                                                       |
+| **Boundary**    | Exact-zero, exact-limit, and off-by-one-paisa cases — where floors and caps actually get tested for real                                                                                    |
+| **Concurrency** | Two near-simultaneous conflicting actions — Trigger 3 (Two-Check Rule, a real race condition) and Trigger 6 (Reference Number, concurrent-insert numbering) need this; the other four don't |
 
 A bug found later in "the Two-Check Rule" should point at one file, not require untangling which
 of several co-mingled assertions actually failed.
@@ -281,7 +327,7 @@ this order, each step's output checked before the next begins:
 3. Migration (Migration Review Rule above — generate, review, approve, apply)
 4. Prisma Client generation
 5. Seed (+ Seed Verification Requirement above)
-6. Trigger tests (Per-Trigger Test Suite Rule above — all four, Positive/Negative/Boundary/Concurrency)
+6. Trigger tests (Per-Trigger Test Suite Rule above — all six, Positive/Negative/Boundary/Concurrency)
 7. API tests
 8. Manual financial-scenario tests (Phase Completion Criteria below — the Architecture's own worked examples)
 9. Commit

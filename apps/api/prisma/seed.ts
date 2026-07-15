@@ -1,5 +1,6 @@
 /* eslint-disable no-console -- this is a CLI seed script; console output is its actual UI */
 import { PrismaClient, type AccountType, type EquitySubtype } from '@prisma/client';
+import { generateId } from '../src/lib/id.js';
 
 /**
  * Phase 1A seed data: the two founders, the Chart of Accounts (Architecture
@@ -9,6 +10,11 @@ import { PrismaClient, type AccountType, type EquitySubtype } from '@prisma/clie
  * Specification §7 Pre-Phase-1 Configuration Checklist).
  *
  * Idempotent: safe to run more than once (upserts throughout).
+ *
+ * Every `create` block below supplies `id: generateId()` explicitly
+ * (implementation rule 1 — UUID v7, application-generated, no Prisma
+ * `@default`) and every monetary Policy value is a decimal-string literal,
+ * never a native JSON number (implementation rule 3).
  */
 
 const prisma = new PrismaClient();
@@ -99,7 +105,7 @@ async function main() {
     const founder = await prisma.founder.upsert({
       where: { name },
       update: {},
-      create: { name },
+      create: { id: generateId(), name },
     });
     founders.set(name, founder.id);
     console.log(`  ✓ ${name} (${founder.id})`);
@@ -118,6 +124,7 @@ async function main() {
       where: { code: acc.code },
       update: {},
       create: {
+        id: generateId(),
         code: acc.code,
         name: acc.name,
         type: acc.type,
@@ -139,18 +146,22 @@ async function main() {
   await prisma.fiscalPeriod.upsert({
     where: { periodStart_periodEnd: { periodStart, periodEnd } },
     update: {},
-    create: { periodStart, periodEnd, status: 'OPEN' },
+    create: { id: generateId(), periodStart, periodEnd, status: 'OPEN' },
   });
   console.log(
     `  ✓ ${periodStart.toISOString().slice(0, 10)} to ${periodEnd.toISOString().slice(0, 10)}, OPEN`,
   );
 
   console.log('Seeding default policies (Development Specification §7)...');
+  // Monetary values are decimal-string literals, never native JSON numbers
+  // (implementation rule 3 — JSON numbers are IEEE754 doubles, exactly the
+  // float risk this rule exists to prevent). Non-monetary values (booleans,
+  // day counts, relative scoring weights) are plain JSON as usual.
   const policies: Record<string, unknown> = {
     reserve_enabled: false,
-    reserve_floor_amount: 0,
-    expense_receipt_threshold: 5000,
-    asset_capitalization_threshold: 50000,
+    reserve_floor_amount: '0.00',
+    expense_receipt_threshold: '5000.00',
+    asset_capitalization_threshold: '50000.00',
     reconciliation_date_tolerance_days: 3,
     financial_health_weights: {
       cashRunway: 30,

@@ -22,23 +22,31 @@
 --   Trigger 2 — Equity Change Rule      (Architecture's own "Trigger 1")
 --   Trigger 3 — Two-Check Rule          (Architecture's own "Trigger 2")
 --   Trigger 4 — Atomic Reversal         (Architecture's own "Trigger 3")
--- This file's four triggers are not optional extras — journal balance
--- enforcement is a pre-existing Architecture promise (§31 Integrity
--- Mechanics: "journal balance enforced at commit") that simply had no
--- trigger number assigned to it until now.
+--   Trigger 5 — Immutability            (BR-02 — new, 2026-07-16)
+--   Trigger 6 — Reference Number Assignment (new, 2026-07-16)
+-- Triggers 1 and 5 are not optional extras — journal balance and
+-- immutability enforcement are pre-existing Architecture promises (§31
+-- Integrity Mechanics: "journal balance enforced at commit," "posted rows
+-- immutable at the trigger level") that simply had no trigger implemented
+-- for them until now. Triggers 5 and 6 implement the founder's five
+-- implementation rules dated 2026-07-16 (immutability enforcement and
+-- sequential reference numbers).
 --
--- Concurrency note: none of these triggers take explicit row locks. Their
--- correctness under concurrent access depends entirely on the calling
--- transaction using SERIALIZABLE isolation (Development Specification
--- §2.2) — Postgres's Serializable Snapshot Isolation detects the write
--- conflict and aborts one transaction automatically; that is a stronger,
--- more general guarantee than hand-rolled row locking would provide.
+-- Concurrency note: none of these triggers take explicit row locks (except
+-- Trigger 6's counter-row UPDATE, which is a deliberate, safe contention
+-- point, not a race condition — see that trigger's own note). The other
+-- five's correctness under concurrent access depends entirely on the
+-- calling transaction using SERIALIZABLE isolation (Development
+-- Specification §2.2) — Postgres's Serializable Snapshot Isolation detects
+-- the write conflict and aborts one transaction automatically; that is a
+-- stronger, more general guarantee than hand-rolled row locking would
+-- provide.
 --
 -- Testing note: per the Development Specification's trigger test rule,
--- each of these four gets its own dedicated test file with Positive,
+-- each of these six gets its own dedicated test file with Positive,
 -- Negative, Boundary, and (where applicable — Trigger 3's money/equity
--- floors) Concurrency test groups. Never two triggers verified in one
--- test.
+-- floors, Trigger 6's concurrent-insert numbering) Concurrency test groups.
+-- Never two triggers verified in one test.
 
 -- ═══════════════════════════════════════════════════════════════════════
 -- TRIGGER 1 — Journal Balance (BR-01, Architecture §31)
@@ -243,3 +251,92 @@ CREATE CONSTRAINT TRIGGER trg_4_atomic_reversal
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW
   EXECUTE FUNCTION enforce_atomic_reversal();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 5 — Immutability (BR-02, implementation rule 4, 2026-07-16)
+-- No UPDATE or DELETE is ever allowed on journal_entries or journal_lines
+-- once a row exists — corrections are always a new REVERSAL entry
+-- (Triggers 1, 2, and 4 already govern how a reversal must be shaped;
+-- this trigger is what makes "immutable" a database guarantee rather than
+-- an application convention someone could bypass with a stray UPDATE
+-- statement, a manual SQL fix, or a bug in a future service).
+-- Unconditional: there is no entry_type or role check here on purpose —
+-- immutability has no exceptions, including for the founders themselves.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION prevent_journal_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION 'BR-02 violation: % is immutable once posted -- % is never allowed on row % (%); corrections must be a new REVERSAL entry',
+    TG_TABLE_NAME, TG_OP, OLD.id, TG_TABLE_NAME
+    USING ERRCODE = 'P0007';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_5_immutable_journal_entries
+  BEFORE UPDATE OR DELETE ON journal_entries
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_journal_mutation();
+
+CREATE TRIGGER trg_5_immutable_journal_lines
+  BEFORE UPDATE OR DELETE ON journal_lines
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_journal_mutation();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 6 — Reference Number Assignment (implementation rule 5,
+-- 2026-07-16)
+-- Assigns JE-{year}-{6-digit sequence} (e.g. JE-2026-000001) before every
+-- journal_entries INSERT. The UUID primary key never changes; this is the
+-- human-readable identifier for founders, reports, exports, audit trails,
+-- and printed documents.
+--
+-- Year is derived from NOW() (the transaction's own clock, always UTC-
+-- normalized here) rather than the entry's business-effective `entry_date`,
+-- because entry_date may be backdated within an open period — using it
+-- would let a backdated entry claim a lower reference number than entries
+-- already posted, breaking monotonicity. The reference number reflects
+-- posting order, always.
+--
+-- Gap-free by construction: reference_number_counters is a plain table,
+-- not a Postgres SEQUENCE object. A real SEQUENCE's nextval() is
+-- deliberately NOT transactional (that's what makes it fast and
+-- lock-free), so a value it hands out is never given back if the
+-- transaction that consumed it rolls back -- an accepted, permanent gap.
+-- This counter's UPDATE lives inside the exact same transaction as the
+-- journal_entries INSERT it numbers, so if that transaction rolls back
+-- (say, Trigger 1-4 rejects the entry), the counter increment rolls back
+-- with it. Two concurrent inserts contend for the same counter row and one
+-- simply waits (or retries, under SERIALIZABLE) for the other to finish —
+-- this is the one deliberate, accepted contention point in the whole
+-- trigger set, not a bug.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- reference_number_counters is already created by Prisma's own migration
+-- (the ReferenceNumberCounter model in schema.prisma) before this trigger
+-- SQL is pasted in — no CREATE TABLE needed here.
+
+CREATE OR REPLACE FUNCTION assign_journal_reference_number()
+RETURNS TRIGGER AS $$
+DECLARE
+  ref_year INTEGER;
+  next_seq INTEGER;
+BEGIN
+  ref_year := EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'UTC'));
+
+  INSERT INTO reference_number_counters (year, last_sequence)
+    VALUES (ref_year, 1)
+    ON CONFLICT (year) DO UPDATE
+      SET last_sequence = reference_number_counters.last_sequence + 1
+    RETURNING last_sequence INTO next_seq;
+
+  NEW.reference_number := 'JE-' || ref_year::text || '-' || LPAD(next_seq::text, 6, '0');
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_6_reference_number
+  BEFORE INSERT ON journal_entries
+  FOR EACH ROW
+  EXECUTE FUNCTION assign_journal_reference_number();
