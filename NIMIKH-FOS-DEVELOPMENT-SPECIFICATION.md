@@ -101,6 +101,67 @@ starts from a wrong palette.
 
 ---
 
+# UI GOVERNANCE & DESIGN SYSTEM COMPLIANCE (MANDATORY, added 2026-07-16)
+
+**Branding work is approved.** From this point forward, every subsequent UI change — Phase 1
+through Phase 6, and every version after — is bound by the following, without exception:
+
+1. **Every new screen must automatically follow the established Nimikh Design System** —
+   [`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) is the living reference; a screen that
+   deviates from it is a bug, not a style choice.
+2. **No screen may introduce new colors, typography, spacing, icons, or UI patterns** unless
+   they are added to the Design System first. The Design System changes; ad-hoc screens do not
+   quietly drift from it.
+3. **All future UI components must be reusable and built from the shared component library**
+   (`apps/web/src/components/ui/`) — see "No AI-Generated UI" below.
+4. **Visual consistency is maintained across the web application, exported PDFs, printed
+   reports, and the future Android application** — one design language, four surfaces.
+5. **No placeholder assets may be introduced anywhere in the project** — this extends the
+   Branding rule above from "the logo" to everything visual: no Lorem Ipsum icons, no stock
+   illustration filler, no "TODO: replace this" imagery ever committed.
+
+## No AI-Generated UI
+
+Every screen is composed from a small, shared set of reusable components — never a one-off,
+freshly hand-built layout per screen. A screen is _assembled_, not _designed from scratch_:
+
+```
+Button  →  Card  →  Data Table  →  Input  →  Modal  →  Confirm Dialog  →
+Stat Card  →  Timeline Card  →  Report Card
+```
+
+The same `Button` renders identically whether it's on the Login screen or a Reports export
+dialog. The same `Card` frames a dashboard widget and a settings panel. When a screen needs
+something the library doesn't yet have, the component is added to
+`apps/web/src/components/ui/` (and documented in the Design System) **first** — then the screen
+uses it. A screen never contains its own bespoke button, its own bespoke modal, or its own
+bespoke color.
+
+The foundational component set (Button, Card, Input, Label, Table, Dialog, Confirm Dialog,
+Badge, Alert, Skeleton) and the first application-level composites built on top of it (Stat
+Card, Timeline Item, Report Card) already exist in `apps/web/src/components/ui/` as of this
+Development Specification revision — see Design System §"Component Reference" for the full,
+current list. Phase 1+ screens are expected to compose from this set, extending it only when a
+genuinely new pattern is needed.
+
+## Design System Document
+
+[`docs/DESIGN-SYSTEM.md`](docs/DESIGN-SYSTEM.md) is the authoritative, living reference for:
+Color Palette · Typography · Icon Rules · Buttons · Cards · Tables · Forms · Modals · Alerts ·
+Empty States · Loading States · PDF Design · Print Design · Dark Mode Rules · Mobile Rules. It
+is updated in the same commit as any change to `apps/web/src/components/ui/` — the two are
+never allowed to drift apart.
+
+## Workflow Discipline From Here Forward
+
+Architecture is locked (v4.0). Development Specification, Branding, and the Design System are
+now all in place. **No new requirements are added while Phase 1 is in flight.** Anything that
+comes up during Phase 1 that isn't already specified goes into the V2 roadmap (Architecture §30)
+for later consideration, not into the current build. Phase 1 ends when its Acceptance Criteria
+and Exit Test (§4 below) are met — not when a new idea feels urgent enough to justify a detour.
+
+---
+
 # 1. DATABASE SCHEMA
 
 **Engine:** PostgreSQL, single shared instance (Architecture §24 SEC-04 — hard constraint, do not build a sync/replica architecture). **ORM:** Prisma (see §2.2 for how database triggers are handled, since Prisma's schema file cannot author them directly).
