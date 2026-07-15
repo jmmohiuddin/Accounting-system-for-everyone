@@ -25,6 +25,82 @@ Every rule ID referenced below (BR-, AR-, EQ-, RES-, TL-, etc.) is defined in th
 
 ---
 
+# BRANDING & VISUAL IDENTITY (MANDATORY, added 2026-07-16)
+
+## Rule
+
+**The official Nimikh logo, and only the official Nimikh logo, is the brand identity of this
+application, on every platform, forever.**
+
+- Do **not** create a new logo.
+- Do **not** redesign the logo.
+- Do **not** generate a placeholder logo — not even temporarily, not even in a test/demo screen.
+- Every screen, document, and platform below uses the official asset, with no exception, from
+  the day it is first built:
+
+  Login Screen · Loading/Splash Screen · Sidebar · Top Navigation · Dashboard · Reports (PDF) ·
+  Print Layout · Exported Documents · Browser Favicon · Web App Icon · Future Android App ·
+  Future Desktop App
+
+## Canonical Source of Truth
+
+```
+brand/                      ← repo root, single source of truth for every client
+  README.md                 ← full manifest, extracted colors/fonts, do-not-regenerate notice
+  icon.svg                  ← mark only (favicon, app icons)
+  icon-512.png              ← raster fallback / source for other fixed sizes
+  logo-light.svg / .png     ← mark + wordmark + tagline, for light backgrounds
+  logo-dark.svg  / .png     ← mark + wordmark + tagline, for dark backgrounds
+
+apps/web/public/brand/      ← served copy for the web app (favicon links, <img> tags);
+                               file-identical to /brand — if the source is ever replaced,
+                               update both locations
+```
+
+These six files were provided by the founder and copied byte-for-byte from
+`E:\nimikh\Logo\` — see `brand/README.md` for the full manifest, the exact hex colors and
+typefaces extracted from the SVG source, and which historical exploration files (design
+iteration HTML mockups) are explicitly **not** official and must never be resurrected.
+
+**When Android or Desktop clients are built (Future Version), they consume the root `brand/`
+folder as their source — never a hand-redrawn platform-native icon.** Generating a required
+platform format (Android adaptive icon layers, a multi-resolution `.ico`, a macOS/Windows
+desktop icon bundle) means exporting/rasterizing from `icon.svg`, never recomposing the mark.
+No SVG rasterization tool was available in the environment this repo was scaffolded in
+(checked: ImageMagick, Inkscape, `rsvg-convert`, `sharp`, `cairosvg` — none present); install one
+of these as a dev dependency when a precise multi-resolution export is actually needed, rather
+than approximating it by hand.
+
+## Color Palette Is Derived From the Logo, Not Invented
+
+Per the rule that "no branding decisions should be made without using the official logo," the
+web app's Tailwind/shadcn theme tokens (`apps/web/src/index.css`) are a **true neutral**
+black/white/gray scale matching the mark's ink (`#0b0b0b` / `#ffffff`), plus exactly **one**
+brand accent color — `--brand-accent` (`#D85A30`, the logo's terracotta dot) — mapped to a
+`brand.accent` Tailwind color. This replaced the arbitrary bluish-slate placeholder values from
+infrastructure setup. There is no second "brand" color and no invented accent hue anywhere in
+the palette; every color in the app traces back to a value that already exists in the official
+SVG source.
+
+## Design Reference Bar (extends Architecture §28 UX-01)
+
+Architecture §28's locked reference bar — Apple, Notion, Linear, Stripe Dashboard — is extended
+at this (non-locked) Development Specification layer with **Arc Browser** as an additional
+inspiration: restrained chrome, generous whitespace, a single confident accent color used
+sparingly against a near-monochrome base — which is exactly how the official logo itself is
+composed (one neutral mark, one accent dot). This is additive implementation detail, not a
+change to the locked Architecture's principles.
+
+## What This Does _Not_ Mean Yet
+
+This rule governs how Login, Sidebar, Dashboard, PDF Reports, etc. must be built **when they are
+built** — it does not itself construct those screens now (they remain Phase 1+/Phase 5 work per
+§4 below). What exists today: the canonical asset folder, the real favicon wired into
+`apps/web/index.html`, and the brand-derived color tokens already in place so no future screen
+starts from a wrong palette.
+
+---
+
 # 1. DATABASE SCHEMA
 
 **Engine:** PostgreSQL, single shared instance (Architecture §24 SEC-04 — hard constraint, do not build a sync/replica architecture). **ORM:** Prisma (see §2.2 for how database triggers are handled, since Prisma's schema file cannot author them directly).

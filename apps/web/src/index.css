@@ -4,71 +4,87 @@
 
 /*
  * Base theme tokens (shadcn/ui convention: HSL channels only, so Tailwind's
- * `hsl(var(--x))` composition works). Placeholder values for the
- * infrastructure phase — Phase 5's UI polish pass (Architecture §28) is
- * where these get tuned to the Apple/Notion/Linear/Stripe design bar.
+ * `hsl(var(--x))` composition works).
+ *
+ * Per the Development Specification's "Branding & Visual Identity (Mandatory)"
+ * rule: every value below is derived directly from the official Nimikh logo
+ * source files in /brand (see brand/README.md) — a true neutral black/white/
+ * gray scale matching the mark's ink, plus exactly one brand accent color
+ * (--brand-accent, the logo's terracotta dot, #D85A30). Nothing here is an
+ * invented palette; Phase 5's UI polish pass tunes spacing/typography against
+ * the Apple/Notion/Linear/Stripe/Arc design bar, but these color values are
+ * fixed by the logo and should not drift from it.
  */
 @layer base {
   :root {
     --background: 0 0% 100%;
-    --foreground: 222 47% 11%;
+    --foreground: 0 0% 4%; /* brand ink, #0b0b0b */
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 0 0% 4%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 0 0% 4%;
 
-    --primary: 222 47% 11%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 0 0% 4%; /* brand ink */
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 0 0% 96%;
+    --secondary-foreground: 0 0% 4%;
 
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 0 0% 40%; /* matches logo tagline gray #666666 */
 
-    --accent: 210 40% 96%;
-    --accent-foreground: 222 47% 11%;
+    --accent: 0 0% 96%;
+    --accent-foreground: 0 0% 4%;
 
     --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 222 47% 11%;
+    --border: 0 0% 90%;
+    --input: 0 0% 90%;
+    --ring: 0 0% 4%;
 
     --radius: 0.5rem;
+
+    /* The ONE brand accent color — the logo's terracotta dot, #D85A30.
+       Use sparingly (a highlight, a notification dot, a key CTA) — never as
+       a general-purpose UI color, and never substitute a different orange. */
+    --brand-accent: 15 68% 52%;
+    --brand-accent-foreground: 0 0% 100%;
   }
 
   .dark {
-    --background: 222 47% 6%;
-    --foreground: 210 40% 98%;
+    --background: 0 0% 4%; /* brand ink, #0b0b0b */
+    --foreground: 0 0% 98%;
 
-    --card: 222 47% 8%;
-    --card-foreground: 210 40% 98%;
+    --card: 0 0% 7%;
+    --card-foreground: 0 0% 98%;
 
-    --popover: 222 47% 8%;
-    --popover-foreground: 210 40% 98%;
+    --popover: 0 0% 7%;
+    --popover-foreground: 0 0% 98%;
 
-    --primary: 210 40% 98%;
-    --primary-foreground: 222 47% 11%;
+    --primary: 0 0% 98%;
+    --primary-foreground: 0 0% 4%;
 
-    --secondary: 217 33% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 0 0% 15%;
+    --secondary-foreground: 0 0% 98%;
 
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
+    --muted: 0 0% 15%;
+    --muted-foreground: 0 0% 60%; /* matches logo tagline gray #999999 */
 
-    --accent: 217 33% 17%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 0 0% 15%;
+    --accent-foreground: 0 0% 98%;
 
     --destructive: 0 63% 31%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 213 27% 84%;
+    --border: 0 0% 15%;
+    --input: 0 0% 15%;
+    --ring: 0 0% 84%;
+
+    --brand-accent: 15 68% 52%;
+    --brand-accent-foreground: 0 0% 100%;
   }
 
   * {

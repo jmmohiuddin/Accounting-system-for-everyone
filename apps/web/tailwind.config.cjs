@@ -43,6 +43,13 @@ module.exports = {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        // The one official Nimikh brand accent color (the logo's terracotta
+        // dot, #D85A30). Use sparingly — see brand/README.md. Never add a
+        // second "brand" color alongside it.
+        brand: {
+          accent: 'hsl(var(--brand-accent))',
+          'accent-foreground': 'hsl(var(--brand-accent-foreground))',
+        },
       },
       borderRadius: {
         lg: 'var(--radius)',
