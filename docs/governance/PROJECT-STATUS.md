@@ -33,7 +33,7 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      cfadb25 (HEAD) — working tree CLEAN
+Current Git Commit      215702e (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
@@ -42,34 +42,41 @@ Current Step            Phase 1A (sub-phase). Step 1 (DB Schema)
                         Tests, live) both still blocked on Docker.
                         Working ahead of Step 2-3, non-DB-dependent
                         only (founder-authorized exception, see
-                        DECISIONS.md): the 12-service Service Layer
-                        is now hardened (2 real bugs found and fixed,
-                        duplicated logic extracted), 3 new Business
-                        Layer payment wrappers added (Subscription/
-                        Vendor/Client Payment), and full API contracts
-                        (DTOs + mappers) are ready for Phase 4 — all
-                        typechecked and unit-tested, UNVERIFIED
-                        against a live database.
-Last Completed Task     Product-implementation-mode hardening pass:
-                        extracted 2 real instances of duplicated
-                        logic (money-location resolution, balance
-                        summation), found and fixed 2 real bugs
-                        (discarded description field, unmapped
-                        NotFoundError), added the 3 remaining
-                        business transaction wrappers as thin
-                        delegates (zero duplicated posting logic),
-                        and wrote the complete API contracts layer
-                        (8 files: common types + one DTO/mapper per
-                        domain type) so Phase 4 is mostly wiring.
+                        DECISIONS.md): the 12-service Service Layer +
+                        3 Business Layer wrappers + API contracts are
+                        built, hardened across TWO review passes (6
+                        real bugs found and fixed total, 3 duplicated
+                        -logic patterns extracted, 3 N+1 loops
+                        parallelized), typechecked and unit-tested —
+                        UNVERIFIED against a live database.
+Last Completed Task     Second hardening pass, systematic this time:
+                        grepped every findUniqueOrThrow/findFirstOrThrow
+                        across the Service Layer, classified each by
+                        caller-supplied vs. seed-fixed lookup key,
+                        found and fixed 4 more NotFoundError-leak bugs
+                        (recordExpense/recordIncome category codes,
+                        Equity Engine's founderId, Report Service's
+                        founderId) — confirmed this was the complete
+                        set. Extracted resolveAccountByCode() (removes
+                        more duplication). Performance review:
+                        parallelized 3 sequential N+1 read loops;
+                        considered and explicitly REJECTED batching
+                        journal-line inserts via createMany() (order-
+                        ambiguity risk not worth the round-trip saved).
+                        Updated HANDOVER.md/PROJECT-ROADMAP.md/
+                        DECISIONS.md with the founder's full Phase
+                        1B-1E build order (Repository Layer -> API ->
+                        WebSocket -> Web).
 Next Planned Task       Founder confirms Docker Desktop is actually
                         reachable, then: migrate (Migration Review
-                        Rule) -> run the now-108 currently-skipped DB
+                        Rule) -> run the now-111 currently-skipped DB
                         tests for real (all 12 services' integration
                         suites plus the 6 trigger suites) -> only
                         then is the Service Layer considered verified
-                        (not just typechecked/unit-tested) -> begin
-                        Phase 4 (API layer) using the prepared
-                        api-contracts.
+                        -> Phase 1B (Repository Layer, explicit
+                        architectural extraction) -> Phase 1C (API,
+                        using the prepared api-contracts) -> 1D
+                        (WebSocket) -> 1E (Web).
 Current Blockers        Docker Desktop still not detected from this
                         agent's tool environment (re-confirmed
                         multiple times across sessions) — per founder
@@ -79,8 +86,8 @@ Current Blockers        Docker Desktop still not detected from this
                         Step 2, Step 3, and live verification of the
                         entire Service Layer built so far.
 Test Status             97 passing (DB-independent, up from 11) /
-                        108 pending (written, correctly skip with no
-                        live DB; up from 67) / 205 total. Typecheck
+                        111 pending (written, correctly skip with no
+                        live DB; up from 67) / 208 total. Typecheck
                         clean across apps/api + apps/web, including
                         test/. Lint clean.
 Documentation Status    Current. Per founder directive, only
@@ -89,7 +96,10 @@ Documentation Status    Current. Per founder directive, only
                         routine updates now; KNOWN-ISSUES.md and
                         DECISIONS.md still get entries when
                         something concrete happens (a bug found, a
-                        decision made), not on a schedule.
+                        decision made), not on a schedule. Also
+                        updated this round: PROJECT-ROADMAP.md's
+                        Phase 1 sub-phase breakdown (1A-1E, superseding
+                        the earlier 1A/1B/1C split).
 Last Updated Timestamp  2026-07-16
 ==================================================
 ```
@@ -159,6 +169,16 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   — DTOs + pure mappers for every domain type (journal entries, money accounts, founders, chart
   of accounts, timeline, reports, money snapshot), all monetary fields as fixed 2dp strings, so
   Phase 4 is mostly wiring these into Fastify routes. 63 new DB-independent tests, all passing.
+- ✔ Second, systematic hardening pass (`215702e`) — grepped every `findUniqueOrThrow`/
+  `findFirstOrThrow` across the Service Layer, classified caller-supplied vs. seed-fixed lookup
+  keys, found and fixed 4 more instances of the NotFoundError-leak bug class (Transaction
+  Engine's category/revenue account codes, Equity Engine's `founderId`, Report Service's
+  `founderId`), extracted `resolveAccountByCode()` (removes duplicated "look up + verify type"
+  logic between recordExpense/recordIncome), confirmed by exhaustive check that no further
+  instances remained. Performance review: parallelized 3 sequential N+1 read loops via
+  `Promise.all`; explicitly considered and **rejected** batching journal-line inserts via
+  `createMany()` (order-ambiguity risk not worth the round-trip saved — documented in code).
+  7 new tests.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -182,23 +202,26 @@ required by a completed feature. Priority from here forward is implementation.
 ## Next Task (in order)
 
 1. Founder runs `docker compose up -d postgres` and confirms it's healthy.
-2. Generate migration (`prisma migrate dev --create-only`), paste in `triggers.sql`, **get
-   founder approval on the full SQL** (Migration Review Rule — never blind-applied), then apply.
+2. Generate migration (`prisma migrate dev --create-only`), merge in `triggers.sql`, validate,
+   **get founder approval on the full SQL** (Migration Review Rule — never blind-applied), apply.
 3. `prisma generate`, run seed + `verifySeed()`.
-4. Run the 6 trigger suites + invariant suite + all 12 services' integration suites for real
-   (108 currently-skipped tests).
+4. Run the 6 trigger suites + invariant suite + scenario suite + stress suite + all 12 services'
+   integration suites for real (111 currently-skipped tests).
 5. `audit:db`, `verify:ledger`, Rollback Test Requirement (apply -> rollback -> reapply).
-6. Only then is Phase 1A's Step 3/4 considered actually done — begin Phase 4 (API layer: wire the
-   already-prepared api-contracts into Fastify routes over the now-complete Service Layer, per
-   the founder's own implementation order).
+6. Only once every check above passes: Phase 1B — Repository Layer (interfaces + Prisma
+   implementations + tests; explicit architectural extraction, business logic unchanged).
+7. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
+   authentication endpoints, over the now-complete + repository-backed Service Layer).
+8. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
 
 ## Known Issues
 
 See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Headline: Docker Desktop
-(blocking, High priority); two real bugs found and fixed this session (description field
-discarded in recordExpense/recordIncome; unmapped NotFoundError on an unknown moneyAccountId) —
-on top of the isolation/isolationLevel test-harness bug found and fixed in the previous session;
-two low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization
+(blocking, High priority); six real bugs found and fixed across two hardening passes this
+session (description field discarded in recordExpense/recordIncome; 5 instances of an unknown
+caller-supplied id/code surfacing a raw Prisma error instead of a typed NotFoundError) — on top
+of the isolation/isolationLevel test-harness bug found and fixed in the previous session; two
+low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization
 tool available yet).
 
 ## Progress Detail
@@ -218,5 +241,6 @@ that's actually informative:
 
 ---
 
-**Last Updated:** 2026-07-16 (this session — Service Layer hardening pass, 2 real bugs found and
-fixed, 3 business payment wrappers added, full API contracts layer built for Phase 4)
+**Last Updated:** 2026-07-16 (this session — two Service Layer hardening passes, 6 real bugs
+found and fixed total, 3 N+1 loops parallelized, 3 business payment wrappers added, full API
+contracts layer built for Phase 4, founder's Phase 1B-1E build order recorded)

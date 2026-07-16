@@ -39,24 +39,45 @@ major version. It is not on this roadmap.
 
 Phase 1 was resequenced by explicit founder direction: build the core ledger before Founder
 Login, since "the ledger is the expensive-to-change permanent foundation, auth is cheap to redo
-later" (see [`DECISIONS.md`](DECISIONS.md)). Phase 1 is therefore tracked as three sub-phases:
+later" (see [`DECISIONS.md`](DECISIONS.md)). **Sub-phase breakdown updated 2026-07-16** — the
+founder's own later, more granular build order folds Founder Login into 1C (API, as
+"Authentication endpoints") rather than keeping it as its own sub-phase; this supersedes the
+original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
 
 ```
 1A  Core Ledger Schema, Triggers & Verification Framework
-    [###-------] ~30%   IN PROGRESS
-    Step 1 (DB Schema)        DONE
-    Step 2 (DB Migration)     BLOCKED on Docker
-    Step 3 (DB Tests)         Code complete, not run live
-    Step 11 (Documentation)   Ongoing, current for what exists
+    [#####-----] ~50%   IN PROGRESS
+    Step 1 (DB Schema)            DONE
+    Step 2 (DB Migration)         BLOCKED on Docker
+    Step 3 (DB Tests)             Code complete, not run live
+    Step 4 (Service Layer)        DONE, ahead of schedule (non-DB-dependent
+                                   exception) -- 12 services + 3 Business
+                                   Layer wrappers, hardened, unverified live
+    (API contracts prepared ahead of Step 5, for Phase 1C)
+    Step 11 (Documentation)       Ongoing, current for what exists
 
-1B  Founder Login / Security Shell (MFA, sessions, audit hash-chain)
-    [----------] 0%    NOT STARTED — deliberately deferred until 1A is
-                        verified against a live database
+1B  Repository Layer (Repository Interfaces + Prisma Repository
+    Implementations + Repository Tests)
+    [----------] 0%    NOT STARTED -- explicit architectural extraction the
+                        founder requested: Service Layer depends only on
+                        repository interfaces, never Prisma directly.
+                        Business logic does not change in this phase.
+                        Gated on live verification of 1A passing completely.
 
-1C  Service Layer + API + WebSocket + UI for Phase 1 scope
-    [----------] 0%    NOT STARTED — Step 4 of the 11-step pipeline
-                        cannot begin until Step 3 is verified live
-                        (pipeline order is mandatory, not a suggestion)
+1C  API (Authentication, Founder, Money Account, Journal, Timeline,
+    Dashboard, Report endpoints)
+    [----------] 0%    NOT STARTED -- api-contracts/ (DTOs, mappers,
+                        pagination/error types) already built ahead of
+                        this, so it is mostly wiring once it starts.
+
+1D  WebSocket (journal.posted, journal.reversed, founder.updated,
+    equity.updated, money-account.updated, dashboard.updated,
+    timeline.updated) -- notification only, never the source of truth
+    [----------] 0%    NOT STARTED
+
+1E  Web (Dashboard, Journal, Timeline, Founder, Money Accounts, Reports --
+    existing Design System only, no financial calculations in React)
+    [----------] 0%    NOT STARTED
 ```
 
 Phase 1's own 7 Acceptance Criteria (Dev Spec §4) are all DB-behavior assertions (unbalanced

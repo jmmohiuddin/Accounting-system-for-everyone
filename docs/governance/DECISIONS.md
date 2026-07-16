@@ -9,6 +9,26 @@ a later decision supersedes it — mark it superseded and link forward.
 
 ## Sequencing & Process Decisions
 
+### Repository Layer — deferred initially, then explicitly requested for Phase 1B (supersedes earlier reasoning)
+
+**Decision:** During Service Layer construction, a repository-interface abstraction over Prisma
+was considered and deliberately NOT built — services call Prisma directly, reasoned at the time
+as: Prisma already serves as the data-access layer in a modular monolith, and a repository
+interface with only one real implementation would be speculative complexity with no current
+second consumer to justify it. **This reasoning is now superseded**: the founder explicitly
+requested a Repository Layer as Phase 1B (Repository Interfaces + Prisma Repository
+Implementations + Repository Tests), specifically so the Service Layer depends only on interfaces,
+never directly on infrastructure — an explicit, deliberate architectural choice, not something to
+second-guess when Phase 1B begins.
+**Reason (superseding):** Founder's own stated goal — dependency inversion between Service Layer
+and infrastructure, as a foundation for testability/substitutability independent of whether a
+second Prisma implementation ever exists. **Explicitly scoped as extraction only** — business
+logic inside each service must not change when this happens, only what it depends on.
+**Date:** 2026-07-16 (initial no-repository-layer reasoning, same day) → 2026-07-16 (superseded,
+same day, later) — both decisions happened within the same continuation session; recorded as two
+entries rather than one to preserve the reasoning trail per this file's own "never delete, mark
+superseded" rule.
+
 ### Two-layer module architecture: Business Layer never knows accounting, Accounting Layer never knows business/UI
 
 **Decision:** Every business module (Expense, Income, Investment, Withdrawal, Vendor Payment,

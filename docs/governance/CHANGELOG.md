@@ -7,6 +7,23 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 215702e — 2026-07-16 — `fix(api): systematic error-propagation review, performance pass`
+
+Second hardening pass, systematic: grepped every `findUniqueOrThrow`/`findFirstOrThrow` across
+the Service Layer and classified each by whether its lookup key is caller-supplied (should raise
+a typed `NotFoundError`) or seed-fixed/internally-derived (correctly loud on failure). Found and
+fixed 4 more instances of the same bug class as the earlier `resolveMoneyLocation` fix:
+`recordExpense`/`recordIncome`'s category/revenue account codes, Equity Engine's `founderId`
+(the three founder-equity actions), Report Service's `founderId`. Extracted
+`resolveAccountByCode()` (also removes duplicated "look up + verify type" logic between
+`recordExpense`/`recordIncome`, and fixes an a/an grammar bug in the mismatch message). Confirmed
+exhaustively this was the complete set — every remaining lookup either has a proper null-check or
+intentionally returns null/false as a documented outcome. Performance review: parallelized 3
+sequential N+1 read loops (`getAllMoneyAccountBalances`, `getAllFounderEquity`,
+`getTrialBalance`) via `Promise.all`. Considered and explicitly rejected batching journal-line
+inserts via `createMany()` — documented in code why (order-ambiguity risk vs. negligible benefit
+at Phase 1A's scale). 7 new tests.
+
 ## cfadb25 — 2026-07-16 — `fix(api): harden Service Layer, add business payment wrappers`
 
 Self-review pass (not a style refactor): extracted `resolveMoneyLocation()`

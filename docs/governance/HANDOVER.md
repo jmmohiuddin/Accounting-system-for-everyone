@@ -64,29 +64,52 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-Phase 1A's schema/triggers/verification framework, and now the Core Financial Engine (Journal
-Posting, Balance, Equity, Transaction, Reference Number services) are all built, typechecked, and
-unit-tested — but **none of it has ever touched a live database** — blocked on Docker Desktop not
-being confirmed reachable. This is now a human-in-the-loop hand-off: the founder runs
+The complete 12-service Service Layer (Core Financial Engine + Business Services), 3 Business
+Layer payment wrappers, and the full API contracts layer (DTOs/mappers for Phase 4) are all
+built, hardened (self-reviewed, 6 real bugs found and fixed across two review passes), typechecked,
+and unit-tested — but **none of it has ever touched a live database** — blocked on Docker Desktop
+not being confirmed reachable. This is a human-in-the-loop hand-off: the founder runs
 Docker/Postgres-dependent commands locally, the agent reads the resulting files/output directly
-(shared filesystem) and continues. No Service Layer wiring into API endpoints, no API, no UI
-business logic exists yet — those are next, gated on live verification of what's built so far.
+(shared filesystem) and continues. No Repository Layer, no API routes, no WebSocket, no UI wiring
+exists yet — see "Founder's Full Build Order" below for what's next and in what order.
 
 ## Completed Work
 
 Architecture, Audit, Development Specification, Branding, Design System + component library,
 infrastructure scaffolding, all governance/process rules (11-step pipeline, Migration Review
 Rule, Rollback Test Requirement, Seed Verification Requirement, Per-Trigger Test Suite Rule),
-Phase 1A Step 1 (DB schema + 6 triggers), the Financial Verification Framework, and the Core
-Financial Engine (5 services, unit-tested, unverified live). Full detail and exact status:
-PROJECT-STATUS.md.
+Phase 1A Step 1 (DB schema + 6 triggers), the Financial Verification Framework, the 12-service
+Service Layer (Journal Posting, Balance, Equity, Transaction, Reference Number, Founder, Money
+Account, Chart of Accounts, Journal Query, Timeline, Financial Calculation, Report), 3 Business
+Layer wrappers (Subscription/Vendor/Client Payment), and the full API contracts layer — all
+unit-tested, none verified live. Full detail and exact status: PROJECT-STATUS.md.
 
-## Remaining Work
+## Founder's Full Build Order (given 2026-07-16, applies once Docker unblocks)
 
-Live-database verification of everything built so far (Phase 1A Step 2-3), then wiring the Core
-Financial Engine into API endpoints (Founder/Money Account/Chart of Accounts/Journal
-Query/Timeline/Financial Calculation/Report services), then API/WebSocket/UI, through Phase 6.
-See PROJECT-ROADMAP.md for the full phase breakdown and dependency chain.
+1. **Live verification** — Migration Review → Merge Trigger SQL → Migration Validation → Founder
+   Approval → Migration Apply → Prisma Generate → Seed → verifySeed() → Trigger Tests → Invariant
+   Tests → Scenario Tests → Stress Tests → audit:db → verify:ledger → Rollback Verification. All
+   of it must pass before anything below begins.
+2. **Phase 1B — Repository Layer**: Repository Interfaces + Prisma Repository Implementations +
+   Repository Tests. **This is an explicit, deliberate architectural extraction the founder asked
+   for** — the Service Layer currently depends on Prisma directly; Phase 1B moves that behind
+   repository interfaces so services depend only on interfaces, never infrastructure directly.
+   Business logic does not change in this phase — extraction only. (Note: an earlier session
+   considered and rejected a repository abstraction as speculative complexity, before the founder
+   explicitly requested it here — this later, explicit instruction supersedes that earlier
+   reasoning; see DECISIONS.md if a future session needs the full history.)
+3. **Phase 1C — API**: Authentication, Founder, Money Account, Journal, Timeline, Dashboard,
+   Report endpoints. Validation, authorization, pagination, filtering, sorting, OpenAPI
+   compatibility, consistent `ErrorResponseDto` (already built — see `api-contracts/`), full API
+   tests. Business logic stays in the Service Layer; routes are wiring only.
+4. **Phase 1D — WebSocket**: `journal.posted`, `journal.reversed`, `founder.updated`,
+   `equity.updated`, `money-account.updated`, `dashboard.updated`, `timeline.updated`.
+   Notification only — clients always refresh through the API; WebSocket is never the source of
+   truth (Development Specification §2.4).
+5. **Phase 1E — Web**: connect Dashboard, Journal, Timeline, Founder, Money Accounts, Reports
+   using only the existing Design System. No financial calculations in React — presentation only.
+
+See PROJECT-ROADMAP.md for how this maps onto the original 6-phase plan.
 
 ## Important Rules (do not violate these without founder approval)
 
@@ -122,9 +145,11 @@ See PROJECT-ROADMAP.md for the full phase breakdown and dependency chain.
 
 ## Current Blockers
 
-**Docker Desktop is not installed.** This blocks essentially all forward progress past
-documentation/schema-design work — see PROJECT-STATUS.md for exactly what's waiting on it and
-what to do the moment it's resolved.
+**Docker Desktop is not confirmed reachable from this agent's tool environment**, across multiple
+sessions — per the founder's explicit instruction, this is now treated as an external prerequisite
+handled entirely on the founder's local machine (human-in-the-loop hand-off), not something the
+agent re-diagnoses. See PROJECT-STATUS.md for exactly what's waiting on it and what to do the
+moment it's resolved.
 
 ---
 

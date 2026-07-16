@@ -61,6 +61,22 @@ unnecessary complexity.
 
 ## Resolved
 
+### 4 more caller-supplied lookups leaked raw Prisma errors instead of NotFoundError
+
+- **Status:** Resolved
+- **Priority (when open):** Medium — same class as the `resolveMoneyLocation` bug below, found
+  via a systematic follow-up grep across the whole Service Layer rather than by accident.
+- **First identified:** 2026-07-16, during a second, explicitly-requested hardening pass
+- **Root cause:** `Transaction Engine`'s `recordExpense`/`recordIncome` (`categoryAccountCode`/
+  `revenueAccountCode`), `Equity Engine`'s `resolveMoneyAndEquity` (`founderId`, for the three
+  founder-equity actions), and `Report Service`'s `getFounderEquityStatement` (`founderId`) all
+  used `findUniqueOrThrow`/`findFirstOrThrow` on a value the caller supplies, not a fixed/seeded
+  one.
+- **Fix:** `resolveAccountByCode()` (new shared helper, also removes duplicated "look up +
+  verify type" logic) for the account-code cases; explicit `findFirst` + `NotFoundError` for the
+  two `founderId` cases. Verified exhaustively (grepped every remaining lookup in
+  `apps/api/src/services/`) that no further instances of this bug class exist.
+
 ### `recordExpense`/`recordIncome` silently discarded the `description` field
 
 - **Status:** Resolved
