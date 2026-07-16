@@ -61,6 +61,26 @@ unnecessary complexity.
 
 ## Resolved
 
+### Test harness silently ran outside Serializable isolation (`isolation` vs `isolationLevel`)
+
+- **Status:** Resolved
+- **Priority (when open):** High — undermined the Two-Check Rule concurrency tests' own claim
+  ("Runs `fn` inside a SERIALIZABLE transaction... matching the production concurrency
+  requirement") without any error, since Prisma silently ignores an unrecognized `$transaction`
+  option instead of rejecting it.
+- **First identified:** 2026-07-16, while typechecking the new Core Financial Engine
+- **Root cause:** `apps/api/test/helpers/db-test.ts`'s `withRollback` passed
+  `{ isolation: Prisma.TransactionIsolationLevel.Serializable }` — the real Prisma option is
+  `isolationLevel`, confirmed against the generated client's own type definitions
+  (`node_modules/.prisma/client/index.d.ts`). This was never caught because
+  `apps/api/tsconfig.json` excludes `test/` from `npm run typecheck` entirely, and Vitest's
+  transform layer doesn't do full type checking.
+- **Fix:** Corrected to `isolationLevel` in `db-test.ts`. Added `apps/api/tsconfig.test.json`
+  (includes `test/**/*.ts`) and wired it into the `typecheck` script so this class of bug can't
+  recur silently. No live test had actually run against this bug yet (Docker still blocked when
+  it was found), so no verification result needs to be distrusted retroactively — this was caught
+  before it could matter, which is the point of catching it now.
+
 ### Uncommitted Financial Verification Framework
 
 - **Status:** Resolved

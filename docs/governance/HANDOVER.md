@@ -64,23 +64,28 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-Phase 1A (core ledger schema + triggers + verification framework) is built and internally
-verified but has **never touched a live database** — blocked on Docker Desktop not being
-installed. Nothing past Phase 1A Step 3 has started: no Service Layer, no API, no UI business
-logic exists yet. What looks like a lot of code (verification engine, CLI tools, trigger test
-suites) is all pre-live-database groundwork, correctly sequenced per the 11-step pipeline.
+Phase 1A's schema/triggers/verification framework, and now the Core Financial Engine (Journal
+Posting, Balance, Equity, Transaction, Reference Number services) are all built, typechecked, and
+unit-tested — but **none of it has ever touched a live database** — blocked on Docker Desktop not
+being confirmed reachable. This is now a human-in-the-loop hand-off: the founder runs
+Docker/Postgres-dependent commands locally, the agent reads the resulting files/output directly
+(shared filesystem) and continues. No Service Layer wiring into API endpoints, no API, no UI
+business logic exists yet — those are next, gated on live verification of what's built so far.
 
 ## Completed Work
 
 Architecture, Audit, Development Specification, Branding, Design System + component library,
 infrastructure scaffolding, all governance/process rules (11-step pipeline, Migration Review
 Rule, Rollback Test Requirement, Seed Verification Requirement, Per-Trigger Test Suite Rule),
-Phase 1A Step 1 (DB schema + 6 triggers), the Financial Verification Framework. Full detail and
-exact status: PROJECT-STATUS.md.
+Phase 1A Step 1 (DB schema + 6 triggers), the Financial Verification Framework, and the Core
+Financial Engine (5 services, unit-tested, unverified live). Full detail and exact status:
+PROJECT-STATUS.md.
 
 ## Remaining Work
 
-Everything from Phase 1A Step 2 onward (migration, live trigger verification) through Phase 6.
+Live-database verification of everything built so far (Phase 1A Step 2-3), then wiring the Core
+Financial Engine into API endpoints (Founder/Money Account/Chart of Accounts/Journal
+Query/Timeline/Financial Calculation/Report services), then API/WebSocket/UI, through Phase 6.
 See PROJECT-ROADMAP.md for the full phase breakdown and dependency chain.
 
 ## Important Rules (do not violate these without founder approval)

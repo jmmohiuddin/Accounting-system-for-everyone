@@ -7,6 +7,28 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 5dddcb4 — 2026-07-16 — `feat(api): add Core Financial Engine (5 services)`
+
+Built ahead of Docker being confirmed, per founder directive to keep implementing everything that
+doesn't require a live database — five services under `apps/api/src/services/`: Journal Posting
+Service (single gateway to
+journal_entries/journal_lines, atomic reversal of a linked Profit/Loss Allocation sweep per
+BR-26), Balance Engine (single production balance source, deliberately independent from the
+verification framework's own cross-checked computation), Equity Engine (Capital
+Contribution/Return, Profit Withdrawal, the 50/50 Allocation sweep with AR-09 rounding — proven
+against the Architecture §7.1 worked example), Transaction Engine (Expense/Income/Transfer/Asset
+Conversion, delegating the three founder-equity actions to Equity Engine), Reference Number
+Service (thin lookup only). Plus `LedgerErrors.ts` (typed errors for all 6 trigger violation
+codes) and shared helpers (AR-09 rounding as a pure function, signed-amount debit/credit line
+construction, money-account-type-to-GL-code lookup). 48 new DB-independent unit tests, all
+passing; DB-gated integration test scaffolds for all five services, correctly skipping with no
+live database. Also found and fixed a real pre-existing bug: `test/helpers/db-test.ts`'s
+`withRollback` was passing Prisma's `$transaction` an `isolation` option instead of the actual
+`isolationLevel` option, meaning every DB-dependent test has been silently running outside
+Serializable isolation since it was written — never caught because `apps/api/tsconfig.json`
+excludes `test/` from typecheck. Added `apps/api/tsconfig.test.json` and wired it into the
+`typecheck` script so `test/` is now typechecked too.
+
 ## 7381003 — 2026-07-16 — `docs(governance): add project governance system`
 
 `docs/governance/` created: `HANDOVER.md` (read-first orientation), `PROJECT-STATUS.md` (single
