@@ -67,7 +67,25 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
           moneyAccountId: bank.id,
           createdByFounderId: maruf.id,
         }),
-      ).rejects.toThrow(/not an EXPENSE account/);
+      ).rejects.toThrow(/not classified as EXPENSE/);
+    });
+  });
+
+  it('recordExpense raises NotFoundError, not a raw Prisma error, for an unknown category code', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const { engine } = buildEngine(client);
+
+      await expect(
+        engine.recordExpense({
+          categoryAccountCode: '9999',
+          amount: '100.00',
+          moneyAccountId: bank.id,
+          createdByFounderId: maruf.id,
+        }),
+      ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
 

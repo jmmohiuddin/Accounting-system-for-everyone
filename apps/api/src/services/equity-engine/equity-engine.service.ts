@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../lib/prisma.js';
-import { ValidationError } from '../../errors/AppError.js';
+import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalEntryWithLines, JournalLineInput } from '../journal-posting/types.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
@@ -150,9 +150,19 @@ export class EquityEngineImpl implements EquityEngine {
     equitySubtype: 'CAPITAL' | 'PROFIT_SHARE',
   ) {
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(this.db, moneyAccountId);
-    const equityAccount = await this.db.account.findFirstOrThrow({
+    // founderId is caller-supplied (the API's request body, eventually) —
+    // an unknown one is an ordinary failure mode, not a broken-seed
+    // situation (unlike allocateProfitOrLoss's per-founder lookup above,
+    // which only ever iterates seeded founders). Found during the same
+    // hardening pass as resolveMoneyLocation's identical fix.
+    const equityAccount = await this.db.account.findFirst({
       where: { founderId, equitySubtype },
     });
+    if (!equityAccount) {
+      throw new NotFoundError(
+        `Founder ${founderId} does not exist or is missing a ${equitySubtype} account`,
+      );
+    }
     return { moneyAccount, moneyGLAccount, equityAccount };
   }
 }

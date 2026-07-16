@@ -9,10 +9,20 @@ import {
 import { txAsClient } from '../../helpers/tx-as-client.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { ReportServiceImpl } from '../../../src/services/report-service/report.service.js';
+import { NotFoundError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
 describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
+  it('getFounderEquityStatement raises NotFoundError, not a raw Prisma error, for an unknown founderId', async () => {
+    await withRollback(async (tx) => {
+      const reports = new ReportServiceImpl(txAsClient(tx));
+      await expect(
+        reports.getFounderEquityStatement('018f4d3a-0000-7000-8000-000000000000'),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
   it('getTrialBalance always balances (BR-01, system-wide)', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);

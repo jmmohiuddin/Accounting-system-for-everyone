@@ -40,16 +40,26 @@ export class BalanceEngineImpl implements BalanceEngine {
 
   async getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]> {
     const moneyAccounts = await this.db.moneyAccount.findMany({ where: { archivedAt: null } });
-    const balances: MoneyAccountBalance[] = [];
-    for (const account of moneyAccounts) {
-      const balance = await this.getMoneyAccountBalance(account.id);
-      balances.push({
+    // Performance review (2026-07-16): N+1 by nature (one balance query per
+    // account), but each result maps to its account by explicit key
+    // (moneyAccountId), never by array position — so running them
+    // concurrently via Promise.all is a safe latency win with zero
+    // correctness risk, unlike batching the underlying INSERTs would be
+    // (see JournalPostingService's postWithinTransaction for that
+    // trade-off, rejected for exactly the opposite reason: order
+    // ambiguity). A single GROUP BY query would eliminate the N+1 entirely,
+    // but would mean re-deriving the debit/credit sign convention outside
+    // getMoneyAccountBalance — the "never duplicate financial logic" rule
+    // is worth more here than shaving one query, at Phase 1A's actual
+    // scale (Architecture Audit F30: not a real bottleneck).
+    const balances = await Promise.all(
+      moneyAccounts.map(async (account) => ({
         moneyAccountId: account.id,
         name: account.name,
         type: account.type,
-        balance,
-      });
-    }
+        balance: await this.getMoneyAccountBalance(account.id),
+      })),
+    );
     return balances;
   }
 
@@ -97,10 +107,10 @@ export class BalanceEngineImpl implements BalanceEngine {
 
   async getAllFounderEquity(): Promise<FounderEquityBalance[]> {
     const founders = await this.db.founder.findMany({ orderBy: { name: 'asc' } });
-    const results: FounderEquityBalance[] = [];
-    for (const founder of founders) {
-      results.push(await this.getFounderEquity(founder.id));
-    }
+    // Same reasoning as getAllMoneyAccountBalances above — safe to run
+    // concurrently (exactly 2 founders, ever, per SEC-01, so this is
+    // negligible either way, but the pattern should stay consistent).
+    const results = await Promise.all(founders.map((founder) => this.getFounderEquity(founder.id)));
     return results;
   }
 

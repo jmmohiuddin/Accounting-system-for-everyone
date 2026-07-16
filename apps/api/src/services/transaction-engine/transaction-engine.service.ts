@@ -1,10 +1,10 @@
 import type { PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../lib/prisma.js';
-import { ValidationError } from '../../errors/AppError.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalEntryWithLines, JournalPostingService } from '../journal-posting/types.js';
 import { equityEngine } from '../equity-engine/equity-engine.service.js';
 import type { EquityEngine } from '../equity-engine/types.js';
+import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import {
   InvestCapitalSchema,
@@ -54,14 +54,11 @@ export class TransactionEngineImpl implements TransactionEngine {
       this.db,
       parsed.moneyAccountId,
     );
-    const expenseAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: parsed.categoryAccountCode },
-    });
-    if (expenseAccount.type !== 'EXPENSE') {
-      throw new ValidationError(
-        `Account ${parsed.categoryAccountCode} (${expenseAccount.name}) is not an EXPENSE account`,
-      );
-    }
+    const expenseAccount = await resolveAccountByCode(
+      this.db,
+      parsed.categoryAccountCode,
+      'EXPENSE',
+    );
 
     // EX-09: subject to the Two-Check Rule like every other outflow — an
     // expense that the money location can't cover is rejected by Trigger 3,
@@ -85,14 +82,11 @@ export class TransactionEngineImpl implements TransactionEngine {
       this.db,
       parsed.moneyAccountId,
     );
-    const revenueAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: parsed.revenueAccountCode },
-    });
-    if (revenueAccount.type !== 'REVENUE') {
-      throw new ValidationError(
-        `Account ${parsed.revenueAccountCode} (${revenueAccount.name}) is not a REVENUE account`,
-      );
-    }
+    const revenueAccount = await resolveAccountByCode(
+      this.db,
+      parsed.revenueAccountCode,
+      'REVENUE',
+    );
 
     return this.journalPosting.post({
       entryType: 'REVENUE',

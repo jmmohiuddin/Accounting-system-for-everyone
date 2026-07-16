@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { NotFoundError } from '../../errors/AppError.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import type {
@@ -22,16 +23,27 @@ export class ReportServiceImpl implements ReportService {
       orderBy: { code: 'asc' },
     });
 
+    // Performance review (2026-07-16): was a sequential await-per-account
+    // loop (N+1). Fetch every balance concurrently first — Promise.all
+    // preserves input order in its results array regardless of resolution
+    // order, so `balances[i]` still lines up with `accounts[i]` — then do
+    // the classification pass (synchronous, no I/O) separately below,
+    // keeping the trial balance's line order stable (by account code, per
+    // the `accounts` query's own ordering).
+    const balances = await Promise.all(
+      accounts.map((account) => this.balances.getAccountBalance(account.id)),
+    );
+
     const lines: TrialBalanceLine[] = [];
     let totalDebit = new Prisma.Decimal(0);
     let totalCredit = new Prisma.Decimal(0);
 
-    for (const account of accounts) {
+    for (const [index, account] of accounts.entries()) {
       // credit-normal convention (credit - debit) -- positive means a
       // credit balance, negative means a debit balance, regardless of the
       // account's "expected" type. This is sign-based, not type-based, so
       // it's correct even for an account sitting in an unexpected position.
-      const balance = await this.balances.getAccountBalance(account.id);
+      const balance = balances[index]!;
       if (balance.isZero()) {
         continue;
       }
@@ -68,7 +80,17 @@ export class ReportServiceImpl implements ReportService {
   }
 
   async getFounderEquityStatement(founderId: string): Promise<FounderEquityStatement> {
-    const founder = await this.db.founder.findUniqueOrThrow({ where: { id: founderId } });
+    // founderId is caller-supplied — an unknown one is an ordinary failure
+    // mode, resolved as a typed NotFoundError (found during the Service
+    // Layer hardening pass, same class of gap as resolveMoneyLocation and
+    // Equity Engine's resolveMoneyAndEquity). Once founder is confirmed to
+    // exist, its Capital/Profit Share accounts failing to resolve WOULD
+    // mean a broken seed for a real founder — that stays findFirstOrThrow,
+    // correctly loud.
+    const founder = await this.db.founder.findUnique({ where: { id: founderId } });
+    if (!founder) {
+      throw new NotFoundError(`Founder ${founderId} does not exist`);
+    }
     const capitalAccount = await this.db.account.findFirstOrThrow({
       where: { founderId, equitySubtype: 'CAPITAL' },
     });

@@ -75,6 +75,27 @@ export class JournalPostingServiceImpl implements JournalPostingService {
       },
     });
 
+    // Performance review (2026-07-16): deliberately sequential, not
+    // createMany() or Promise.all(). Considered both and rejected them:
+    //   - createMany() doesn't return the created rows, so getting back
+    //     exact DB-stored values (esp. createdAt's server default) would
+    //     need a follow-up findMany() with an ORDER BY — and lines from
+    //     the same createMany batch can share an identical millisecond
+    //     timestamp (Timestamptz(3)), making that order ambiguous. A
+    //     journal entry's line order is not cosmetic (Architecture's own
+    //     worked examples list debit before credit); introducing even a
+    //     narrow chance of scrambling it is not worth the round-trip this
+    //     would save, especially since Architecture Audit F30 already
+    //     concluded throughput isn't a real concern at Phase 1A's scale.
+    //   - Promise.all() would run the per-row INSERTs concurrently, which
+    //     is safe for read loops (see Balance Engine / Report Service) but
+    //     not obviously so here: it would remove the guarantee that lines
+    //     insert in a fixed, predictable sequence, for a case where "we
+    //     control the exact order" is a simpler invariant to reason about
+    //     than "concurrent inserts happen to preserve order in practice."
+    // Sequential + individual .create() calls is the version that is
+    // trivially, obviously correct — the right trade-off here, financial
+    // correctness over speed.
     const lines = [];
     for (const line of input.lines) {
       lines.push(

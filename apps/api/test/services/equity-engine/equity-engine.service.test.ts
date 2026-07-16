@@ -13,10 +13,28 @@ import { JournalPostingServiceImpl } from '../../../src/services/journal-posting
 import { EquityEngineImpl } from '../../../src/services/equity-engine/equity-engine.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { CapitalReturnCapExceededError } from '../../../src/errors/LedgerErrors.js';
+import { NotFoundError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
 describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
+  it('contributeCapital raises NotFoundError, not a raw Prisma error, for an unknown founderId', async () => {
+    await withRollback(async (tx) => {
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
+
+      await expect(
+        equity.contributeCapital({
+          founderId: '018f4d3a-0000-7000-8000-000000000000',
+          amount: '100.00',
+          moneyAccountId: bank.id,
+          createdByFounderId: '018f4d3a-0000-7000-8000-000000000000',
+        }),
+      ).rejects.toBeInstanceOf(NotFoundError);
+    });
+  });
+
   it('contributeCapital increases the founder Capital balance and the money location together', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
