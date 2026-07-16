@@ -16,7 +16,9 @@
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
-    "prisma:seed": "prisma db seed"
+    "prisma:seed": "prisma db seed",
+    "audit:db": "tsx --env-file=.env src/cli/audit-db.ts",
+    "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

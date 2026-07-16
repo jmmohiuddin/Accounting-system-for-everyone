@@ -1,8 +1,22 @@
 /**
- * Runs before every test file. Provides the minimum valid environment so
- * `src/config/env.ts`'s fail-fast validation doesn't reject the test run —
- * tests never touch a real database or real secrets.
+ * Runs before every test file — before any test file's own imports, since
+ * Vitest evaluates setupFiles first. Provides the minimum valid
+ * environment so `src/config/env.ts`'s fail-fast validation doesn't
+ * reject the test run for DB-independent tests.
+ *
+ * DB-dependent tests (trigger suites, ledger invariants, scenarios,
+ * stress tests — see test/helpers/db-test.ts) need a REAL DATABASE_URL.
+ * Loading apps/api/.env here, before the `??=` fallback below, means a
+ * developer's real local Postgres connection string wins when a `.env`
+ * file exists; the fallback below only kicks in when it doesn't (e.g.
+ * CI without a live database), keeping DB-independent tests unaffected.
  */
+try {
+  process.loadEnvFile('.env');
+} catch {
+  // No .env present — fall through to the safe fake defaults below.
+}
+
 process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/nfos_test?schema=public';
 process.env.JWT_ACCESS_SECRET ??= 'test_access_secret_at_least_16_chars';
