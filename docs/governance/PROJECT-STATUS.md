@@ -33,7 +33,7 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      f46fe84 (HEAD) — working tree CLEAN
+Current Git Commit      cfadb25 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
@@ -42,43 +42,45 @@ Current Step            Phase 1A (sub-phase). Step 1 (DB Schema)
                         Tests, live) both still blocked on Docker.
                         Working ahead of Step 2-3, non-DB-dependent
                         only (founder-authorized exception, see
-                        DECISIONS.md): the full Service Layer is now
-                        implemented — Core Financial Engine (Journal
-                        Posting, Balance, Equity, Transaction,
-                        Reference Number) + Business Services
-                        (Founder, Money Account, Chart of Accounts,
-                        Journal Query, Timeline, Financial
-                        Calculation, Report) — 12 services total, all
+                        DECISIONS.md): the 12-service Service Layer
+                        is now hardened (2 real bugs found and fixed,
+                        duplicated logic extracted), 3 new Business
+                        Layer payment wrappers added (Subscription/
+                        Vendor/Client Payment), and full API contracts
+                        (DTOs + mappers) are ready for Phase 4 — all
                         typechecked and unit-tested, UNVERIFIED
                         against a live database.
-Last Completed Task     Built the 7-service Business Services layer
-                        on top of the Core Financial Engine: Founder,
-                        Money Account, Chart of Accounts, Journal
-                        Query, Timeline (with TL-08 sweep
-                        suppression), Financial Calculation (Money
-                        Snapshot, Runway), Report (Trial Balance,
-                        Founder Equity Statement) — every one reads
-                        balances/entries exclusively through the
-                        Core Engine, never a second computation.
+Last Completed Task     Product-implementation-mode hardening pass:
+                        extracted 2 real instances of duplicated
+                        logic (money-location resolution, balance
+                        summation), found and fixed 2 real bugs
+                        (discarded description field, unmapped
+                        NotFoundError), added the 3 remaining
+                        business transaction wrappers as thin
+                        delegates (zero duplicated posting logic),
+                        and wrote the complete API contracts layer
+                        (8 files: common types + one DTO/mapper per
+                        domain type) so Phase 4 is mostly wiring.
 Next Planned Task       Founder confirms Docker Desktop is actually
                         reachable, then: migrate (Migration Review
-                        Rule) -> run the now-103 currently-skipped DB
+                        Rule) -> run the now-108 currently-skipped DB
                         tests for real (all 12 services' integration
                         suites plus the 6 trigger suites) -> only
                         then is the Service Layer considered verified
                         (not just typechecked/unit-tested) -> begin
-                        Phase 4 (API layer).
+                        Phase 4 (API layer) using the prepared
+                        api-contracts.
 Current Blockers        Docker Desktop still not detected from this
                         agent's tool environment (re-confirmed
-                        2026-07-16, multiple times) — per founder
+                        multiple times across sessions) — per founder
                         instruction this is treated as an external
                         prerequisite handled on the founder's local
                         machine, not re-diagnosed here. This blocks
                         Step 2, Step 3, and live verification of the
                         entire Service Layer built so far.
-Test Status             65 passing (DB-independent, up from 11) /
-                        103 pending (written, correctly skip with no
-                        live DB; up from 67) / 168 total. Typecheck
+Test Status             97 passing (DB-independent, up from 11) /
+                        108 pending (written, correctly skip with no
+                        live DB; up from 67) / 205 total. Typecheck
                         clean across apps/api + apps/web, including
                         test/. Lint clean.
 Documentation Status    Current. Per founder directive, only
@@ -145,6 +147,18 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   **Financial Calculation Service** (Money Snapshot/BR-18, Runway/CF-02), **Report Service**
   (Trial Balance, Founder Equity Statement). 17 new DB-independent tests, all passing; DB-gated
   integration scaffolds for all 7 — **also correctly NOT yet verified live.**
+- ✔ Service Layer hardening pass + 3 Business Layer payment wrappers + full API contracts layer
+  (product-implementation-mode work, `c349988`/`cfadb25`) — self-reviewed, not a style refactor:
+  extracted 2 real instances of duplicated logic (`resolveMoneyLocation` shared across Equity
+  Engine + Transaction Engine, `sumDebitCredit` shared across Balance Engine's methods), found
+  and fixed 2 real bugs (`recordExpense`/`recordIncome` silently discarded their `description`
+  field instead of posting it as the entry's `reason`; an unknown `moneyAccountId` surfaced a raw
+  Prisma error instead of a typed `NotFoundError`). Added **Subscription/Vendor/Client Payment**
+  as thin Business Layer wrappers over `recordExpense`/`recordIncome` (two-layer module
+  architecture, DECISIONS.md) — zero duplicated posting logic. Added `apps/api/src/api-contracts/`
+  — DTOs + pure mappers for every domain type (journal entries, money accounts, founders, chart
+  of accounts, timeline, reports, money snapshot), all monetary fields as fixed 2dp strings, so
+  Phase 4 is mostly wiring these into Fastify routes. 63 new DB-independent tests, all passing.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -154,8 +168,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 - Docker Desktop confirmation (founder's own action item — treated as an external prerequisite
   per founder instruction, not re-diagnosed by the agent)
-- Full Service Layer (12 services): implemented and unit-tested, awaiting live-database
-  verification before it can be considered done per the 11-step pipeline's own completion criteria
+- Full Service Layer (12 services + business wrappers + API contracts): implemented and
+  unit-tested, awaiting live-database verification before it can be considered done per the
+  11-step pipeline's own completion criteria
 
 ## Blocked
 
@@ -171,38 +186,37 @@ required by a completed feature. Priority from here forward is implementation.
    founder approval on the full SQL** (Migration Review Rule — never blind-applied), then apply.
 3. `prisma generate`, run seed + `verifySeed()`.
 4. Run the 6 trigger suites + invariant suite + all 12 services' integration suites for real
-   (103 currently-skipped tests).
+   (108 currently-skipped tests).
 5. `audit:db`, `verify:ledger`, Rollback Test Requirement (apply -> rollback -> reapply).
-6. Only then is Phase 1A's Step 3/4 considered actually done — begin Phase 4 (API layer: REST
-   endpoints over the now-complete 12-service Service Layer, per the founder's own
-   implementation order).
+6. Only then is Phase 1A's Step 3/4 considered actually done — begin Phase 4 (API layer: wire the
+   already-prepared api-contracts into Fastify routes over the now-complete Service Layer, per
+   the founder's own implementation order).
 
 ## Known Issues
 
 See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Headline: Docker Desktop
-(blocking, High priority); a real pre-existing bug found and fixed this session (the test
-harness's `withRollback` was passing `isolation` instead of Prisma's actual `isolationLevel`
-option, silently running every DB test outside Serializable isolation — never caught because
-`test/` was excluded from typecheck, which is also now fixed); two low-priority accepted
-tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization tool available yet).
+(blocking, High priority); two real bugs found and fixed this session (description field
+discarded in recordExpense/recordIncome; unmapped NotFoundError on an unknown moneyAccountId) —
+on top of the isolation/isolationLevel test-harness bug found and fixed in the previous session;
+two low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization
+tool available yet).
 
 ## Progress Detail
 
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                         | Status                                                                     |
-| ------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Governance / docs / branding / design system / infra          | Complete                                                                   |
-| Phase 1A, Step 1 (DB Schema)                                  | Done                                                                       |
-| Phase 1A, Step 2 (Migration)                                  | Blocked on Docker                                                          |
-| Phase 1A, Step 3 (DB Tests)                                   | Code complete, unverified live                                             |
-| Service Layer, 12 services (implementation-ahead-of-schedule) | Implemented, typechecked, unit-tested (65 tests) — unverified live         |
-| Phase 1 overall (Architecture §4)                             | In progress — none of the 7 Acceptance Criteria can pass without a live DB |
-| Phase 2-6                                                     | Not started (0%)                                                           |
+| Scope                                                                 | Status                                                                       |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Governance / docs / branding / design system / infra                  | Complete                                                                     |
+| Phase 1A, Step 1 (DB Schema)                                          | Done                                                                         |
+| Phase 1A, Step 2 (Migration)                                          | Blocked on Docker                                                            |
+| Phase 1A, Step 3 (DB Tests)                                           | Code complete, unverified live                                               |
+| Service Layer + business wrappers + API contracts (ahead-of-schedule) | Implemented, hardened, typechecked, unit-tested (97 tests) — unverified live |
+| Phase 1 overall (Architecture §4)                                     | In progress — none of the 7 Acceptance Criteria can pass without a live DB   |
+| Phase 2-6                                                             | Not started (0%)                                                             |
 
 ---
 
-**Last Updated:** 2026-07-16 (this session — full 12-service Service Layer built and
-unit-tested: Core Financial Engine + Business Services, pre-existing test-harness isolation bug
-found and fixed, test/ typecheck gate added)
+**Last Updated:** 2026-07-16 (this session — Service Layer hardening pass, 2 real bugs found and
+fixed, 3 business payment wrappers added, full API contracts layer built for Phase 4)

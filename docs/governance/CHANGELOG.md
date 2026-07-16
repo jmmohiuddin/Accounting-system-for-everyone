@@ -7,6 +7,33 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## cfadb25 — 2026-07-16 — `fix(api): harden Service Layer, add business payment wrappers`
+
+Self-review pass (not a style refactor): extracted `resolveMoneyLocation()`
+(`services/shared/`) — was duplicated across Equity Engine and four Transaction Engine methods —
+and `sumDebitCredit()` in Balance Engine — `getMoneyAccountBalance`/`getAccountBalance` repeated
+the same aggregate pattern. Promoted `error-handler.ts`'s private `ErrorResponseBody` to the
+shared `ErrorResponseDto` contract. Two real bugs found and fixed: `recordExpense`/`recordIncome`
+accepted a `description` but silently discarded it instead of posting it as the entry's `reason`
+(`recordAssetConversion` already did this correctly); an unknown `moneyAccountId` surfaced a raw,
+unmapped Prisma error instead of a typed `NotFoundError`, inconsistent with Money Account
+Service's own `getById`. Added `recordSubscriptionPayment`/`recordVendorPayment`/
+`recordClientPayment` as thin Business Layer wrappers delegating entirely to
+`recordExpense`/`recordIncome` (two-layer module architecture, DECISIONS.md) — free-text
+name embedded in the reason now, becomes a real Phase 2 domain relation later without the
+accounting behavior changing. 24 new tests.
+
+## c349988 — 2026-07-16 — `feat(api): add API contracts for Phase 4 (DTOs, mappers, pagination/error types)`
+
+`apps/api/src/api-contracts/` — shared, framework-agnostic contracts prepared ahead of the API
+layer: `common.ts` (`ErrorResponseDto`, `PaginationParamsDto`, `PaginatedResponseDto`,
+`SortOrder`, and `toMoneyString`/`toIsoString` serialization helpers — every monetary field
+crossing the API boundary is a fixed 2dp string, never a native JSON number), plus one DTO + pure
+mapper per domain type (journal entries, money accounts, founders, chart of accounts, timeline,
+trial balance/founder equity statement, money snapshot/runway). 39 new tests, including one that
+verifies a genuinely zero (non-null) Timeline amount still serializes as `"0.00"` rather than
+`null`, since a `Decimal` object is always JS-truthy regardless of its numeric value.
+
 ## f46fe84 — 2026-07-16 — `feat(api): add Business Services layer (7 services)`
 
 Founder Service, Money Account Service, Chart of Accounts Service, Journal Query Service,

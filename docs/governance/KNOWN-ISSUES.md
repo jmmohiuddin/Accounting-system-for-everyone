@@ -61,6 +61,32 @@ unnecessary complexity.
 
 ## Resolved
 
+### `recordExpense`/`recordIncome` silently discarded the `description` field
+
+- **Status:** Resolved
+- **Priority (when open):** Medium — not a financial-correctness bug (amounts/accounts were
+  always correct), but a real data-loss gap: a founder-supplied description never reached the
+  posted entry.
+- **First identified:** 2026-07-16, during the Service Layer hardening self-review
+- **Root cause:** Both methods validated `description` via their zod schema but never passed it
+  as `reason` in the `journalPosting.post()` call — `recordAssetConversion` did this correctly,
+  the other two didn't.
+- **Fix:** Both now pass `reason: parsed.description` through, matching `recordAssetConversion`.
+
+### Unknown `moneyAccountId` surfaced a raw Prisma error instead of `NotFoundError`
+
+- **Status:** Resolved
+- **Priority (when open):** Medium — not silently wrong data, but an unfriendly, unmapped
+  failure mode inconsistent with how the rest of the codebase (e.g. Money Account Service's own
+  `getById`) already handles a missing record.
+- **First identified:** 2026-07-16, during the Service Layer hardening self-review
+- **Root cause:** `resolveMoneyLocation` (and the duplicated code it replaced) used
+  `findUniqueOrThrow` for the founder-supplied `moneyAccountId`.
+- **Fix:** Changed to `findUnique` + explicit `NotFoundError` for the founder-supplied id;
+  `findUniqueOrThrow` correctly remains for the GL-account lookup right after, since that code
+  always comes from a fixed, seed-guaranteed 3-value set, never founder input — a miss there
+  should fail loudly (broken seed), not be swallowed as a graceful 404.
+
 ### Test harness silently ran outside Serializable isolation (`isolation` vs `isolationLevel`)
 
 - **Status:** Resolved
