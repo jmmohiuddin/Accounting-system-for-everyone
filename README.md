@@ -8,10 +8,17 @@ founder equity, reconciliation, etc.) exist yet — see the roadmap below.
 
 ## Read First
 
+0. [`docs/governance/HANDOVER.md`](docs/governance/HANDOVER.md) — **start here.** Orientation for
+   any new developer or AI agent: read order, project status, current blocker, rules not to
+   violate.
 1. [`NIMIKH-FOS-ARCHITECTURE.md`](NIMIKH-FOS-ARCHITECTURE.md) — **v4.0, LOCKED.** Vision, business
    rules, accounting rules, database philosophy, security, modules. Never edited for V1.
 2. [`NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md`](NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md) — v1.0.
    Tech stack, schema detail, phases, acceptance/exit criteria. Evolves as Phase 1–6 proceed.
+
+See [`docs/governance/`](docs/governance/) for live project status, roadmap progress, changelog,
+known issues, and the decision log — kept current after every completed task, separate from the
+documents above (which describe what to build, not where things currently stand).
 
 ## Project Structure
 

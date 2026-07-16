@@ -1,0 +1,221 @@
+# NIMIKH FOS — DECISIONS
+
+A log of non-obvious decisions and the reasoning behind them, so the answer to "why did we do it
+this way?" is always here, not lost to a chat transcript. Every entry: the decision, the
+reasoning, and (where relevant) what was considered and rejected. Never delete an entry, even if
+a later decision supersedes it — mark it superseded and link forward.
+
+---
+
+## Sequencing & Process Decisions
+
+### Database foundation before Founder Login
+
+**Decision:** Build the full core ledger (Chart of Accounts, Money Accounts, Founder identity,
+Fiscal Periods, Policies, Journal Engine, triggers, opening balances) as "Phase 1A" before
+touching authentication at all — overriding the original plan where Founder Login was Feature 1.
+**Reason:** The founder's own framing: "the ledger is the expensive-to-change permanent
+foundation, auth is cheap to redo later." Once real transactions exist against a schema, changing
+that schema is a migration with data-integrity risk; login/auth can be rebuilt at any time with no
+data-loss risk.
+**Date:** 2026-07-16
+
+### The 11-step feature implementation pipeline, strictly ordered
+
+**Decision:** Every feature: DB Schema -> DB Migration -> DB Tests -> Service Layer -> API -> API
+Tests -> WebSocket Events -> UI -> UI Tests -> Manual Verification -> Documentation. Never start a
+later step before an earlier one is done and verified. "Do not build the UI first."
+**Reason:** A financial system's correctness lives in the database and the accounting engine, not
+the UI. A feature with a polished screen and no working trigger underneath is a mockup, not a
+feature — and mockups are explicitly not what this project ships.
+**Date:** 2026-07-16
+
+### Migration Review Rule: Generated -> Reviewed -> Approved -> Applied
+
+**Decision:** No migration is ever blind-applied. `prisma migrate dev --create-only` generates
+without applying; the full SQL is read line-by-line; the founder explicitly approves it; only
+then does it run against the live database.
+**Reason:** For a financial system, "it compiles" is not the same as "a human understood and
+approved every CREATE/ALTER/TRIGGER before it touched real data."
+**Date:** 2026-07-16
+
+### Rollback Test Requirement for every non-additive migration
+
+**Decision:** Apply -> Rollback -> Apply Again, tested on a scratch database, before a migration
+is considered done. Prisma doesn't auto-generate down-migrations, so each one ships with a
+hand-written rollback script.
+**Reason:** A financial system's schema history is not a place to discover irreversibility after
+the fact.
+**Date:** 2026-07-16
+
+### Verification framework re-derives invariants independently, never trusts the triggers
+
+**Decision:** `apps/api/src/verification/` computes every balance two independent ways (Prisma
+aggregate API + raw SQL) and compares; the invariant test suite deliberately bypasses the
+triggers (`bypassTriggersForTest`, a scoped `session_replication_role = replica`) to construct bad
+states and prove the verification engine actually catches them, not just that it runs.
+**Reason:** "What if the trigger itself is wrong?" — the six triggers are supposed to make
+certain ledger states unwritable, but that claim shouldn't be trusted blindly. A permanent,
+independent verification layer catches a trigger bug, a manual DB intervention, or a future
+migration mistake that a write-time-only defense would miss.
+**Date:** 2026-07-16
+
+### Docker Desktop as the standard local dev environment (no substitute)
+
+**Decision:** When Docker was found missing, the founder chose to install Docker Desktop
+themselves rather than substitute a cloud Postgres instance or a native local install.
+**Reason:** Founder's explicit instruction — Docker Compose is "the standard local dev
+environment for this project, do not replace it." Keeps dev/prod parity and matches the
+already-written `docker-compose.yml`.
+**Date:** 2026-07-15 (still pending as of 2026-07-16 — see KNOWN-ISSUES.md)
+
+### Five Living Governance Documents (this folder)
+
+**Decision:** Maintain `PROJECT-STATUS.md`, `PROJECT-ROADMAP.md`, `CHANGELOG.md`,
+`KNOWN-ISSUES.md`, `DECISIONS.md`, and `HANDOVER.md` in `docs/governance/`, updated after every
+completed task/milestone, summarizing (never duplicating) the Architecture/Dev Spec/Design
+System/Financial Verification docs.
+**Reason:** The project has grown large enough that neither a new agent nor the same agent
+returning months later can reliably reconstruct full context from the primary documents alone —
+those documents describe _what the system should do_, not _where implementation currently stands_.
+Standard enterprise practice for exactly this gap.
+**Date:** 2026-07-16
+
+---
+
+## Architectural Decisions
+
+### Single shared PostgreSQL instance — no sync/multi-copy architecture
+
+**Decision:** Both founders are remote clients of one database server (self-hosted or private
+VPS, Tailscale-restricted). No local-first or multi-copy sync architecture, ever, in V1.
+**Reason:** This is what makes the Two-Check Rule's serializable-transaction concurrency
+guarantee actually meaningful. A synced-replica implementation would silently reintroduce the
+exact race conditions the architecture exists to prevent. Originally only implied
+(pre-audit finding F12); hardened to an explicit constraint in v4.0.
+**Alternatives considered:** Two independently-synced local databases — rejected outright, not
+just deprioritized, because it reopens conflict-resolution complexity the whole design avoids.
+**Date:** 2026-07-15 (v4.0 lock)
+
+### Trigger-level enforcement over application-level convention
+
+**Decision:** The Equity Change Rule and Two-Check Rule are enforced by PostgreSQL triggers, not
+just service-layer code.
+**Reason:** A database-level guarantee holds even if application code has a bug. This is the
+entire point of a trigger versus a convention — stated explicitly in the Architecture (§7.2)
+and re-affirmed by the Verification Framework's own reasoning (see above).
+**Date:** 2026-07-15 (Architecture v3.0/v4.0)
+
+### Personal Money != Company Money — three tracked founder balance components
+
+**Decision:** Each founder's equity is split into Capital Balance, Profit Share Balance, and Loan
+Balance — never merged into one number.
+**Reason:** A single merged balance can't distinguish "money I put in and can get back" from
+"my share of profit" from "money I've drawn beyond what I actually own." Conflating them was the
+original v2.0 design; corrected in v3.0 after founder review.
+**Date:** 2026-07-15 (v3.0)
+
+### Capital Return capped by combined net position, not Capital Balance alone
+
+**Decision:** `Available Capital Return = max(0, Capital Balance + min(0, Profit Share Balance))`
+— if Profit Share is negative, it reduces returnable Capital, down to a floor of zero.
+**Reason:** Audit finding F7 (Critical): without this, a founder whose losses have already
+absorbed their capital could still withdraw the full original contribution, extracting money the
+partnership doesn't actually have on their account while the co-founder absorbs the shortfall
+alone.
+**Date:** 2026-07-15 (v4.0, folding in audit finding F7)
+
+### The Two-Check Rule — equity sufficiency AND cash sufficiency, both required
+
+**Decision:** No outflow posts unless (1) the relevant equity/liability balance is sufficient AND
+(2) the _specific_ Money Location selected currently holds enough money.
+**Reason:** Audit finding F8 (Critical, "the single most important fix in this audit") — a
+founder's total equity being large doesn't mean a specific bank account holds the cash; the rest
+of net worth might sit in Fixed Assets or uncollected Client Due.
+**Date:** 2026-07-15 (v4.0, folding in audit finding F8)
+
+### Real-time continuous profit/loss sweep, not periodic distribution resolutions
+
+**Decision:** Founder equity updates on every revenue/expense posting (event-driven), not via
+periodic (e.g. monthly/quarterly) distribution resolutions.
+**Reason:** Founders wanted equity to always reflect current reality rather than lag behind a
+formal periodic process; the original architecture (v1.0) used a dual-approval waterfall model,
+replaced when V1 scope was cut to real-time (v2.0).
+**Alternatives considered:** Periodic dual-approval distribution waterfall — this was the actual
+v1.0 design, superseded, not merely considered.
+**Date:** 2026-07-15 (v2.0)
+
+### UUID v7 primary keys, generated in application code
+
+**Decision:** Every primary key is UUID v7, generated by `apps/api/src/lib/id.ts`'s
+`generateId()` (the `uuid` package's `v7()`), not via Prisma's `@default(uuid(7))` schema syntax.
+**Reason:** That Prisma syntax is accepted by `prisma validate`/`generate` at the pinned version
+(5.22.0), but no actual v7 generation logic could be found in the generated client runtime.
+Rather than trust an unverifiable code path in a financial system, generation moved to a
+directly-testable function, empirically confirmed correct. v7 (over v4) chosen specifically for
+better B-tree index locality on every foreign-keyed insert.
+**Date:** 2026-07-16
+
+### Reference numbers via a transactional counter table, not a Postgres SEQUENCE
+
+**Decision:** `JE-2026-000001` reference numbers are assigned via a plain
+`reference_number_counters` table, updated inside the same transaction as the journal entry
+insert, not a `SEQUENCE` object.
+**Reason:** A real SEQUENCE's `nextval()` is deliberately non-transactional (that's what makes it
+fast) — a value it hands out is never given back if the consuming transaction rolls back, which
+would create permanent gaps. This project needs gap-free numbering for financial audit purposes,
+so the (small, deliberate, accepted) contention cost of a real table update is the correct
+tradeoff.
+**Date:** 2026-07-16
+
+### No stored balance columns anywhere — every balance computed live
+
+**Decision:** Neither `MoneyAccount` nor equity `Account` rows store a `balance` field. Every
+balance is `SUM(debit) - SUM(credit)` (or the equity-side inverse) computed live from
+`journal_lines`.
+**Reason:** A cached balance column is a second source of truth that can drift from the ledger —
+directly contradicts Architecture §1's "every taka has exactly one financial truth." At Nimikh's
+actual data volume (hundreds to low thousands of entries/year) this costs nothing in practice
+(confirmed by Audit finding F30, "performance bottleneck" concerns don't apply at this scale).
+**Date:** 2026-07-16 (schema design, consistent with Architecture §31 from the start)
+
+### V1 scope cut to Bangladesh-only, single-entity, single-currency (BDT)
+
+**Decision:** Removed from V1: Delaware/Singapore holding entity, multi-entity accounting, ERQ
+tracking, foreign currency/FX engine, USD-pegged payroll, international compliance/banking/tax,
+global payment gateways. All preserved as Future Version (Architecture §30), not deleted from
+ambition.
+**Reason:** Founder's explicit scope decision to ship something usable daily rather than build
+toward eventual international complexity first. Schema reserves entity/currency fields (unused,
+fixed to single values) so this expansion is additive later, never a rebuild.
+**Date:** 2026-07-15 (v2.0)
+
+### Documents split: locked Architecture vs. evolving Development Specification
+
+**Decision:** `NIMIKH-FOS-ARCHITECTURE.md` (vision, business rules, accounting rules, DB
+philosophy, security, modules) is locked and never edited again for V1. Everything
+implementation-detail (schema columns, API approach, UI screens, phase acceptance criteria,
+testing strategy) lives in the separately-evolving `NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md`.
+**Reason:** Founder's explicit request, after the audit — keeps "what must never change" cleanly
+separated from "what will obviously be refined while building."
+**Date:** 2026-07-15
+
+### Only the official Nimikh logo, ever, no exceptions
+
+**Decision:** No new/redesigned/placeholder logo anywhere, on any surface, ever — not even
+temporarily in a test/demo screen.
+**Reason:** Founder mandate. Brand identity is not implementation detail to iterate on.
+**Date:** 2026-07-16
+
+### No AI-Generated UI — every screen assembled from a shared component library
+
+**Decision:** No screen is ever a one-off hand-built layout; every screen is composed from
+`apps/web/src/components/ui/`, extended there first if a new pattern is genuinely needed.
+**Reason:** Founder mandate, given right after praising the branding work's discipline — keeps
+visual consistency across web/PDF/print/future-Android without relying on every future session
+"remembering" the design system by convention alone.
+**Date:** 2026-07-16
+
+---
+
+**Last Updated:** 2026-07-16

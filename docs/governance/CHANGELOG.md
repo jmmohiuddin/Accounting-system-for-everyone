@@ -1,0 +1,102 @@
+# NIMIKH FOS — CHANGELOG
+
+Chronological, human-readable summary of every meaningful implementation step. Newest first.
+Never delete history — if something is later reverted or superseded, add a new entry saying so
+rather than removing the old one. This is a summary layer over `git log`; for exact diffs, use
+git. Commit hashes are included so this file and git history can always be cross-referenced.
+
+---
+
+## [Unreleased]
+
+**Financial Verification Framework** (built 2026-07-16, not yet committed)
+Ledger verification engine (`apps/api/src/verification/`) that independently re-derives every
+ledger invariant from raw data rather than trusting the triggers blindly; 6 per-trigger test
+suites (47 tests, Positive/Negative/Boundary/Concurrency); a 10-scenario narrative test library
+built from the Architecture's own worked examples; a stress test (100/1K/10K entries); 2 CLI
+commands (`audit:db`, `verify:ledger`). Internally verified (typecheck/lint/test all pass; 67
+DB-dependent tests correctly skip with no live database). Not yet run against real Postgres.
+`docs/FINANCIAL-VERIFICATION.md` documents the full framework and its honest execution status.
+
+---
+
+## 276461b — 2026-07-16 — `feat(db): apply five implementation rules to phase 1A schema`
+
+Five implementation rules applied to the Phase 1A schema: UUID v7 primary keys generated in
+application code (not Prisma's unverifiable `@default(uuid(7))`), every instant-in-time field as
+`@db.Timestamptz(3)` (true UTC), monetary Policy values fixed from native JSON numbers to
+decimal-string literals, Trigger 5 (Immutability — blocks UPDATE/DELETE unconditionally), Trigger
+6 (Reference Number Assignment — `JE-2026-000001` via a transactional counter table, not a
+Postgres SEQUENCE). Triggers renumbered 1-6 (was 1-4).
+
+## 95ec746 — 2026-07-16 — `docs(spec): add migration governance, renumber triggers, add ER diagram`
+
+Migration Review Rule (Generated -> Reviewed -> Approved -> Applied, never blind-applied),
+Rollback Test Requirement, Seed Verification Requirement (implemented as real code in
+`seed.ts`'s `verifySeed()`), Per-Trigger Test Suite Rule. Triggers renumbered by execution order
+(1=Balance, 2=Equity, 3=TwoCheck, 4=Reversal), with an explicit mapping table against the
+Architecture's own §7.2/§31 numbering so the two schemes are never confused.
+`docs/DATABASE-ER-DIAGRAM.md` created.
+
+## ede459f — 2026-07-16 — `feat(db): add phase 1A core ledger schema (step 1 only, not yet migrated)`
+
+Phase 1A Step 1: `schema.prisma` (8 tables at this point, 5 enums), `seed.ts` (2 founders, full
+Chart of Accounts, current fiscal year, default policies — idempotent), `triggers.sql` (4
+triggers drafted as reference SQL, not yet applied). Two implementation gaps found and closed
+while modeling: added account 3900 (P&L Summary, named in Architecture's own worked example but
+missing from its CoA list) and modeled Profit Withdrawal as its own `JournalEntryType` distinct
+from the automatic Profit Allocation sweep (different floor rules — withdrawal floors at 0,
+loss allocation must not). Added `OPENING_BALANCE` as a new entry type.
+
+## 8dbe08e — 2026-07-16 — `docs(spec): add mandatory 11-step feature implementation pipeline`
+
+Every feature, strictly in order: DB Schema -> DB Migration -> DB Tests -> Service Layer -> API
+-> API Tests -> WebSocket Events -> UI -> UI Tests -> Manual Verification -> Documentation. "Do
+not build the UI first." Phase/feature completion criteria defined: working implementation +
+passing tests + updated docs + demonstration using realistic Nimikh scenarios (Architecture's own
+worked examples as test oracles, never synthetic data).
+
+## f45d22f — 2026-07-16 — `feat(design-system): establish UI governance and reusable component library`
+
+5 UI governance rules + "No AI-Generated UI" rule added to the Dev Spec. `docs/DESIGN-SYSTEM.md`
+written (color palette, typography, icon rules, component patterns, PDF/print/dark-mode/mobile
+rules). First 14 reusable components built in `apps/web/src/components/` (10 primitives + 4
+composites), each with a passing smoke test (13 web tests total at this point).
+
+## 5e75ff3 — 2026-07-16 — `feat(brand): wire official Nimikh logo as mandatory brand identity`
+
+Official Nimikh logo assets copied byte-for-byte from `E:\nimikh\Logo\` into `brand/` (canonical)
+and `apps/web/public/brand/` (served copy). Real favicon wired into `apps/web/index.html`.
+Placeholder Tailwind/shadcn theme tokens replaced with true-neutral colors derived from the
+logo's actual ink (`#0b0b0b`) plus one `brand-accent` token (`#D85A30`) — no invented palette.
+Mandatory branding rule documented in the Dev Spec.
+
+## c84c4a7 — 2026-07-15 — `chore: scaffold N-FOS monorepo infrastructure`
+
+Initial commit. Monorepo scaffolding: `apps/api` (Fastify/Prisma/Postgres), `apps/web`
+(React/Vite/Tailwind/shadcn), `packages/shared`. Docker Compose for local Postgres, CI structure,
+env management, logging, error handling, git hooks (Husky + lint-staged + commitlint), auth
+scaffolding (JWT plugin, upgraded to `@fastify/jwt@^10.2.0` after finding a critical CVE in the
+transitive `fast-jwt` dependency). All 15 items of the founder's infrastructure checklist
+verified by actually running install/lint/typecheck/test/build and booting both dev servers —
+not just writing the config.
+
+---
+
+## Pre-code milestones (no commits — planning/documentation phase)
+
+- **v4.0 Architecture lock** (2026-07-15) — after an independent audit (7 Critical / 6 High / 10
+  Medium / 6 Low findings), all Critical/High findings folded in, self-certified against 4
+  checks, locked permanently for V1.
+- **v3.0 Architecture** (2026-07-15) — 12 founder-directed business rules added (Capital ≠
+  Profit, Asset Register, Client/Vendor Due, Subscriptions, Budgets, Goals, Financial Health, AI
+  Insights, Tags, soft-delete, dashboard widgets).
+- **v2.0 Architecture** (2026-07-15) — V1 scope cut to Bangladesh-only, single-entity, BDT-only;
+  real-time continuous equity sweep replacing periodic distribution resolutions.
+- **v1.0 Architecture** (2026-07-15) — initial global/dual-entity vision, later narrowed.
+
+---
+
+**Convention going forward:** every commit that completes a step of the 11-step pipeline, locks a
+document, or changes a governance rule gets an entry here in the same session it happens, not
+batched later from memory.
