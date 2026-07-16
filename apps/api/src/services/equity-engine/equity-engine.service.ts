@@ -4,7 +4,7 @@ import { ValidationError } from '../../errors/AppError.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalEntryWithLines, JournalLineInput } from '../journal-posting/types.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
-import { glCodeForMoneyAccountType } from '../shared/money-location-gl.js';
+import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import { creditNormalLine, debitNormalLine } from '../shared/signed-amount-line.js';
 import { splitProfitOrLoss50_50 } from './rounding.js';
 import type {
@@ -149,12 +149,7 @@ export class EquityEngineImpl implements EquityEngine {
     founderId: string,
     equitySubtype: 'CAPITAL' | 'PROFIT_SHARE',
   ) {
-    const moneyAccount = await this.db.moneyAccount.findUniqueOrThrow({
-      where: { id: moneyAccountId },
-    });
-    const moneyGLAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: glCodeForMoneyAccountType(moneyAccount.type) },
-    });
+    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(this.db, moneyAccountId);
     const equityAccount = await this.db.account.findFirstOrThrow({
       where: { founderId, equitySubtype },
     });

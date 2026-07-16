@@ -11,6 +11,7 @@ import { JournalPostingServiceImpl } from '../../../src/services/journal-posting
 import { EquityEngineImpl } from '../../../src/services/equity-engine/equity-engine.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { TransactionEngineImpl } from '../../../src/services/transaction-engine/transaction-engine.service.js';
+import { NotFoundError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
@@ -185,6 +186,134 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
       expect((await balances.getFounderEquity(maruf.id)).capitalBalance.toFixed(2)).toBe(
         '70000.00',
       );
+    });
+  });
+
+  it('recordExpense and recordIncome carry the description through to the entry reason (bug fix)', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const { engine } = buildEngine(client);
+
+      const expenseEntry = await engine.recordExpense({
+        categoryAccountCode: '6200',
+        amount: '1000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+        description: 'Test expense description',
+      });
+      await checkDeferredConstraintsNow(tx);
+      expect(expenseEntry.reason).toBe('Test expense description');
+
+      const incomeEntry = await engine.recordIncome({
+        revenueAccountCode: '4100',
+        amount: '1000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+        description: 'Test income description',
+      });
+      await checkDeferredConstraintsNow(tx);
+      expect(incomeEntry.reason).toBe('Test income description');
+    });
+  });
+
+  it('recordSubscriptionPayment defaults to CoA 6200 and delegates entirely to recordExpense', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const { engine, balances } = buildEngine(client);
+
+      await engine.investCapital({
+        founderId: maruf.id,
+        amount: '50000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const entry = await engine.recordSubscriptionPayment({
+        subscriptionName: 'GitHub',
+        amount: '2500.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(entry.entryType).toBe('EXPENSE');
+      expect(entry.reason).toBe('Subscription: GitHub');
+      const toolingAccount = await tx.account.findUniqueOrThrow({ where: { code: '6200' } });
+      expect(entry.lines.some((l) => l.accountId === toolingAccount.id)).toBe(true);
+      expect((await balances.getMoneyAccountBalance(bank.id)).toFixed(2)).toBe('47500.00');
+    });
+  });
+
+  it('recordVendorPayment posts as an EXPENSE with the vendor name in the reason', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const { engine } = buildEngine(client);
+
+      await engine.investCapital({
+        founderId: maruf.id,
+        amount: '50000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const entry = await engine.recordVendorPayment({
+        vendorName: 'ABC Hosting',
+        categoryAccountCode: '6100',
+        amount: '15000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(entry.entryType).toBe('EXPENSE');
+      expect(entry.reason).toBe('Vendor payment: ABC Hosting');
+    });
+  });
+
+  it('recordClientPayment posts as REVENUE with the client name in the reason', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const client = txAsClient(tx);
+      const { engine, balances } = buildEngine(client);
+
+      const entry = await engine.recordClientPayment({
+        clientName: 'Acme Corp',
+        revenueAccountCode: '4100',
+        amount: '80000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(entry.entryType).toBe('REVENUE');
+      expect(entry.reason).toBe('Client payment: Acme Corp');
+      expect((await balances.getMoneyAccountBalance(bank.id)).toFixed(2)).toBe('80000.00');
+    });
+  });
+
+  it('an unknown moneyAccountId raises a typed NotFoundError, not a raw Prisma error (bug fix)', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const client = txAsClient(tx);
+      const { engine } = buildEngine(client);
+
+      await expect(
+        engine.recordExpense({
+          categoryAccountCode: '6200',
+          amount: '100.00',
+          moneyAccountId: '018f4d3a-0000-7000-8000-000000000000',
+          createdByFounderId: maruf.id,
+        }),
+      ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
 });

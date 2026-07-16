@@ -5,20 +5,26 @@ import { journalPostingService } from '../journal-posting/journal-posting.servic
 import type { JournalEntryWithLines, JournalPostingService } from '../journal-posting/types.js';
 import { equityEngine } from '../equity-engine/equity-engine.service.js';
 import type { EquityEngine } from '../equity-engine/types.js';
-import { glCodeForMoneyAccountType } from '../shared/money-location-gl.js';
+import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import {
   InvestCapitalSchema,
   RecordAssetConversionSchema,
+  RecordClientPaymentSchema,
   RecordExpenseSchema,
   RecordIncomeSchema,
+  RecordSubscriptionPaymentSchema,
   RecordTransferSchema,
+  RecordVendorPaymentSchema,
   ReturnCapitalSchema,
   WithdrawProfitSchema,
   type InvestCapitalInput,
   type RecordAssetConversionInput,
+  type RecordClientPaymentInput,
   type RecordExpenseInput,
   type RecordIncomeInput,
+  type RecordSubscriptionPaymentInput,
   type RecordTransferInput,
+  type RecordVendorPaymentInput,
   type ReturnCapitalInput,
   type WithdrawProfitInput,
 } from './schemas.js';
@@ -44,13 +50,10 @@ export class TransactionEngineImpl implements TransactionEngine {
 
   async recordExpense(input: RecordExpenseInput): Promise<JournalEntryWithLines> {
     const parsed = RecordExpenseSchema.parse(input);
-
-    const moneyAccount = await this.db.moneyAccount.findUniqueOrThrow({
-      where: { id: parsed.moneyAccountId },
-    });
-    const moneyGLAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: glCodeForMoneyAccountType(moneyAccount.type) },
-    });
+    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
+      this.db,
+      parsed.moneyAccountId,
+    );
     const expenseAccount = await this.db.account.findUniqueOrThrow({
       where: { code: parsed.categoryAccountCode },
     });
@@ -68,6 +71,7 @@ export class TransactionEngineImpl implements TransactionEngine {
       entryType: 'EXPENSE',
       entryDate: parsed.entryDate,
       createdByFounderId: parsed.createdByFounderId,
+      reason: parsed.description,
       lines: [
         { accountId: expenseAccount.id, debit: parsed.amount },
         { accountId: moneyGLAccount.id, credit: parsed.amount, moneyAccountId: moneyAccount.id },
@@ -77,13 +81,10 @@ export class TransactionEngineImpl implements TransactionEngine {
 
   async recordIncome(input: RecordIncomeInput): Promise<JournalEntryWithLines> {
     const parsed = RecordIncomeSchema.parse(input);
-
-    const moneyAccount = await this.db.moneyAccount.findUniqueOrThrow({
-      where: { id: parsed.moneyAccountId },
-    });
-    const moneyGLAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: glCodeForMoneyAccountType(moneyAccount.type) },
-    });
+    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
+      this.db,
+      parsed.moneyAccountId,
+    );
     const revenueAccount = await this.db.account.findUniqueOrThrow({
       where: { code: parsed.revenueAccountCode },
     });
@@ -97,6 +98,7 @@ export class TransactionEngineImpl implements TransactionEngine {
       entryType: 'REVENUE',
       entryDate: parsed.entryDate,
       createdByFounderId: parsed.createdByFounderId,
+      reason: parsed.description,
       lines: [
         { accountId: moneyGLAccount.id, debit: parsed.amount, moneyAccountId: moneyAccount.id },
         { accountId: revenueAccount.id, credit: parsed.amount },
@@ -106,18 +108,9 @@ export class TransactionEngineImpl implements TransactionEngine {
 
   async recordTransfer(input: RecordTransferInput): Promise<JournalEntryWithLines> {
     const parsed = RecordTransferSchema.parse(input);
-
-    const [fromAccount, toAccount] = await Promise.all([
-      this.db.moneyAccount.findUniqueOrThrow({ where: { id: parsed.fromMoneyAccountId } }),
-      this.db.moneyAccount.findUniqueOrThrow({ where: { id: parsed.toMoneyAccountId } }),
-    ]);
-    const [fromGLAccount, toGLAccount] = await Promise.all([
-      this.db.account.findUniqueOrThrow({
-        where: { code: glCodeForMoneyAccountType(fromAccount.type) },
-      }),
-      this.db.account.findUniqueOrThrow({
-        where: { code: glCodeForMoneyAccountType(toAccount.type) },
-      }),
+    const [from, to] = await Promise.all([
+      resolveMoneyLocation(this.db, parsed.fromMoneyAccountId),
+      resolveMoneyLocation(this.db, parsed.toMoneyAccountId),
     ]);
 
     // Example E: an internal transfer never touches equity — Trigger 2
@@ -127,21 +120,26 @@ export class TransactionEngineImpl implements TransactionEngine {
       entryDate: parsed.entryDate,
       createdByFounderId: parsed.createdByFounderId,
       lines: [
-        { accountId: toGLAccount.id, debit: parsed.amount, moneyAccountId: toAccount.id },
-        { accountId: fromGLAccount.id, credit: parsed.amount, moneyAccountId: fromAccount.id },
+        {
+          accountId: to.moneyGLAccount.id,
+          debit: parsed.amount,
+          moneyAccountId: to.moneyAccount.id,
+        },
+        {
+          accountId: from.moneyGLAccount.id,
+          credit: parsed.amount,
+          moneyAccountId: from.moneyAccount.id,
+        },
       ],
     });
   }
 
   async recordAssetConversion(input: RecordAssetConversionInput): Promise<JournalEntryWithLines> {
     const parsed = RecordAssetConversionSchema.parse(input);
-
-    const moneyAccount = await this.db.moneyAccount.findUniqueOrThrow({
-      where: { id: parsed.moneyAccountId },
-    });
-    const moneyGLAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: glCodeForMoneyAccountType(moneyAccount.type) },
-    });
+    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
+      this.db,
+      parsed.moneyAccountId,
+    );
     const fixedAssetsAccount = await this.db.account.findUniqueOrThrow({ where: { code: '1500' } });
 
     // Example F: converting cash into a non-cash asset never touches
@@ -173,6 +171,50 @@ export class TransactionEngineImpl implements TransactionEngine {
   async withdrawProfit(input: WithdrawProfitInput): Promise<JournalEntryWithLines> {
     const parsed = WithdrawProfitSchema.parse(input);
     return this.equity.withdrawProfit(parsed);
+  }
+
+  // ── Business Layer wrappers (two-layer module architecture, DECISIONS.md)
+  // ── — each delegates entirely to an existing Accounting Layer method
+  // ── above. Zero duplicated posting logic: if recordExpense or
+  // ── recordIncome ever changes, these three change with it automatically,
+  // ── by construction, not by remembering to keep two copies in sync.
+
+  async recordSubscriptionPayment(
+    input: RecordSubscriptionPaymentInput,
+  ): Promise<JournalEntryWithLines> {
+    const parsed = RecordSubscriptionPaymentSchema.parse(input);
+    return this.recordExpense({
+      categoryAccountCode: parsed.categoryAccountCode,
+      amount: parsed.amount,
+      moneyAccountId: parsed.moneyAccountId,
+      createdByFounderId: parsed.createdByFounderId,
+      entryDate: parsed.entryDate,
+      description: `Subscription: ${parsed.subscriptionName}`,
+    });
+  }
+
+  async recordVendorPayment(input: RecordVendorPaymentInput): Promise<JournalEntryWithLines> {
+    const parsed = RecordVendorPaymentSchema.parse(input);
+    return this.recordExpense({
+      categoryAccountCode: parsed.categoryAccountCode,
+      amount: parsed.amount,
+      moneyAccountId: parsed.moneyAccountId,
+      createdByFounderId: parsed.createdByFounderId,
+      entryDate: parsed.entryDate,
+      description: `Vendor payment: ${parsed.vendorName}`,
+    });
+  }
+
+  async recordClientPayment(input: RecordClientPaymentInput): Promise<JournalEntryWithLines> {
+    const parsed = RecordClientPaymentSchema.parse(input);
+    return this.recordIncome({
+      revenueAccountCode: parsed.revenueAccountCode,
+      amount: parsed.amount,
+      moneyAccountId: parsed.moneyAccountId,
+      createdByFounderId: parsed.createdByFounderId,
+      entryDate: parsed.entryDate,
+      description: `Client payment: ${parsed.clientName}`,
+    });
   }
 }
 

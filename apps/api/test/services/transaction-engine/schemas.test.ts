@@ -4,6 +4,9 @@ import {
   RecordIncomeSchema,
   RecordTransferSchema,
   RecordAssetConversionSchema,
+  RecordSubscriptionPaymentSchema,
+  RecordVendorPaymentSchema,
+  RecordClientPaymentSchema,
   InvestCapitalSchema,
   ReturnCapitalSchema,
   WithdrawProfitSchema,
@@ -146,5 +149,89 @@ describe('founder equity action schemas (Invest/Return/Withdraw)', () => {
     const withoutFounder: Record<string, unknown> = { ...validInput };
     delete withoutFounder.founderId;
     expect(InvestCapitalSchema.safeParse(withoutFounder).success).toBe(false);
+  });
+});
+
+describe('RecordSubscriptionPaymentSchema (Business Layer wrapper)', () => {
+  it('accepts a well-formed subscription payment and defaults categoryAccountCode to 6200', () => {
+    const result = RecordSubscriptionPaymentSchema.safeParse({
+      subscriptionName: 'GitHub',
+      amount: '2500.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.categoryAccountCode).toBe('6200');
+    }
+  });
+
+  it('allows overriding the default category code', () => {
+    const result = RecordSubscriptionPaymentSchema.safeParse({
+      subscriptionName: 'Custom Tool',
+      categoryAccountCode: '6400',
+      amount: '1000.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.categoryAccountCode).toBe('6400');
+    }
+  });
+
+  it('rejects a missing subscriptionName', () => {
+    const result = RecordSubscriptionPaymentSchema.safeParse({
+      amount: '2500.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('RecordVendorPaymentSchema (Business Layer wrapper)', () => {
+  it('accepts a well-formed vendor payment', () => {
+    const result = RecordVendorPaymentSchema.safeParse({
+      vendorName: 'ABC Hosting',
+      categoryAccountCode: '6100',
+      amount: '15000.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a missing vendorName', () => {
+    const result = RecordVendorPaymentSchema.safeParse({
+      categoryAccountCode: '6100',
+      amount: '15000.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('RecordClientPaymentSchema (Business Layer wrapper)', () => {
+  it('accepts a well-formed client payment', () => {
+    const result = RecordClientPaymentSchema.safeParse({
+      clientName: 'Acme Corp',
+      revenueAccountCode: '4100',
+      amount: '80000.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a missing clientName', () => {
+    const result = RecordClientPaymentSchema.safeParse({
+      revenueAccountCode: '4100',
+      amount: '80000.00',
+      moneyAccountId: VALID_UUID,
+      createdByFounderId: VALID_UUID,
+    });
+    expect(result.success).toBe(false);
   });
 });

@@ -1,15 +1,7 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
 import { AppError } from '../errors/AppError.js';
-
-interface ErrorResponseBody {
-  error: {
-    code: string;
-    message: string;
-    details?: unknown;
-    requestId: string;
-  };
-}
+import type { ErrorResponseDto } from '../api-contracts/common.js';
 
 /**
  * Single, consistent JSON error contract for every response the API ever
@@ -25,7 +17,7 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
 
       if (error instanceof AppError) {
         request.log.warn({ err: error, requestId }, 'handled application error');
-        const body: ErrorResponseBody = {
+        const body: ErrorResponseDto = {
           error: {
             code: error.code,
             message: error.message,
@@ -39,7 +31,7 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
       // Fastify's own validation errors (schema-based request validation)
       if (error.validation) {
         request.log.warn({ err: error, requestId }, 'request validation failed');
-        const body: ErrorResponseBody = {
+        const body: ErrorResponseDto = {
           error: {
             code: 'VALIDATION_ERROR',
             message: 'Request validation failed',
@@ -52,7 +44,7 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
 
       // Anything else is unexpected — log loudly, never leak internals to the client.
       request.log.error({ err: error, requestId }, 'unhandled error');
-      const body: ErrorResponseBody = {
+      const body: ErrorResponseDto = {
         error: {
           code: 'INTERNAL_ERROR',
           message: 'Something went wrong. Please try again.',
@@ -64,7 +56,7 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
   );
 
   app.setNotFoundHandler((request: FastifyRequest, reply: FastifyReply) => {
-    const body: ErrorResponseBody = {
+    const body: ErrorResponseDto = {
       error: {
         code: 'NOT_FOUND',
         message: `Route ${request.method} ${request.url} not found`,

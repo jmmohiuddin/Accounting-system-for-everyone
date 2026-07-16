@@ -77,3 +77,45 @@ export type ReturnCapitalInput = z.infer<typeof ReturnCapitalSchema>;
 
 export const WithdrawProfitSchema = founderEquityActionSchema;
 export type WithdrawProfitInput = z.infer<typeof WithdrawProfitSchema>;
+
+/**
+ * Business Layer wrappers (2026-07-16 two-layer module architecture
+ * decision, DECISIONS.md) — Subscription/Vendor/Client Payment. Phase 1A
+ * has no Vendor/Client/Subscription tables yet (Phase 2 scope); each of
+ * these carries a free-text name that becomes a real domain-model relation
+ * in Phase 2 without the underlying accounting behavior ever changing —
+ * these schemas validate the Business Layer's input shape only, they never
+ * construct a journal line themselves (see transaction-engine.service.ts).
+ */
+
+const DEFAULT_SUBSCRIPTION_CATEGORY_CODE = '6200'; // Tooling & Subscriptions
+
+export const RecordSubscriptionPaymentSchema = z.object({
+  subscriptionName: z.string().min(1, 'A subscription payment needs the subscription/tool name'),
+  categoryAccountCode: z.string().min(1).default(DEFAULT_SUBSCRIPTION_CATEGORY_CODE),
+  amount: decimalAmount,
+  moneyAccountId: uuid,
+  createdByFounderId: uuid,
+  entryDate: z.coerce.date().optional(),
+});
+export type RecordSubscriptionPaymentInput = z.input<typeof RecordSubscriptionPaymentSchema>;
+
+export const RecordVendorPaymentSchema = z.object({
+  vendorName: z.string().min(1, 'A vendor payment needs the vendor name'),
+  categoryAccountCode: z.string().min(1),
+  amount: decimalAmount,
+  moneyAccountId: uuid,
+  createdByFounderId: uuid,
+  entryDate: z.coerce.date().optional(),
+});
+export type RecordVendorPaymentInput = z.infer<typeof RecordVendorPaymentSchema>;
+
+export const RecordClientPaymentSchema = z.object({
+  clientName: z.string().min(1, 'A client payment needs the client name'),
+  revenueAccountCode: z.string().min(1),
+  amount: decimalAmount,
+  moneyAccountId: uuid,
+  createdByFounderId: uuid,
+  entryDate: z.coerce.date().optional(),
+});
+export type RecordClientPaymentInput = z.infer<typeof RecordClientPaymentSchema>;

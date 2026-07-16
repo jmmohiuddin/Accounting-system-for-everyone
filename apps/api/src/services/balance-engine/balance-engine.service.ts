@@ -33,12 +33,7 @@ export class BalanceEngineImpl implements BalanceEngine {
   constructor(private readonly db: QueryClient = defaultPrisma) {}
 
   async getMoneyAccountBalance(moneyAccountId: string): Promise<Prisma.Decimal> {
-    const result = await this.db.journalLine.aggregate({
-      where: { moneyAccountId },
-      _sum: { debit: true, credit: true },
-    });
-    const debit = result._sum.debit ?? new Prisma.Decimal(0);
-    const credit = result._sum.credit ?? new Prisma.Decimal(0);
+    const { debit, credit } = await this.sumDebitCredit({ moneyAccountId });
     // Asset normal balance: debit increases, credit decreases.
     return debit.minus(credit);
   }
@@ -64,12 +59,7 @@ export class BalanceEngineImpl implements BalanceEngine {
   }
 
   async getAccountBalance(accountId: string): Promise<Prisma.Decimal> {
-    const result = await this.db.journalLine.aggregate({
-      where: { accountId },
-      _sum: { debit: true, credit: true },
-    });
-    const debit = result._sum.debit ?? new Prisma.Decimal(0);
-    const credit = result._sum.credit ?? new Prisma.Decimal(0);
+    const { debit, credit } = await this.sumDebitCredit({ accountId });
     // Equity/liability/revenue normal balance: credit increases, debit decreases.
     return credit.minus(debit);
   }
@@ -115,10 +105,25 @@ export class BalanceEngineImpl implements BalanceEngine {
   }
 
   async getTrialBalanceTotals(): Promise<TrialBalanceTotals> {
-    const result = await this.db.journalLine.aggregate({ _sum: { debit: true, credit: true } });
-    const totalDebit = result._sum.debit ?? new Prisma.Decimal(0);
-    const totalCredit = result._sum.credit ?? new Prisma.Decimal(0);
+    const { debit: totalDebit, credit: totalCredit } = await this.sumDebitCredit({});
     return { totalDebit, totalCredit, balanced: totalDebit.equals(totalCredit) };
+  }
+
+  /** Shared aggregate-and-default-to-zero pattern — every balance figure in
+   * this class starts here; the three callers above differ only in which
+   * `journal_lines` filter they apply and how they combine the two sides
+   * (asset vs. equity/liability/revenue normal balance). */
+  private async sumDebitCredit(
+    where: Prisma.JournalLineWhereInput,
+  ): Promise<{ debit: Prisma.Decimal; credit: Prisma.Decimal }> {
+    const result = await this.db.journalLine.aggregate({
+      where,
+      _sum: { debit: true, credit: true },
+    });
+    return {
+      debit: result._sum.debit ?? new Prisma.Decimal(0),
+      credit: result._sum.credit ?? new Prisma.Decimal(0),
+    };
   }
 }
 
