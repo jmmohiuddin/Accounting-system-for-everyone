@@ -24,18 +24,6 @@ unnecessary complexity.
 - **Workaround:** None adopted — deliberately. See DECISIONS.md "Docker Desktop as standard local
   dev environment" for why a workaround (e.g. a cloud Postgres instance) was not substituted.
 
-### Uncommitted Financial Verification Framework
-
-- **Status:** Open
-- **Priority:** Medium
-- **First identified:** 2026-07-16
-- **Impact:** Real, finished, internally-verified work (`src/verification/`, `src/cli/`, 6
-  trigger test suites, scenario library, stress test, `docs/FINANCIAL-VERIFICATION.md`) sits only
-  in the working tree. Low risk of loss (local filesystem), but should be committed so project
-  history reflects what actually exists.
-- **Owner:** Whoever resumes development next.
-- **Workaround:** None needed — just commit it.
-
 ---
 
 ## Accepted Tradeoffs (not bugs — do not "fix" without re-reading the reasoning)
@@ -72,6 +60,14 @@ unnecessary complexity.
 ---
 
 ## Resolved
+
+### Uncommitted Financial Verification Framework
+
+- **Status:** Resolved
+- **Priority (when open):** Medium
+- **Resolved:** 2026-07-16
+- **Fix:** Committed as `3775a2e` (`feat(api): add financial verification framework`); the
+  governance folder itself followed as `7381003`.
 
 ### `@fastify/jwt` v9 transitive CVE (`fast-jwt` JWT-auth-bypass)
 

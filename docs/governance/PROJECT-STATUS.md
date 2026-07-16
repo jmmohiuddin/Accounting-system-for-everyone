@@ -33,37 +33,45 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      276461b (HEAD) — working tree NOT clean,
-                        see "Uncommitted Work" below
+Current Git Commit      7381003 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
 Current Step            Phase 1A (sub-phase), 11-step pipeline:
                         Step 1 done, Step 3 code-complete but not
                         yet run live, Steps 2, 4-11 not started
-Last Completed Task     Financial Verification Framework built and
-                        internally verified (engine + 6 trigger
-                        suites + scenario library + stress test +
-                        2 CLI commands); docs/governance/ created
-                        (all 6 files)
-Next Planned Task       Confirm Docker Desktop running -> migrate
-                        (Migration Review Rule) -> run the 67
-                        currently-skipped DB tests for real
+Last Completed Task     Committed the Financial Verification
+                        Framework (3775a2e) and the project
+                        governance system (7381003) as two
+                        separate commits. Project foundation
+                        (architecture, spec, branding, design
+                        system, infra, schema, verification
+                        framework, governance docs) declared
+                        complete — priority is now implementation.
+Next Planned Task       Waiting on founder to confirm Docker
+                        Desktop is installed and running, then:
+                        migrate (Migration Review Rule) -> run the
+                        67 currently-skipped DB tests for real ->
+                        Phase 1A Step 4 (Service Layer)
 Current Blockers        Docker Desktop not installed (confirmed
                         again 2026-07-16 — `docker`, `docker ps`
                         both fail: command not found; no local
-                        Postgres service exists either)
+                        Postgres service exists either; winget is
+                        available but founder chose to install it
+                        themselves, per the standing decision in
+                        DECISIONS.md, reconfirmed 2026-07-16)
 Test Status             11 passing (DB-independent) / 67 pending
                         (written, correctly skip with no live DB;
                         not yet executed against real Postgres) /
                         78 total. Typecheck clean (apps/api +
                         apps/web, verified 2026-07-16).
-Documentation Status    Complete for everything built so far
-                        (Architecture, Dev Spec, Design System,
-                        ER Diagram, Financial Verification, and
-                        this governance folder all current).
-                        Dev Spec + governance folder are living
-                        documents; Architecture is locked (v4.0).
+Documentation Status    Complete. Foundation is closed per founder
+                        directive 2026-07-16: no new governance or
+                        planning documents, no architecture
+                        redesign, no documentation expansion unless
+                        required by a completed feature. Existing
+                        docs are updated only when project state
+                        changes.
 Last Updated Timestamp  2026-07-16
 ==================================================
 ```
@@ -93,49 +101,38 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   matches every rule traced from the Architecture (verified line-by-line 2026-07-16)
 - ✔ Database ER Diagram (`docs/DATABASE-ER-DIAGRAM.md`)
 - ✔ Financial Verification Framework — engine, 6 per-trigger test suites (47 tests), scenario
-  library (10 worked-example scenarios), stress test, 2 CLI commands. **Built and internally
-  verified** (typecheck/lint/test all pass; DB-dependent tests correctly skip, not hang or error,
-  with no live database) — **not yet run against a live database.**
+  library (10 worked-example scenarios), stress test, 2 CLI commands. **Built, internally
+  verified, and committed** (`3775a2e`) — **not yet run against a live database.**
+- ✔ Project governance system — `docs/governance/` (HANDOVER, PROJECT-STATUS, PROJECT-ROADMAP,
+  CHANGELOG, KNOWN-ISSUES, DECISIONS), committed (`7381003`).
+
+**Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
+documents, no new planning documents, no architecture redesign, no documentation expansion unless
+required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Docker Desktop installation (founder's own action item, not yet confirmed complete)
-- Phase 1A Step 2 (Database Migration) — cannot start until Docker/Postgres is live
-- Phase 1A Step 3 (Database Tests) — test code is written and passing-when-skippable; the actual
-  live-database verification run has never happened
+- Docker Desktop installation (founder's own action item — reconfirmed 2026-07-16 they will
+  install it themselves; not yet confirmed complete)
 
 ## Blocked
 
 - **Docker Desktop not installed.** This blocks: migration, live trigger testing, seed +
   verifySeed(), `audit:db`, `verify:ledger`, and everything downstream (Service Layer, API,
   WebSocket, UI — none of which can start before Step 3 is verified, per the 11-step pipeline's
-  strict ordering rule).
+  strict ordering rule). This is the only thing currently stopping implementation, per the
+  founder's own standing exception for blockers that prevent correct implementation.
 
 ## Next Task (in order)
 
-1. Confirm Docker Desktop is installed and running.
+1. Founder confirms Docker Desktop is installed and running.
 2. `docker compose up -d postgres`, verify `/api/v1/health/db`.
 3. Generate migration (`prisma migrate dev --create-only`), paste in `triggers.sql`, **get
    founder approval on the full SQL** (Migration Review Rule — never blind-applied), then apply.
 4. `prisma generate`, run seed + `verifySeed()`.
 5. Run the 6 trigger suites + invariant suite for real (67 currently-skipped tests).
 6. Rollback Test Requirement: apply -> rollback -> reapply on a scratch DB.
-7. Commit the currently-uncommitted verification framework work (see below).
-8. Only then: begin Step 4 (Service Layer) — the first business-logic code in the project.
-
-## Uncommitted Work (as of 2026-07-16)
-
-Real, finished, internally-verified work sitting in the working tree, not yet committed:
-
-- Untracked: `apps/api/src/cli/`, `apps/api/src/verification/`, `apps/api/test/helpers/`,
-  `apps/api/test/scenarios/`, `apps/api/test/stress/`, `apps/api/test/triggers/`,
-  `apps/api/test/verification/`, `docs/FINANCIAL-VERIFICATION.md`
-- Modified: `apps/api/package.json` (adds `audit:db`/`verify:ledger` scripts),
-  `apps/api/test/setup.ts` (loads real `.env` before the fake-default fallback, so DB-dependent
-  tests pick up a real local Postgres connection once one exists)
-
-This should be committed in its own commit before Phase 1A Step 2 begins, so the verification
-framework has its own clean history entry (see CHANGELOG.md convention).
+7. Begin Step 4 (Service Layer) — the first business-logic code in the project.
 
 ## Known Issues
 

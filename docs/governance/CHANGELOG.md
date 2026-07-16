@@ -7,9 +7,18 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
-## [Unreleased]
+## 7381003 — 2026-07-16 — `docs(governance): add project governance system`
 
-**Financial Verification Framework** (built 2026-07-16, not yet committed)
+`docs/governance/` created: `HANDOVER.md` (read-first orientation), `PROJECT-STATUS.md` (single
+source of truth, ten mandatory fields, binding update-before-commit-is-complete policy),
+`PROJECT-ROADMAP.md` (phase progress/dependencies), `KNOWN-ISSUES.md` (open/accepted-tradeoff/
+resolved), `DECISIONS.md` (ADR-style log), and this file. Root `README.md` updated to point to
+`HANDOVER.md` as the first read. Founder declared the project foundation complete immediately
+after this commit — no further governance/planning documents unless project state requires it;
+priority moves to implementation.
+
+## 3775a2e — 2026-07-16 — `feat(api): add financial verification framework`
+
 Ledger verification engine (`apps/api/src/verification/`) that independently re-derives every
 ledger invariant from raw data rather than trusting the triggers blindly; 6 per-trigger test
 suites (47 tests, Positive/Negative/Boundary/Concurrency); a 10-scenario narrative test library
