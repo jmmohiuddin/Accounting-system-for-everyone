@@ -7,6 +7,19 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## f46fe84 — 2026-07-16 — `feat(api): add Business Services layer (7 services)`
+
+Founder Service, Money Account Service, Chart of Accounts Service, Journal Query Service,
+Timeline Service, Financial Calculation Service, Report Service — all built exclusively on top
+of Journal Posting Service / Balance Engine / Journal Query Service, never a second balance or
+ledger-query implementation. Timeline Service suppresses automatic Profit/Loss Allocation sweeps
+from the default feed (TL-08) and picks the destination side as the headline amount for a
+Transfer rather than netting to zero. Financial Calculation Service covers the Money Snapshot
+(BR-18) and Runway (CF-02). Report Service covers Trial Balance (sign-based debit/credit
+classification) and the Founder Equity Statement (full since-inception history). 17 new
+DB-independent tests, all passing; DB-gated integration scaffolds for all 7 services. Completes
+the full 12-service Service Layer, still unverified against a live database.
+
 ## 5dddcb4 — 2026-07-16 — `feat(api): add Core Financial Engine (5 services)`
 
 Built ahead of Docker being confirmed, per founder directive to keep implementing everything that

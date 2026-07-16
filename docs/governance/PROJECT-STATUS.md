@@ -33,7 +33,7 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      5dddcb4 (HEAD) — working tree CLEAN
+Current Git Commit      f46fe84 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
@@ -42,45 +42,45 @@ Current Step            Phase 1A (sub-phase). Step 1 (DB Schema)
                         Tests, live) both still blocked on Docker.
                         Working ahead of Step 2-3, non-DB-dependent
                         only (founder-authorized exception, see
-                        DECISIONS.md): the Core Financial Engine —
-                        Journal Posting Service, Balance Engine,
-                        Equity Engine, Transaction Engine, Reference
-                        Number Service — is fully implemented
-                        (types, real logic, zod DTOs, pure unit
-                        tests, DB-gated integration test scaffolds)
-                        but UNVERIFIED against a live database.
-Last Completed Task     Built the full Core Financial Engine (5
-                        services) plus their unit/integration
-                        tests, per the founder's directive to keep
-                        implementing everything that doesn't need a
-                        live database. Found and fixed a real
-                        pre-existing bug in the test harness while
-                        typechecking (see Known Issues below), and
-                        closed the gap that let it happen (test/ is
-                        now typechecked, was previously excluded).
+                        DECISIONS.md): the full Service Layer is now
+                        implemented — Core Financial Engine (Journal
+                        Posting, Balance, Equity, Transaction,
+                        Reference Number) + Business Services
+                        (Founder, Money Account, Chart of Accounts,
+                        Journal Query, Timeline, Financial
+                        Calculation, Report) — 12 services total, all
+                        typechecked and unit-tested, UNVERIFIED
+                        against a live database.
+Last Completed Task     Built the 7-service Business Services layer
+                        on top of the Core Financial Engine: Founder,
+                        Money Account, Chart of Accounts, Journal
+                        Query, Timeline (with TL-08 sweep
+                        suppression), Financial Calculation (Money
+                        Snapshot, Runway), Report (Trial Balance,
+                        Founder Equity Statement) — every one reads
+                        balances/entries exclusively through the
+                        Core Engine, never a second computation.
 Next Planned Task       Founder confirms Docker Desktop is actually
                         reachable, then: migrate (Migration Review
-                        Rule) -> run the now-85 currently-skipped DB
-                        tests for real, including the new Core
-                        Engine integration suites -> only then are
-                        the Core Engine services considered verified
-                        (not just typechecked/unit-tested).
+                        Rule) -> run the now-103 currently-skipped DB
+                        tests for real (all 12 services' integration
+                        suites plus the 6 trigger suites) -> only
+                        then is the Service Layer considered verified
+                        (not just typechecked/unit-tested) -> begin
+                        Phase 4 (API layer).
 Current Blockers        Docker Desktop still not detected from this
                         agent's tool environment (re-confirmed
                         2026-07-16, multiple times) — per founder
                         instruction this is treated as an external
                         prerequisite handled on the founder's local
                         machine, not re-diagnosed here. This blocks
-                        Step 2, Step 3, and live verification of
-                        everything built in this checkpoint — the
-                        Core Engine code exists and typechecks, but
-                        has never executed against a real trigger.
-Test Status             59 passing (DB-independent, up from 11) /
-                        85 pending (written, correctly skip with no
-                        live DB; up from 67) / 144 total. Typecheck
-                        clean across apps/api + apps/web, INCLUDING
-                        test/ for the first time (previously
-                        excluded — see Known Issues). Lint clean.
+                        Step 2, Step 3, and live verification of the
+                        entire Service Layer built so far.
+Test Status             65 passing (DB-independent, up from 11) /
+                        103 pending (written, correctly skip with no
+                        live DB; up from 67) / 168 total. Typecheck
+                        clean across apps/api + apps/web, including
+                        test/. Lint clean.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -137,6 +137,14 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   correctly NOT yet verified against a live database** (Docker still blocked); DB-gated
   integration test scaffolds exist for all five services and will run for real once Step 2-3
   unblock.
+- ✔ Business Services layer (Phase 3 of the founder's implementation order) — 7 more services,
+  all built on top of the Core Financial Engine, never a second balance/query implementation:
+  **Founder Service**, **Money Account Service** (create/list/archive, DL-01 soft-delete only),
+  **Chart of Accounts Service** (read-only), **Journal Query Service** (filtered, paginated),
+  **Timeline Service** (TL-08 sweep suppression, correct Transfer headline-amount handling),
+  **Financial Calculation Service** (Money Snapshot/BR-18, Runway/CF-02), **Report Service**
+  (Trial Balance, Founder Equity Statement). 17 new DB-independent tests, all passing; DB-gated
+  integration scaffolds for all 7 — **also correctly NOT yet verified live.**
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -146,15 +154,15 @@ required by a completed feature. Priority from here forward is implementation.
 
 - Docker Desktop confirmation (founder's own action item — treated as an external prerequisite
   per founder instruction, not re-diagnosed by the agent)
-- Core Financial Engine: implemented and unit-tested, awaiting live-database verification before
-  it can be considered done per the 11-step pipeline's own completion criteria
+- Full Service Layer (12 services): implemented and unit-tested, awaiting live-database
+  verification before it can be considered done per the 11-step pipeline's own completion criteria
 
 ## Blocked
 
 - **Docker Desktop not confirmed reachable.** This blocks: migration, live trigger testing, seed
-  - verifySeed(), `audit:db`, `verify:ledger`, and live verification of the Core Financial Engine
-    built in this checkpoint. Per the founder's explicit instruction, this is now a human-in-the-loop
-    hand-off point, not something the agent re-diagnoses — see DECISIONS.md.
+  - verifySeed(), `audit:db`, `verify:ledger`, and live verification of the entire Service Layer
+    built so far. Per the founder's explicit instruction, this is now a human-in-the-loop hand-off
+    point, not something the agent re-diagnoses — see DECISIONS.md.
 
 ## Next Task (in order)
 
@@ -162,12 +170,12 @@ required by a completed feature. Priority from here forward is implementation.
 2. Generate migration (`prisma migrate dev --create-only`), paste in `triggers.sql`, **get
    founder approval on the full SQL** (Migration Review Rule — never blind-applied), then apply.
 3. `prisma generate`, run seed + `verifySeed()`.
-4. Run the 6 trigger suites + invariant suite + the new Core Engine integration suites for real
-   (85 currently-skipped tests).
+4. Run the 6 trigger suites + invariant suite + all 12 services' integration suites for real
+   (103 currently-skipped tests).
 5. `audit:db`, `verify:ledger`, Rollback Test Requirement (apply -> rollback -> reapply).
-6. Only then is Phase 1A's Step 3/4 considered actually done — wire the Core Financial Engine
-   into API endpoints (Phase 3 of the founder's implementation order: Founder/Money Account/Chart
-   of Accounts/Journal Query/Timeline/Financial Calculation/Report services).
+6. Only then is Phase 1A's Step 3/4 considered actually done — begin Phase 4 (API layer: REST
+   endpoints over the now-complete 12-service Service Layer, per the founder's own
+   implementation order).
 
 ## Known Issues
 
@@ -183,17 +191,18 @@ tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization tool ava
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                                           | Status                                                                     |
-| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Governance / docs / branding / design system / infra                            | Complete                                                                   |
-| Phase 1A, Step 1 (DB Schema)                                                    | Done                                                                       |
-| Phase 1A, Step 2 (Migration)                                                    | Blocked on Docker                                                          |
-| Phase 1A, Step 3 (DB Tests)                                                     | Code complete, unverified live                                             |
-| Core Financial Engine (implementation-ahead-of-schedule, non-DB-dependent work) | Implemented, typechecked, unit-tested — unverified live                    |
-| Phase 1 overall (Architecture §4)                                               | In progress — none of the 7 Acceptance Criteria can pass without a live DB |
-| Phase 2-6                                                                       | Not started (0%)                                                           |
+| Scope                                                         | Status                                                                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Governance / docs / branding / design system / infra          | Complete                                                                   |
+| Phase 1A, Step 1 (DB Schema)                                  | Done                                                                       |
+| Phase 1A, Step 2 (Migration)                                  | Blocked on Docker                                                          |
+| Phase 1A, Step 3 (DB Tests)                                   | Code complete, unverified live                                             |
+| Service Layer, 12 services (implementation-ahead-of-schedule) | Implemented, typechecked, unit-tested (65 tests) — unverified live         |
+| Phase 1 overall (Architecture §4)                             | In progress — none of the 7 Acceptance Criteria can pass without a live DB |
+| Phase 2-6                                                     | Not started (0%)                                                           |
 
 ---
 
-**Last Updated:** 2026-07-16 (this session — Core Financial Engine built and unit-tested,
-pre-existing test-harness isolation bug found and fixed, test/ typecheck gate added)
+**Last Updated:** 2026-07-16 (this session — full 12-service Service Layer built and
+unit-tested: Core Financial Engine + Business Services, pre-existing test-harness isolation bug
+found and fixed, test/ typecheck gate added)
