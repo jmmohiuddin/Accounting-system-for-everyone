@@ -9,6 +9,29 @@ a later decision supersedes it — mark it superseded and link forward.
 
 ## Sequencing & Process Decisions
 
+### Two-layer module architecture: Business Layer never knows accounting, Accounting Layer never knows business/UI
+
+**Decision:** Every business module (Expense, Income, Investment, Withdrawal, Vendor Payment,
+Subscription Payment, Client Payment, and every future one — Invoice, Payroll, Loan, Tax) is
+built in exactly two layers. **Business Layer** expresses intent in business-shaped inputs (a
+vendor name, an invoice number, a payroll period) and knows nothing about debits, credits, or
+account codes. **Accounting Layer** (Transaction Engine, and everything it delegates to —
+Equity Engine, Journal Posting Service) is the only code that knows how to translate that intent
+into correctly-shaped journal entries. Neither layer reaches into the other's concerns.
+**Reason:** Founder's explicit permanent rule (2026-07-16) — keeps every future module (Invoice,
+Payroll, Loan, Tax, and Phase 2's real Client/Vendor/Subscription domain models) following the
+same shape a new module already has to follow today: business intent flows one direction into
+Transaction Engine, which is the sole translator into accounting entries. Directly extends the
+already-established "never bypass Transaction Engine / Journal Posting Service" and "never
+duplicate financial logic" rules from a single-module constraint into a standing architectural
+boundary for the whole project's lifetime.
+**Concrete precedent already following this shape:** `recordSubscriptionPayment` /
+`recordVendorPayment` / `recordClientPayment` (queued, not yet built) are designed as thin
+Business Layer wrappers that delegate to the existing `recordExpense`/`recordIncome` Accounting
+Layer methods — a free-text vendor/client/subscription name today, becoming a real Phase 2
+domain-model relation later, with the accounting behavior underneath never changing at all.
+**Date:** 2026-07-16
+
 ### Database foundation before Founder Login
 
 **Decision:** Build the full core ledger (Chart of Accounts, Money Accounts, Founder identity,
