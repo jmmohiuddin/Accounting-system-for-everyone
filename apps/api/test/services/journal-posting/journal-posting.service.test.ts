@@ -1,0 +1,190 @@
+import { describe, it, expect } from 'vitest';
+import {
+  isLiveDatabaseAvailable,
+  withRollback,
+  checkDeferredConstraintsNow,
+  getSeededFounders,
+  createTestMoneyAccount,
+} from '../../helpers/db-test.js';
+import { txAsClient } from '../../helpers/tx-as-client.js';
+import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
+
+/**
+ * Live-database integration coverage for the Journal Posting Service
+ * itself — NOT a re-verification of the six triggers (those have their
+ * own dedicated suites in test/triggers/, per the Development
+ * Specification's Per-Trigger Test Suite Rule). This file only proves the
+ * service's own responsibilities: correct entry+line construction,
+ * reference-number assignment coming back on the returned object, and the
+ * atomic-reversal composition logic (BR-26) actually inserting both
+ * reversal rows in one call.
+ *
+ * Skips cleanly, not hangs or errors, when no live Postgres is reachable —
+ * same standing pattern as every other DB-dependent suite in this project.
+ */
+const dbAvailable = await isLiveDatabaseAvailable();
+
+describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () => {
+  it('post() rejects an unbalanced entry even when routed through the service (BR-01)', async () => {
+    await expect(
+      withRollback(async (tx) => {
+        const { maruf } = await getSeededFounders(tx);
+        const service = new JournalPostingServiceImpl(txAsClient(tx));
+        const capitalAccount = await tx.account.findFirstOrThrow({
+          where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
+        });
+
+        await service.post({
+          entryType: 'CAPITAL_CONTRIBUTION',
+          createdByFounderId: maruf.id,
+          lines: [{ accountId: capitalAccount.id, credit: '100000.00', founderId: maruf.id }],
+        });
+        await checkDeferredConstraintsNow(tx);
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('post() succeeds end-to-end for a correctly balanced entry and assigns a reference number', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const capitalAccount = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
+      });
+
+      const entry = await service.post({
+        entryType: 'CAPITAL_CONTRIBUTION',
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '100000.00', moneyAccountId: bank.id },
+          { accountId: capitalAccount.id, credit: '100000.00', founderId: maruf.id },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(entry.referenceNumber).toMatch(/^JE-\d{4}-\d{6}$/);
+      expect(entry.lines).toHaveLength(2);
+    });
+  });
+
+  it('reverse() negates the original entry and links reversalOfEntryId', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const capitalAccount = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
+      });
+
+      const original = await service.post({
+        entryType: 'CAPITAL_CONTRIBUTION',
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '50000.00', moneyAccountId: bank.id },
+          { accountId: capitalAccount.id, credit: '50000.00', founderId: maruf.id },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const { reversalOfOriginal, reversalOfAllocation } = await service.reverse({
+        originalEntryId: original.id,
+        createdByFounderId: maruf.id,
+        reason: 'test reversal',
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(reversalOfOriginal.reversalOfEntryId).toBe(original.id);
+      expect(reversalOfAllocation).toBeUndefined(); // no linked sweep on a capital contribution
+
+      const bankLine = reversalOfOriginal.lines.find((l) => l.accountId === bankGLAccount.id);
+      expect(bankLine?.credit.toString()).toBe('50000');
+      const capitalLine = reversalOfOriginal.lines.find((l) => l.accountId === capitalAccount.id);
+      expect(capitalLine?.debit.toString()).toBe('50000');
+    });
+  });
+
+  it('reverse() atomically reverses a linked Profit/Loss Allocation sweep in the same call (BR-26)', async () => {
+    await withRollback(async (tx) => {
+      const { maruf, mohiuddin } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const revenueAccount = await tx.account.findUniqueOrThrow({ where: { code: '4100' } });
+      const plSummaryAccount = await tx.account.findUniqueOrThrow({ where: { code: '3900' } });
+      const marufProfitShare = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'PROFIT_SHARE' },
+      });
+      const mohiuddinProfitShare = await tx.account.findFirstOrThrow({
+        where: { founderId: mohiuddin.id, equitySubtype: 'PROFIT_SHARE' },
+      });
+
+      const revenueEntry = await service.post({
+        entryType: 'REVENUE',
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '80000.00', moneyAccountId: bank.id },
+          { accountId: revenueAccount.id, credit: '80000.00' },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const allocationEntry = await service.post({
+        entryType: 'PROFIT_ALLOCATION',
+        createdByFounderId: maruf.id,
+        sourceEntryId: revenueEntry.id,
+        lines: [
+          { accountId: plSummaryAccount.id, debit: '80000.00' },
+          { accountId: marufProfitShare.id, credit: '40000.00', founderId: maruf.id },
+          { accountId: mohiuddinProfitShare.id, credit: '40000.00', founderId: mohiuddin.id },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const { reversalOfOriginal, reversalOfAllocation } = await service.reverse({
+        originalEntryId: revenueEntry.id,
+        createdByFounderId: maruf.id,
+        reason: 'test: correcting a mistaken revenue entry',
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      expect(reversalOfOriginal.reversalOfEntryId).toBe(revenueEntry.id);
+      expect(reversalOfAllocation).toBeDefined();
+      expect(reversalOfAllocation!.reversalOfEntryId).toBe(allocationEntry.id);
+    });
+  });
+
+  it('reverse() rejects reversing a REVERSAL entry itself (BR-02)', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const capitalAccount = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
+      });
+
+      const original = await service.post({
+        entryType: 'CAPITAL_CONTRIBUTION',
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '10000.00', moneyAccountId: bank.id },
+          { accountId: capitalAccount.id, credit: '10000.00', founderId: maruf.id },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const { reversalOfOriginal } = await service.reverse({
+        originalEntryId: original.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      await expect(
+        service.reverse({ originalEntryId: reversalOfOriginal.id, createdByFounderId: maruf.id }),
+      ).rejects.toThrow(/never be reversed/);
+    });
+  });
+});

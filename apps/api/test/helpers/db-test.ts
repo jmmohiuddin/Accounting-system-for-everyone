@@ -69,7 +69,7 @@ export async function withRollback<T>(
         }
         throw new Error(ROLLBACK_MARKER);
       },
-      { isolation: Prisma.TransactionIsolationLevel.Serializable },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
   } catch (txError) {
     if (!(txError instanceof Error) || txError.message !== ROLLBACK_MARKER) {
