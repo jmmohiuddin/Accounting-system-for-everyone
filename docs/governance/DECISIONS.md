@@ -259,6 +259,36 @@ visual consistency across web/PDF/print/future-Android without relying on every 
 "remembering" the design system by convention alone.
 **Date:** 2026-07-16
 
+### Repository Layer: a JournalUnitOfWork abstraction, not a transaction-capable repository method
+
+**Decision:** `JournalPostingService` (the only service that composes more than one repository
+write atomically — `post()`'s entry+lines, `reverse()`'s original+linked-allocation pair for
+BR-26) depends on a `JournalUnitOfWork` interface (`runSerializable(fn)`, handing `fn` tx-scoped
+`JournalRepository`/`JournalLineRepository` instances) instead of either (a) repositories exposing
+their own `$transaction`-shaped method, or (b) the service still taking a raw `PrismaClient`/
+`Prisma.TransactionClient` for this one case.
+**Reason:** Both alternatives would have broken "No Service may directly depend on Prisma" for
+exactly the one service that most needs the guarantee protected (the atomic-reversal composition,
+BR-26). The Unit of Work is the only design that lets `JournalPostingService`'s constructor take
+zero Prisma-shaped types while still preserving the exact same `SERIALIZABLE` transaction boundary
+it had before the extraction — proven by a dedicated test using a real, uncontained transaction
+(`test/repositories/journal-unit-of-work.transaction.test.ts`).
+**Date:** 2026-07-17
+
+### ReferenceNumberRepository wraps the counter table, not a journal-entry lookup
+
+**Decision:** `ReferenceNumberRepository` persists `ReferenceNumberCounter` (read-only —
+`findCounterForYear`), the table Trigger 6 alone writes. `ReferenceNumberService`'s existing
+"find an entry by its reference number" method was rewired to reuse `JournalRepository.
+findByReferenceNumber` directly, not a method on this repository.
+**Reason:** The founder's Phase 1B spec explicitly listed `ReferenceNumberRepository` as an
+expected repository, but the lookup ReferenceNumberService already had is genuinely a
+journal-entry query (identical to one JournalRepository already provides) — giving
+ReferenceNumberRepository its own copy would have been exactly the duplicate query fragment the
+same spec's Code Quality section says to avoid. The counter table was the only remaining aggregate
+this name could faithfully wrap without duplicating something else.
+**Date:** 2026-07-17
+
 ---
 
 **Last Updated:** 2026-07-17

@@ -11,7 +11,7 @@ phase's Acceptance Criteria checklist changes state.
 
 ```
 Phase 1  Ledger Foundation, Security Shell & Correct Founder Equity
-         [##--------] ~15-20%   IN PROGRESS
+         [####------] ~35-40%   IN PROGRESS (1A, 1B complete; 1C-1E remain)
 
 Phase 2  Money In/Out + Asset Register + Client/Vendor Due + Timeline
          [----------] 0%        NOT STARTED (depends on Phase 1)
@@ -62,18 +62,23 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
 
 1B  Repository Layer (Repository Interfaces + Prisma Repository
     Implementations + Repository Tests)
-    [----------] 0%    NOT STARTED -- explicit architectural extraction the
-                        founder requested: Service Layer depends only on
-                        repository interfaces, never Prisma directly.
-                        Business logic does not change in this phase.
-                        Gate condition (1A fully verified live) is now
-                        satisfied; ready to begin.
+    [##########] 100%   COMPLETE (`350ba24`, 2026-07-17) -- 9 repository
+                        interfaces (Founder, Account, MoneyAccount,
+                        Journal, JournalLine, FiscalPeriod, Policy,
+                        ReferenceNumber, Report), one Prisma
+                        implementation each. All 12 services rewired to
+                        constructor-inject repositories -- zero Service
+                        depends on PrismaClient directly. Business logic
+                        unchanged (pure extraction): 215/215 tests pass,
+                        0 regressions against the 205 Phase 1A baseline.
 
 1C  API (Authentication, Founder, Money Account, Journal, Timeline,
     Dashboard, Report endpoints)
     [----------] 0%    NOT STARTED -- api-contracts/ (DTOs, mappers,
                         pagination/error types) already built ahead of
                         this, so it is mostly wiring once it starts.
+                        Gate condition (1B repository-backed Service
+                        Layer) is now satisfied; ready to begin.
 
 1D  WebSocket (journal.posted, journal.reversed, founder.updated,
     equity.updated, money-account.updated, dashboard.updated,
@@ -133,8 +138,8 @@ Self-Review point 1).
 | First live migration applied                | Done    | 2026-07-17 (`b462d5a`) |
 | Phase 1A fully verified against live DB     | Done    | 2026-07-17 (`699f962`) |
 | Phase 1A frozen (`v1.0.0-phase-1a`)         | Done    | 2026-07-17             |
-| Phase 1B (Repository Layer) started         | Pending | —                      |
-| Phase 1 (Service Layer/API/UI) started      | Pending | —                      |
+| Phase 1B (Repository Layer) complete        | Done    | 2026-07-17 (`350ba24`) |
+| Phase 1C (API) started                      | Pending | —                      |
 | Phase 1 Exit Test passed                    | Pending | —                      |
 
 ---

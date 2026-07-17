@@ -33,63 +33,59 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      699f962 (HEAD) — working tree CLEAN
+Current Git Commit      350ba24 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
-Current Step            Phase 1A COMPLETE. Docker/PostgreSQL unblocked
-                        this session (WSL2 + Docker Desktop installed).
-                        Step 2 (Migration): applied and verified live.
-                        Step 3 (DB Tests, live): the full verification
-                        sequence ran for real for the first time —
-                        Migration Review (10/10 checks) -> Apply ->
-                        Prisma Generate -> Seed -> verifySeed() ->
-                        Trigger Tests -> Invariant Tests -> Scenario
-                        Tests -> Stress Tests -> audit:db ->
-                        verify:ledger. All passed. The entire Service
-                        Layer (12 services + 3 Business Layer wrappers)
-                        is now verified against a live database, not
-                        just unit-tested.
-Last Completed Task     Live-database verification of the Phase 1A
-                        migration and full Service Layer. Found and
-                        fixed 2 real production bugs surfaced only by
-                        live execution: (1) BalanceEngineImpl.
-                        getAccountBalance() and the verification
-                        layer's computeAccountBalance() both hard-
-                        coded the credit-normal sign convention for
-                        EVERY account type, giving the wrong sign for
-                        ASSET/EXPENSE accounts — made both normal-
-                        balance-aware, removed a compensating
-                        .negated() workaround, updated Report
-                        Service's Trial Balance to classify by account
-                        type. (2) JournalPostingService.reverse()/
-                        post() re-mapped already-typed AppErrors
-                        (e.g. the BR-02 ValidationError) through
-                        mapDatabaseError(), mangling them into a
-                        generic error — fixed to only re-map genuinely
-                        unrecognized errors. Also fixed 5 test-only
-                        defects (fixture funding gaps, a premature
-                        deferred-constraint flip, an escaped test
-                        transaction, a too-short stress-test timeout).
-                        See CHANGELOG.md (699f962, b462d5a) for full
-                        detail.
-Next Planned Task       Phase 1B — Repository Layer (Repository
-                        interfaces + Prisma implementations + tests;
-                        explicit architectural extraction only,
-                        business logic must not change) -> Phase 1C
-                        (API, wiring the prepared api-contracts/ into
-                        Fastify routes) -> 1D (WebSocket) -> 1E (Web).
-Current Blockers        None. Docker/PostgreSQL is up and reachable;
-                        the Phase 1A live-verification blocker that
-                        stood since 2026-07-16 is resolved.
-Test Status             205 passing live (up from 97 DB-independent-
-                        only) / 3 stress tests pass separately under
-                        RUN_STRESS_TESTS=1 (100/1,000/10,000 entries,
-                        zero drift) / 0 failing. Typecheck clean across
-                        apps/api + apps/web, including test/. Lint
-                        clean. audit:db / verify:ledger: 6 passed, 1
-                        expected benign warning (no money accounts in
-                        the committed seed by design), 0 failed.
+Current Step            Phase 1B COMPLETE. Repository Layer extracted:
+                        Controllers -> Services -> Repository
+                        Interfaces -> Repository Implementations ->
+                        Prisma -> PostgreSQL. 9 repository interfaces
+                        (Founder, Account, MoneyAccount, Journal,
+                        JournalLine, FiscalPeriod, Policy,
+                        ReferenceNumber, Report), one Prisma
+                        implementation each. All 12 services rewired
+                        to constructor-inject repositories — zero
+                        Service depends on PrismaClient directly
+                        anymore. JournalPostingService's own
+                        transaction (post/reverse composition, BR-26)
+                        now runs through a JournalUnitOfWork
+                        abstraction, same SERIALIZABLE guarantee,
+                        proven by a real-transaction rollback test.
+                        Pure extraction — business logic unchanged,
+                        verified by the full existing suite staying
+                        green plus 10 new tests.
+Last Completed Task     Phase 1B Repository Layer extraction
+                        (`350ba24`). Self-review (treated as a PR
+                        review) caught and fixed one real layering
+                        violation: the Journal repository initially
+                        imported a type from the Service Layer
+                        (backwards) — moved the type's canonical
+                        definition into the repository instead. Added
+                        10 new tests: contract tests for the two
+                        dormant repositories (FiscalPeriod, Policy)
+                        plus ReferenceNumberRepository, a dependency-
+                        injection test proving two services work with
+                        hand-written in-memory repositories and no
+                        database at all, and a Unit of Work
+                        rollback-atomicity test using a real,
+                        uncontained transaction. See CHANGELOG.md
+                        (`350ba24`) for full detail.
+Next Planned Task       Phase 1C — API (wire the prepared
+                        api-contracts/ into Fastify routes, including
+                        authentication endpoints, over the now
+                        repository-backed Service Layer) -> 1D
+                        (WebSocket) -> 1E (Web).
+Current Blockers        None.
+Test Status             215 passing live (205 Phase 1A baseline + 10
+                        new Phase 1B tests, 0 regressions) / 3 stress
+                        tests pass separately under RUN_STRESS_TESTS=1
+                        (100/1,000/10,000 entries, zero drift) / 0
+                        failing. Typecheck clean across apps/api +
+                        apps/web, including test/. Lint clean.
+                        audit:db / verify:ledger: 6 passed, 1 expected
+                        benign warning (no money accounts in the
+                        committed seed by design), 0 failed.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -189,6 +185,19 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   credit-normal sign convention (wrong for ASSET/EXPENSE accounts, in both the production Balance
   Engine and the independent verification layer) and `JournalPostingService.reverse()`/`post()`
   re-mapping already-typed `AppError`s into a generic error. See CHANGELOG.md for full detail.
+- ✔ **Phase 1A frozen as `v1.0.0-phase-1a` (`26f5687`)** — release snapshot
+  (`docs/governance/PHASE-1A-RELEASE.md`) covering architecture/database/verification status, test
+  summary, outstanding known issues, technical debt, risks, and the Phase 1B entry checklist.
+- ✔ **Phase 1B — Repository Layer extracted (`350ba24`)** — pure architectural extraction, zero
+  business-logic change: `Controllers -> Services -> Repository Interfaces -> Repository
+Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Account,
+  MoneyAccount, Journal, JournalLine, FiscalPeriod, Policy, ReferenceNumber, Report), one Prisma
+  implementation each; all 12 services rewired via constructor injection — no Service depends on
+  `PrismaClient` directly anymore. `JournalPostingService`'s own transaction composition (BR-26)
+  now runs through a `JournalUnitOfWork` abstraction, same `SERIALIZABLE` guarantee, proven by a
+  real-transaction rollback test. Self-review caught and fixed one real layering violation (a
+  repository importing a Service Layer type — moved the type's canonical home into the
+  repository). 10 new tests; 215/215 total, 0 regressions.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -196,7 +205,7 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 1B (Repository Layer) — not yet started, next task.
+- Phase 1C (API) — not yet started, next task.
 
 ## Blocked
 
@@ -204,40 +213,33 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Phase 1B — Repository Layer (interfaces + Prisma implementations + tests; explicit
-   architectural extraction, business logic unchanged).
-2. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
-   authentication endpoints, over the now-complete + live-verified + repository-backed Service
-   Layer).
-3. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
+1. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
+   authentication endpoints, over the now repository-backed Service Layer).
+2. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
 
 ## Known Issues
 
-See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Headline: two real production
-bugs found and fixed during first live-database verification this session (account-balance sign
-convention wrong for ASSET/EXPENSE accounts; error re-mapping discarding already-typed AppErrors
-in JournalPostingService) — on top of six bugs found and fixed across two hardening passes the
-previous session; two low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no
-SVG rasterization tool available yet).
+See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Currently empty (Open) — the
+Docker item and both Phase 1A live-verification bugs are Resolved. See PHASE-1A-RELEASE.md
+"Outstanding Known Issues" for the one open item carried forward from the Phase 1A freeze (the
+same-money-location concurrent-withdrawal race, not directly tested).
 
 ## Progress Detail
 
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                | Status                                           |
-| ---------------------------------------------------- | ------------------------------------------------ |
-| Governance / docs / branding / design system / infra | Complete                                         |
-| Phase 1A, Step 1 (DB Schema)                         | Done                                             |
-| Phase 1A, Step 2 (Migration)                         | Done — applied and verified live                 |
-| Phase 1A, Step 3 (DB Tests)                          | Done — verified live, 205 passed / 0 failed      |
-| Service Layer + business wrappers + API contracts    | Implemented, hardened, live-verified (205 tests) |
-| Phase 1A overall                                     | Complete                                         |
-| Phase 1B (Repository Layer)                          | Not started — next task                          |
-| Phase 1C-1E, Phase 2-6                               | Not started (0%)                                 |
+| Scope                                                 | Status                                  |
+| ----------------------------------------------------- | --------------------------------------- |
+| Governance / docs / branding / design system / infra  | Complete                                |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`  |
+| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
+| Phase 1C (API)                                        | Not started — next task                 |
+| Phase 1D-1E, Phase 2-6                                | Not started (0%)                        |
 
 ---
 
-**Last Updated:** 2026-07-17 (this session — Docker/PostgreSQL unblocked, Phase 1A migration
-applied and the full Service Layer verified against a live database for the first time, 2 real
-production bugs found and fixed, Phase 1A declared complete)
+**Last Updated:** 2026-07-17 (this session — Phase 1B Repository Layer extracted: 9 repository
+interfaces, all 12 services rewired to constructor-injected repositories, JournalUnitOfWork
+preserving the exact atomicity guarantee, one layering violation caught and fixed in self-review,
+215/215 tests passing with 0 regressions)

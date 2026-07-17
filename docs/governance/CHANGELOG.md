@@ -7,6 +7,51 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 350ba24 — 2026-07-17 — `refactor(api): extract Repository Layer (Phase 1B)`
+
+Pure architectural extraction, zero business-logic change, per the founder's explicit Phase 1B
+spec: `Controllers -> Services -> Repository Interfaces -> Repository Implementations -> Prisma ->
+PostgreSQL`. No Service constructor accepts a `PrismaClient`/`Prisma.TransactionClient` anymore.
+
+Built 9 repository interfaces (one Prisma implementation each) matching every aggregate: Founder,
+Account, MoneyAccount, Journal, JournalLine, FiscalPeriod, Policy, ReferenceNumber, Report.
+`FiscalPeriodRepository`/`PolicyRepository` have zero current Service Layer consumers — built
+ahead of need, same as `api-contracts/` was for Phase 1C. `ReferenceNumberRepository` wraps the
+counter table Trigger 6 alone writes (read-only, no application code may bypass it) rather than
+duplicating Journal's existing reference-number lookup. `ReportRepository` holds only the one
+genuinely report-specific composed query (the Founder Equity Statement's running-balance join) —
+Trial Balance reuses `AccountRepository` directly.
+
+`JournalPostingService`'s own transaction (`post()`'s entry+lines, `reverse()`'s
+original+linked-allocation composition, BR-26) now runs through a `JournalUnitOfWork` abstraction
+instead of opening a Prisma transaction directly — identical `SERIALIZABLE` isolation, identical
+transaction boundary, identical atomicity guarantee. Proved with a new test using a real,
+uncontained transaction (not the `withRollback` test harness, which can't exercise genuine
+mid-transaction rollback): a callback that writes an entry and then throws leaves zero trace.
+
+All 12 services rewired to constructor-inject repositories (defaulting to Prisma-backed
+singletons, matching the ergonomics every service already had). The two shared cross-service
+helpers (`resolveMoneyLocation`, `resolveAccountByCode`) now take repositories too.
+`src/verification/` deliberately untouched — stays independent per its own file comment, never
+shares code with the production path it cross-checks.
+
+Self-review (treated as a PR review, per the founder's instruction) caught one real layering
+violation before it shipped: the Journal repository initially imported `JournalEntryWithLines`
+from the Service Layer — backwards. Fixed by moving the type's canonical definition into the
+repository (it's a persistence-shaped join, not a business concept); `journal-posting/types.ts`
+now re-exports it, so none of the other 13 existing import sites needed to change.
+
+10 new tests: contract tests for the two dormant repositories plus `ReferenceNumberRepository`
+(zero indirect coverage from any service test before this), a dependency-injection test proving
+two services work end-to-end against hand-written in-memory repositories with no database
+reachable at all, and the Unit of Work rollback-atomicity test described above. Every existing
+test's DI wiring updated via one new shared test helper (`txRepositories`) instead of hand-rolling
+constructors per file.
+
+**Verified:** 215/215 tests pass (0 regressions against the 205 Phase 1A baseline + 10 new).
+Stress suite (100/1,000/10,000 entries): zero drift. `audit:db`/`verify:ledger`: clean, same
+expected benign warning. Typecheck and lint clean.
+
 ## 699f962 — 2026-07-17 — `fix(api): correct balance sign convention and error mapping from live DB verification`
 
 First-ever live-database execution of the full Phase 1A verification sequence (Apply migration →

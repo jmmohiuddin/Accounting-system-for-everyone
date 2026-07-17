@@ -65,40 +65,43 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-**Phase 1A is COMPLETE and frozen as of `v1.0.0-phase-1a` (2026-07-17).** The migration is applied
-to a live PostgreSQL instance, and the complete 12-service Service Layer (Core Financial Engine +
-Business Services), 3 Business Layer payment wrappers, and the full API contracts layer have all
-been verified against it for real — not just unit-tested. 205 tests pass live, 0 fail; 2 real
-production bugs found only by that live run were fixed (see CHANGELOG.md `699f962`). No Repository
-Layer, no API routes, no WebSocket, no UI wiring exists yet — see "Founder's Full Build Order"
-below for what's next and in what order. Docker/PostgreSQL is no longer a blocker for anything.
+**Phase 1A and 1B are both COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) — migration
+applied to a live PostgreSQL instance, full Service Layer verified against it for real, 205 tests
+passing live. Phase 1B (2026-07-17, same day) extracted the Repository Layer: every Service now
+constructor-injects repository interfaces instead of depending on `PrismaClient` directly
+(`Controllers -> Services -> Repository Interfaces -> Repository Implementations -> Prisma ->
+PostgreSQL`) — a pure architectural extraction, zero business-logic change, verified by the full
+existing suite staying green plus 10 new tests (215/215 total, 0 regressions). See CHANGELOG.md
+(`699f962`, `350ba24`) for full detail on both. No API routes, no WebSocket, no UI wiring exists
+yet — see "Founder's Full Build Order" below for what's next. Docker/PostgreSQL is no longer a
+blocker for anything.
 
 ## Completed Work
 
 Architecture, Audit, Development Specification, Branding, Design System + component library,
 infrastructure scaffolding, all governance/process rules (11-step pipeline, Migration Review
 Rule, Rollback Test Requirement, Seed Verification Requirement, Per-Trigger Test Suite Rule),
-Phase 1A Step 1 (DB schema + 6 triggers), the Financial Verification Framework, the 12-service
-Service Layer (Journal Posting, Balance, Equity, Transaction, Reference Number, Founder, Money
-Account, Chart of Accounts, Journal Query, Timeline, Financial Calculation, Report), 3 Business
-Layer wrappers (Subscription/Vendor/Client Payment), and the full API contracts layer — all
-unit-tested, none verified live. Full detail and exact status: PROJECT-STATUS.md.
+Phase 1A (DB schema + 6 triggers, migration applied and live-verified, the Financial Verification
+Framework, the 12-service Service Layer, 3 Business Layer wrappers, the full API contracts layer —
+all live-verified, frozen as `v1.0.0-phase-1a`), Phase 1B (Repository Layer — 9 repository
+interfaces, one Prisma implementation each, all 12 services rewired via constructor injection, a
+JournalUnitOfWork abstraction preserving JournalPostingService's exact atomicity guarantee). Full
+detail and exact status: PROJECT-STATUS.md.
 
-## Founder's Full Build Order (given 2026-07-16; Docker unblocked and step 1 completed 2026-07-17)
+## Founder's Full Build Order (given 2026-07-16; both 1A and 1B completed 2026-07-17)
 
 1. **Live verification — DONE.** Migration Review (10/10 checks) → Migration Apply → Prisma
    Generate → Seed → verifySeed() → Trigger Tests → Invariant Tests → Scenario Tests → Stress
    Tests → audit:db → verify:ledger all passed against a live database (see CHANGELOG.md
    `b462d5a`, `699f962`). Rollback Verification (apply → rollback → reapply) remains an open item
    — see PHASE-1A-RELEASE.md's "Technical Debt" section.
-2. **Phase 1B — Repository Layer**: Repository Interfaces + Prisma Repository Implementations +
-   Repository Tests. **This is an explicit, deliberate architectural extraction the founder asked
-   for** — the Service Layer currently depends on Prisma directly; Phase 1B moves that behind
-   repository interfaces so services depend only on interfaces, never infrastructure directly.
-   Business logic does not change in this phase — extraction only. (Note: an earlier session
-   considered and rejected a repository abstraction as speculative complexity, before the founder
-   explicitly requested it here — this later, explicit instruction supersedes that earlier
-   reasoning; see DECISIONS.md if a future session needs the full history.)
+2. **Phase 1B — Repository Layer — DONE (`350ba24`).** 9 repository interfaces (Founder, Account,
+   MoneyAccount, Journal, JournalLine, FiscalPeriod, Policy, ReferenceNumber, Report), one Prisma
+   implementation each; all 12 services rewired to constructor-inject repositories instead of
+   depending on Prisma directly. Business logic did not change — pure extraction, verified by the
+   full existing suite plus 10 new tests. (Note: an earlier session had considered and rejected a
+   repository abstraction as speculative complexity, before the founder explicitly requested it
+   here — this later, explicit instruction superseded that earlier reasoning; see DECISIONS.md.)
 3. **Phase 1C — API**: Authentication, Founder, Money Account, Journal, Timeline, Dashboard,
    Report endpoints. Validation, authorization, pagination, filtering, sorting, OpenAPI
    compatibility, consistent `ErrorResponseDto` (already built — see `api-contracts/`), full API
