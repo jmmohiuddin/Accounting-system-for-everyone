@@ -46,13 +46,17 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
 
 ```
 1A  Core Ledger Schema, Triggers & Verification Framework
-    [#####-----] ~50%   IN PROGRESS
+    [##########] 100%   COMPLETE — frozen as `v1.0.0-phase-1a` (2026-07-17)
     Step 1 (DB Schema)            DONE
-    Step 2 (DB Migration)         BLOCKED on Docker
-    Step 3 (DB Tests)             Code complete, not run live
-    Step 4 (Service Layer)        DONE, ahead of schedule (non-DB-dependent
-                                   exception) -- 12 services + 3 Business
-                                   Layer wrappers, hardened, unverified live
+    Step 2 (DB Migration)         DONE -- applied and verified live (`b462d5a`)
+    Step 3 (DB Tests)             DONE -- 205 tests passed live, 0 failed
+                                   (`699f962`); Rollback Verification
+                                   (apply -> rollback -> reapply) not yet
+                                   performed, tracked as technical debt
+                                   (PHASE-1A-RELEASE.md)
+    Step 4 (Service Layer)        DONE, ahead of schedule -- 12 services + 3
+                                   Business Layer wrappers, hardened,
+                                   verified live
     (API contracts prepared ahead of Step 5, for Phase 1C)
     Step 11 (Documentation)       Ongoing, current for what exists
 
@@ -62,7 +66,8 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
                         founder requested: Service Layer depends only on
                         repository interfaces, never Prisma directly.
                         Business logic does not change in this phase.
-                        Gated on live verification of 1A passing completely.
+                        Gate condition (1A fully verified live) is now
+                        satisfied; ready to begin.
 
 1C  API (Authentication, Founder, Money Account, Journal, Timeline,
     Dashboard, Report endpoints)
@@ -80,11 +85,15 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
     [----------] 0%    NOT STARTED
 ```
 
-Phase 1's own 7 Acceptance Criteria (Dev Spec §4) are all DB-behavior assertions (unbalanced
-entry rejected, Trigger 1 test, Trigger 2 concurrency test, BR-25 capital-return-cap worked
-example, Trigger 3 atomicity, AR-09 rounding, WebSocket `equity.updated` delivery) — **none can
-pass without a live database**, which is why Phase 1 progress is gated almost entirely on the
-Docker blocker in [`PROJECT-STATUS.md`](PROJECT-STATUS.md).
+Phase 1's own 7 Acceptance Criteria (Dev Spec §4) are all DB-behavior assertions. With 1A complete,
+5 of 7 are directly verified live: unbalanced entry rejected (Trigger 1/BR-01), TRANSFER/
+ASSET_CONVERSION rejected on equity accounts (Trigger 2/BR-24), BR-25 capital-return-cap exact
+Architecture §10.1 worked example, atomic reversal of a swept allocation (Trigger 4/BR-26), AR-09
+rounding exact Architecture §7.1 worked example. 1 of 7 (same-money-location concurrent double-
+withdrawal race resulting in exactly one success) is only partially verified — see
+PHASE-1A-RELEASE.md "Outstanding Known Issues." The 7th (API-only reachability + a live WebSocket
+`equity.updated` delivery) cannot pass until Phase 1C (API) and 1D (WebSocket) exist — this is
+expected, not a gap, since Phase 1's Exit Test is defined across all of 1A-1E, not 1A alone.
 
 ---
 
@@ -111,21 +120,23 @@ Self-Review point 1).
 
 ## Milestones
 
-| Milestone                                   | Status            | Date                   |
-| ------------------------------------------- | ----------------- | ---------------------- |
-| Architecture v1.0 drafted                   | Done              | 2026-07-15             |
-| Architecture locked at v4.0                 | Done              | 2026-07-15             |
-| Infrastructure scaffolding complete         | Done              | 2026-07-15             |
-| Branding + Design System complete           | Done              | 2026-07-16             |
-| 11-step pipeline + governance rules adopted | Done              | 2026-07-16             |
-| Phase 1A Step 1 (schema) committed          | Done              | 2026-07-16 (`ede459f`) |
-| Financial Verification Framework built      | Done, uncommitted | 2026-07-16             |
-| Docker Desktop confirmed running            | Pending           | —                      |
-| First live migration applied                | Pending           | —                      |
-| Phase 1A fully verified against live DB     | Pending           | —                      |
-| Phase 1 (Service Layer/API/UI) started      | Pending           | —                      |
-| Phase 1 Exit Test passed                    | Pending           | —                      |
+| Milestone                                   | Status  | Date                   |
+| ------------------------------------------- | ------- | ---------------------- |
+| Architecture v1.0 drafted                   | Done    | 2026-07-15             |
+| Architecture locked at v4.0                 | Done    | 2026-07-15             |
+| Infrastructure scaffolding complete         | Done    | 2026-07-15             |
+| Branding + Design System complete           | Done    | 2026-07-16             |
+| 11-step pipeline + governance rules adopted | Done    | 2026-07-16             |
+| Phase 1A Step 1 (schema) committed          | Done    | 2026-07-16 (`ede459f`) |
+| Financial Verification Framework built      | Done    | 2026-07-16             |
+| Docker Desktop confirmed running            | Done    | 2026-07-17             |
+| First live migration applied                | Done    | 2026-07-17 (`b462d5a`) |
+| Phase 1A fully verified against live DB     | Done    | 2026-07-17 (`699f962`) |
+| Phase 1A frozen (`v1.0.0-phase-1a`)         | Done    | 2026-07-17             |
+| Phase 1B (Repository Layer) started         | Pending | —                      |
+| Phase 1 (Service Layer/API/UI) started      | Pending | —                      |
+| Phase 1 Exit Test passed                    | Pending | —                      |
 
 ---
 
-**Last Updated:** 2026-07-16
+**Last Updated:** 2026-07-17

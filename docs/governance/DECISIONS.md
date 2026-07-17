@@ -110,7 +110,7 @@ themselves rather than substitute a cloud Postgres instance or a native local in
 **Reason:** Founder's explicit instruction — Docker Compose is "the standard local dev
 environment for this project, do not replace it." Keeps dev/prod parity and matches the
 already-written `docker-compose.yml`.
-**Date:** 2026-07-15 (still pending as of 2026-07-16 — see KNOWN-ISSUES.md)
+**Date:** 2026-07-15 (installed and confirmed running 2026-07-17 — see KNOWN-ISSUES.md)
 
 ### Five Living Governance Documents (this folder)
 
@@ -261,4 +261,4 @@ visual consistency across web/PDF/print/future-Android without relying on every 
 
 ---
 
-**Last Updated:** 2026-07-16
+**Last Updated:** 2026-07-17

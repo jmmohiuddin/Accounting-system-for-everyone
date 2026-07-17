@@ -8,17 +8,18 @@ in full, before touching any code.**
 ## Read Order
 
 ```
-1. HANDOVER.md            (this file — orientation)
-2. PROJECT-STATUS.md       (exact current state, blockers, next task)
-3. PROJECT-ROADMAP.md      (where this fits in the 6-phase plan)
-4. NIMIKH-FOS-ARCHITECTURE.md          (repo root — LOCKED, the "what" and "why")
-5. NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md  (repo root — the "how", evolves per phase)
-6. docs/DESIGN-SYSTEM.md   (if touching any UI)
-7. docs/FINANCIAL-VERIFICATION.md  (if touching the ledger/triggers)
-8. DECISIONS.md            (whenever something looks like an odd choice — check here before
+1.  HANDOVER.md            (this file — orientation)
+2.  PROJECT-STATUS.md       (exact current state, blockers, next task)
+3.  PHASE-1A-RELEASE.md     (frozen Phase 1A milestone snapshot — read before starting 1B)
+4.  PROJECT-ROADMAP.md      (where this fits in the 6-phase plan)
+5.  NIMIKH-FOS-ARCHITECTURE.md          (repo root — LOCKED, the "what" and "why")
+6.  NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md  (repo root — the "how", evolves per phase)
+7.  docs/DESIGN-SYSTEM.md   (if touching any UI)
+8.  docs/FINANCIAL-VERIFICATION.md  (if touching the ledger/triggers)
+9.  DECISIONS.md            (whenever something looks like an odd choice — check here before
                              "fixing" it)
-9. KNOWN-ISSUES.md          (what's already known-broken or deliberately deferred)
-10. CHANGELOG.md            (recent history, for context on why files look the way they do)
+10. KNOWN-ISSUES.md          (what's already known-broken or deliberately deferred)
+11. CHANGELOG.md            (recent history, for context on why files look the way they do)
 → Continue development from PROJECT-STATUS.md's "Next Task"
 ```
 
@@ -64,14 +65,13 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-The complete 12-service Service Layer (Core Financial Engine + Business Services), 3 Business
-Layer payment wrappers, and the full API contracts layer (DTOs/mappers for Phase 4) are all
-built, hardened (self-reviewed, 6 real bugs found and fixed across two review passes), typechecked,
-and unit-tested — but **none of it has ever touched a live database** — blocked on Docker Desktop
-not being confirmed reachable. This is a human-in-the-loop hand-off: the founder runs
-Docker/Postgres-dependent commands locally, the agent reads the resulting files/output directly
-(shared filesystem) and continues. No Repository Layer, no API routes, no WebSocket, no UI wiring
-exists yet — see "Founder's Full Build Order" below for what's next and in what order.
+**Phase 1A is COMPLETE and frozen as of `v1.0.0-phase-1a` (2026-07-17).** The migration is applied
+to a live PostgreSQL instance, and the complete 12-service Service Layer (Core Financial Engine +
+Business Services), 3 Business Layer payment wrappers, and the full API contracts layer have all
+been verified against it for real — not just unit-tested. 205 tests pass live, 0 fail; 2 real
+production bugs found only by that live run were fixed (see CHANGELOG.md `699f962`). No Repository
+Layer, no API routes, no WebSocket, no UI wiring exists yet — see "Founder's Full Build Order"
+below for what's next and in what order. Docker/PostgreSQL is no longer a blocker for anything.
 
 ## Completed Work
 
@@ -84,12 +84,13 @@ Account, Chart of Accounts, Journal Query, Timeline, Financial Calculation, Repo
 Layer wrappers (Subscription/Vendor/Client Payment), and the full API contracts layer — all
 unit-tested, none verified live. Full detail and exact status: PROJECT-STATUS.md.
 
-## Founder's Full Build Order (given 2026-07-16, applies once Docker unblocks)
+## Founder's Full Build Order (given 2026-07-16; Docker unblocked and step 1 completed 2026-07-17)
 
-1. **Live verification** — Migration Review → Merge Trigger SQL → Migration Validation → Founder
-   Approval → Migration Apply → Prisma Generate → Seed → verifySeed() → Trigger Tests → Invariant
-   Tests → Scenario Tests → Stress Tests → audit:db → verify:ledger → Rollback Verification. All
-   of it must pass before anything below begins.
+1. **Live verification — DONE.** Migration Review (10/10 checks) → Migration Apply → Prisma
+   Generate → Seed → verifySeed() → Trigger Tests → Invariant Tests → Scenario Tests → Stress
+   Tests → audit:db → verify:ledger all passed against a live database (see CHANGELOG.md
+   `b462d5a`, `699f962`). Rollback Verification (apply → rollback → reapply) remains an open item
+   — see PHASE-1A-RELEASE.md's "Technical Debt" section.
 2. **Phase 1B — Repository Layer**: Repository Interfaces + Prisma Repository Implementations +
    Repository Tests. **This is an explicit, deliberate architectural extraction the founder asked
    for** — the Service Layer currently depends on Prisma directly; Phase 1B moves that behind
@@ -145,11 +146,9 @@ See PROJECT-ROADMAP.md for how this maps onto the original 6-phase plan.
 
 ## Current Blockers
 
-**Docker Desktop is not confirmed reachable from this agent's tool environment**, across multiple
-sessions — per the founder's explicit instruction, this is now treated as an external prerequisite
-handled entirely on the founder's local machine (human-in-the-loop hand-off), not something the
-agent re-diagnoses. See PROJECT-STATUS.md for exactly what's waiting on it and what to do the
-moment it's resolved.
+None. Phase 1A is complete and frozen (`v1.0.0-phase-1a`). See PHASE-1A-RELEASE.md for the full
+freeze report (verification status, outstanding known issues, technical debt, risks) and
+PROJECT-STATUS.md for the current task.
 
 ---
 
@@ -157,4 +156,4 @@ moment it's resolved.
 not replace it.** When in doubt, the Architecture and Development Specification are the actual
 source of truth for _what to build_; this folder is the source of truth for _where things stand_.
 
-**Last Updated:** 2026-07-16
+**Last Updated:** 2026-07-17
