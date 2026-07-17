@@ -6,17 +6,21 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { ReportServiceImpl } from '../../../src/services/report-service/report.service.js';
 import { NotFoundError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
+function buildReports(repos: ReturnType<typeof txRepositories>): ReportServiceImpl {
+  return new ReportServiceImpl(repos.accounts, repos.founders, repos.reports);
+}
+
 describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
   it('getFounderEquityStatement raises NotFoundError, not a raw Prisma error, for an unknown founderId', async () => {
     await withRollback(async (tx) => {
-      const reports = new ReportServiceImpl(txAsClient(tx));
+      const reports = buildReports(txRepositories(tx));
       await expect(
         reports.getFounderEquityStatement('018f4d3a-0000-7000-8000-000000000000'),
       ).rejects.toBeInstanceOf(NotFoundError);
@@ -27,9 +31,9 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const reports = new ReportServiceImpl(client);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const reports = buildReports(repos);
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -55,9 +59,9 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const reports = new ReportServiceImpl(client);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const reports = buildReports(repos);
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },

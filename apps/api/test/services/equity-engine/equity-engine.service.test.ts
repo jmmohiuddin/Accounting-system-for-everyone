@@ -8,7 +8,7 @@ import {
   insertJournalEntry,
   insertJournalLine,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { EquityEngineImpl } from '../../../src/services/equity-engine/equity-engine.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
@@ -17,12 +17,29 @@ import { NotFoundError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
+function buildEquity(repos: ReturnType<typeof txRepositories>): EquityEngineImpl {
+  return new EquityEngineImpl(
+    repos.accounts,
+    repos.moneyAccounts,
+    repos.founders,
+    new JournalPostingServiceImpl(repos.unitOfWork),
+  );
+}
+
+function buildBalances(repos: ReturnType<typeof txRepositories>): BalanceEngineImpl {
+  return new BalanceEngineImpl(
+    repos.accounts,
+    repos.moneyAccounts,
+    repos.founders,
+    repos.journalLines,
+  );
+}
+
 describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
   it('contributeCapital raises NotFoundError, not a raw Prisma error, for an unknown founderId', async () => {
     await withRollback(async (tx) => {
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
+      const equity = buildEquity(txRepositories(tx));
 
       await expect(
         equity.contributeCapital({
@@ -39,9 +56,9 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
-      const balances = new BalanceEngineImpl(client);
+      const repos = txRepositories(tx);
+      const equity = buildEquity(repos);
+      const balances = buildBalances(repos);
 
       await equity.contributeCapital({
         founderId: maruf.id,
@@ -61,8 +78,7 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf, mohiuddin } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
+      const equity = buildEquity(txRepositories(tx));
 
       // Set up Maruf's exact worked-example position: Capital 500,000,
       // Profit Share -600,000 -- via low-level inserts (test-only setup,
@@ -122,9 +138,9 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
-      const balances = new BalanceEngineImpl(client);
+      const repos = txRepositories(tx);
+      const equity = buildEquity(repos);
+      const balances = buildBalances(repos);
 
       // Fund the bank and give Maruf a Profit Share balance to withdraw from.
       await equity.contributeCapital({
@@ -159,9 +175,9 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
   it('allocateProfitOrLoss reproduces Architecture §7.1 Example C exactly: 1,000,000 revenue / 200,000 expense -> 400,000/400,000', async () => {
     await withRollback(async (tx) => {
       const { maruf, mohiuddin } = await getSeededFounders(tx);
-      const client = txAsClient(tx);
-      const equity = new EquityEngineImpl(client, new JournalPostingServiceImpl(client));
-      const balances = new BalanceEngineImpl(client);
+      const repos = txRepositories(tx);
+      const equity = buildEquity(repos);
+      const balances = buildBalances(repos);
 
       const sourceEntry = await insertJournalEntry(tx, {
         entryType: 'REVENUE',

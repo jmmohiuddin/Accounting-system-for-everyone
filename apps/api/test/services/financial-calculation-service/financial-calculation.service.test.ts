@@ -6,21 +6,31 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { FinancialCalculationServiceImpl } from '../../../src/services/financial-calculation-service/financial-calculation.service.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
+function buildCalc(repos: ReturnType<typeof txRepositories>): FinancialCalculationServiceImpl {
+  const balances = new BalanceEngineImpl(
+    repos.accounts,
+    repos.moneyAccounts,
+    repos.founders,
+    repos.journalLines,
+  );
+  return new FinancialCalculationServiceImpl(repos.accounts, repos.journalLines, balances);
+}
+
 describe.skipIf(!dbAvailable)('FinancialCalculationServiceImpl (live database)', () => {
   it('getMoneySnapshot reports total liquid + assets = total net worth (BR-18)', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const calc = new FinancialCalculationServiceImpl(client, new BalanceEngineImpl(client));
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const calc = buildCalc(repos);
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -55,8 +65,7 @@ describe.skipIf(!dbAvailable)('FinancialCalculationServiceImpl (live database)',
 
   it('getRunway returns null when there is no expense history (CF-02)', async () => {
     await withRollback(async (tx) => {
-      const client = txAsClient(tx);
-      const calc = new FinancialCalculationServiceImpl(client, new BalanceEngineImpl(client));
+      const calc = buildCalc(txRepositories(tx));
       const runway = await calc.getRunway();
       expect(runway.runwayMonths).toBeNull();
     });

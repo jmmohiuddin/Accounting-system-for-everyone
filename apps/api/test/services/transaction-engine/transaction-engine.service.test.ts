@@ -6,7 +6,8 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import type { Prisma } from '@prisma/client';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { EquityEngineImpl } from '../../../src/services/equity-engine/equity-engine.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
@@ -16,12 +17,23 @@ import { NotFoundError } from '../../../src/errors/AppError.js';
 const dbAvailable = await isLiveDatabaseAvailable();
 
 describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
-  function buildEngine(client: ReturnType<typeof txAsClient>) {
-    const posting = new JournalPostingServiceImpl(client);
-    const equity = new EquityEngineImpl(client, posting);
+  function buildEngine(tx: Prisma.TransactionClient) {
+    const repos = txRepositories(tx);
+    const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+    const equity = new EquityEngineImpl(
+      repos.accounts,
+      repos.moneyAccounts,
+      repos.founders,
+      posting,
+    );
     return {
-      engine: new TransactionEngineImpl(client, posting, equity),
-      balances: new BalanceEngineImpl(client),
+      engine: new TransactionEngineImpl(repos.accounts, repos.moneyAccounts, posting, equity),
+      balances: new BalanceEngineImpl(
+        repos.accounts,
+        repos.moneyAccounts,
+        repos.founders,
+        repos.journalLines,
+      ),
     };
   }
 
@@ -29,8 +41,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       // Fund the bank first via a direct capital contribution.
       await engine.investCapital({
@@ -57,8 +68,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine } = buildEngine(client);
+      const { engine } = buildEngine(tx);
 
       await expect(
         engine.recordExpense({
@@ -75,8 +85,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine } = buildEngine(client);
+      const { engine } = buildEngine(tx);
 
       await expect(
         engine.recordExpense({
@@ -93,8 +102,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       await engine.recordIncome({
         revenueAccountCode: '4100',
@@ -113,8 +121,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
       const { maruf } = await getSeededFounders(tx);
       const bankAccount = await createTestMoneyAccount(tx, { type: 'BANK', name: 'Test Bank' });
       const cashAccount = await createTestMoneyAccount(tx, { type: 'CASH', name: 'Test Cash' });
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -146,8 +153,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -180,8 +186,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -211,8 +216,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine } = buildEngine(client);
+      const { engine } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -248,8 +252,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -279,8 +282,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine } = buildEngine(client);
+      const { engine } = buildEngine(tx);
 
       await engine.investCapital({
         founderId: maruf.id,
@@ -308,8 +310,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const { engine, balances } = buildEngine(client);
+      const { engine, balances } = buildEngine(tx);
 
       const entry = await engine.recordClientPayment({
         clientName: 'Acme Corp',
@@ -329,8 +330,7 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
   it('an unknown moneyAccountId raises a typed NotFoundError, not a raw Prisma error (bug fix)', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
-      const client = txAsClient(tx);
-      const { engine } = buildEngine(client);
+      const { engine } = buildEngine(tx);
 
       await expect(
         engine.recordExpense({

@@ -1,4 +1,7 @@
-import type { JournalEntry, JournalEntryType, JournalLine, Prisma } from '@prisma/client';
+import type { JournalEntryType, Prisma } from '@prisma/client';
+import type { JournalEntryWithLines } from '../../repositories/journal-repository/types.js';
+
+export type { JournalEntryWithLines };
 
 /** One line of a journal entry, as supplied by a caller — before the id,
  * timestamps, and DB-trigger-assigned fields exist. Exactly one of
@@ -29,8 +32,6 @@ export interface PostJournalEntryInput {
   sourceEntryId?: string;
   lines: JournalLineInput[];
 }
-
-export type JournalEntryWithLines = JournalEntry & { lines: JournalLine[] };
 
 export interface ReverseJournalEntryInput {
   originalEntryId: string;

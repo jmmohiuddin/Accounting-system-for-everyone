@@ -6,7 +6,7 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { JournalQueryServiceImpl } from '../../../src/services/journal-query-service/journal-query.service.js';
 import { NotFoundError } from '../../../src/errors/AppError.js';
@@ -18,9 +18,9 @@ describe.skipIf(!dbAvailable)('JournalQueryServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const query = new JournalQueryServiceImpl(client);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const query = new JournalQueryServiceImpl(repos.journal);
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -46,7 +46,7 @@ describe.skipIf(!dbAvailable)('JournalQueryServiceImpl (live database)', () => {
 
   it('getById throws NotFoundError for an unknown id', async () => {
     await withRollback(async (tx) => {
-      const query = new JournalQueryServiceImpl(txAsClient(tx));
+      const query = new JournalQueryServiceImpl(txRepositories(tx).journal);
       await expect(query.getById('018f4d3a-0000-7000-8000-000000000000')).rejects.toBeInstanceOf(
         NotFoundError,
       );
@@ -57,9 +57,9 @@ describe.skipIf(!dbAvailable)('JournalQueryServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const query = new JournalQueryServiceImpl(client);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const query = new JournalQueryServiceImpl(repos.journal);
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },

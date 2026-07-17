@@ -6,7 +6,7 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { JournalQueryServiceImpl } from '../../../src/services/journal-query-service/journal-query.service.js';
 import { TimelineServiceImpl } from '../../../src/services/timeline-service/timeline.service.js';
@@ -18,9 +18,9 @@ describe.skipIf(!dbAvailable)('TimelineServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf, mohiuddin } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const timeline = new TimelineServiceImpl(new JournalQueryServiceImpl(client));
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const timeline = new TimelineServiceImpl(new JournalQueryServiceImpl(repos.journal));
 
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const revenueAccount = await tx.account.findUniqueOrThrow({ where: { code: '4100' } });
@@ -64,9 +64,9 @@ describe.skipIf(!dbAvailable)('TimelineServiceImpl (live database)', () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const client = txAsClient(tx);
-      const posting = new JournalPostingServiceImpl(client);
-      const timeline = new TimelineServiceImpl(new JournalQueryServiceImpl(client));
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const timeline = new TimelineServiceImpl(new JournalQueryServiceImpl(repos.journal));
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },

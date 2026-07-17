@@ -1,5 +1,7 @@
-import type { Account, MoneyAccount, PrismaClient } from '@prisma/client';
+import type { Account, MoneyAccount } from '@prisma/client';
 import { NotFoundError } from '../../errors/AppError.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
+import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { glCodeForMoneyAccountType } from './money-location-gl.js';
 
 export interface ResolvedMoneyLocation {
@@ -29,15 +31,16 @@ export interface ResolvedMoneyLocation {
  * not be swallowed as a graceful 404.
  */
 export async function resolveMoneyLocation(
-  db: PrismaClient,
+  moneyAccounts: MoneyAccountRepository,
+  accounts: AccountRepository,
   moneyAccountId: string,
 ): Promise<ResolvedMoneyLocation> {
-  const moneyAccount = await db.moneyAccount.findUnique({ where: { id: moneyAccountId } });
+  const moneyAccount = await moneyAccounts.findById(moneyAccountId);
   if (!moneyAccount) {
     throw new NotFoundError(`Money Account ${moneyAccountId} does not exist`);
   }
-  const moneyGLAccount = await db.account.findUniqueOrThrow({
-    where: { code: glCodeForMoneyAccountType(moneyAccount.type) },
-  });
+  const moneyGLAccount = await accounts.getByCodeOrThrow(
+    glCodeForMoneyAccountType(moneyAccount.type),
+  );
   return { moneyAccount, moneyGLAccount };
 }

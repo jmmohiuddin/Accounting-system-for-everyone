@@ -1,14 +1,19 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { Prisma } from '@prisma/client';
 import { NotFoundError } from '../../errors/AppError.js';
+import { accountRepository } from '../../repositories/account-repository/account.repository.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
+import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
+import type { FounderRepository } from '../../repositories/founder-repository/types.js';
+import { journalLineRepository } from '../../repositories/journal-line-repository/journal-line.repository.js';
+import type { JournalLineRepository } from '../../repositories/journal-line-repository/types.js';
+import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
+import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import type {
   BalanceEngine,
   FounderEquityBalance,
   MoneyAccountBalance,
   TrialBalanceTotals,
 } from './types.js';
-
-type QueryClient = PrismaClient | Prisma.TransactionClient;
 
 /** ASSET and EXPENSE accounts are debit-normal; everything else (LIABILITY,
  * EQUITY, REVENUE, OTHER) is credit-normal — standard double-entry
@@ -41,16 +46,21 @@ function isDebitNormal(accountType: string): boolean {
  * re-derives invariants independently, never trusts the triggers").
  */
 export class BalanceEngineImpl implements BalanceEngine {
-  constructor(private readonly db: QueryClient = defaultPrisma) {}
+  constructor(
+    private readonly accounts: AccountRepository = accountRepository,
+    private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
+    private readonly founders: FounderRepository = founderRepository,
+    private readonly journalLines: JournalLineRepository = journalLineRepository,
+  ) {}
 
   async getMoneyAccountBalance(moneyAccountId: string): Promise<Prisma.Decimal> {
-    const { debit, credit } = await this.sumDebitCredit({ moneyAccountId });
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({ moneyAccountId });
     // Asset normal balance: debit increases, credit decreases.
     return debit.minus(credit);
   }
 
   async getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]> {
-    const moneyAccounts = await this.db.moneyAccount.findMany({ where: { archivedAt: null } });
+    const moneyAccounts = await this.moneyAccounts.findMany();
     // Performance review (2026-07-16): N+1 by nature (one balance query per
     // account), but each result maps to its account by explicit key
     // (moneyAccountId), never by array position — so running them
@@ -85,23 +95,22 @@ export class BalanceEngineImpl implements BalanceEngine {
    * credit. Credit-normal (LIABILITY, EQUITY, REVENUE, OTHER): credit -
    * debit. */
   async getAccountBalance(accountId: string): Promise<Prisma.Decimal> {
-    const account = await this.db.account.findUniqueOrThrow({ where: { id: accountId } });
-    const { debit, credit } = await this.sumDebitCredit({ accountId });
+    const account = await this.accounts.getByIdOrThrow(accountId);
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({ accountId });
     return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
   }
 
   async getFounderEquity(founderId: string): Promise<FounderEquityBalance> {
-    const founder = await this.db.founder.findUnique({ where: { id: founderId } });
+    const founder = await this.founders.findById(founderId);
     if (!founder) {
       throw new NotFoundError(`Founder ${founderId} does not exist`);
     }
 
-    const capitalAccount = await this.db.account.findFirst({
-      where: { founderId, equitySubtype: 'CAPITAL' },
-    });
-    const profitShareAccount = await this.db.account.findFirst({
-      where: { founderId, equitySubtype: 'PROFIT_SHARE' },
-    });
+    const capitalAccount = await this.accounts.findFirstByFounderAndSubtype(founderId, 'CAPITAL');
+    const profitShareAccount = await this.accounts.findFirstByFounderAndSubtype(
+      founderId,
+      'PROFIT_SHARE',
+    );
     if (!capitalAccount || !profitShareAccount) {
       throw new NotFoundError(
         `Founder ${founder.name} is missing a Capital or Profit Share account in the Chart ` +
@@ -122,7 +131,7 @@ export class BalanceEngineImpl implements BalanceEngine {
   }
 
   async getAllFounderEquity(): Promise<FounderEquityBalance[]> {
-    const founders = await this.db.founder.findMany({ orderBy: { name: 'asc' } });
+    const founders = await this.founders.findAll();
     // Same reasoning as getAllMoneyAccountBalances above — safe to run
     // concurrently (exactly 2 founders, ever, per SEC-01, so this is
     // negligible either way, but the pattern should stay consistent).
@@ -131,25 +140,10 @@ export class BalanceEngineImpl implements BalanceEngine {
   }
 
   async getTrialBalanceTotals(): Promise<TrialBalanceTotals> {
-    const { debit: totalDebit, credit: totalCredit } = await this.sumDebitCredit({});
+    const { debit: totalDebit, credit: totalCredit } = await this.journalLines.aggregateDebitCredit(
+      {},
+    );
     return { totalDebit, totalCredit, balanced: totalDebit.equals(totalCredit) };
-  }
-
-  /** Shared aggregate-and-default-to-zero pattern — every balance figure in
-   * this class starts here; the three callers above differ only in which
-   * `journal_lines` filter they apply and how they combine the two sides
-   * (asset vs. equity/liability/revenue normal balance). */
-  private async sumDebitCredit(
-    where: Prisma.JournalLineWhereInput,
-  ): Promise<{ debit: Prisma.Decimal; credit: Prisma.Decimal }> {
-    const result = await this.db.journalLine.aggregate({
-      where,
-      _sum: { debit: true, credit: true },
-    });
-    return {
-      debit: result._sum.debit ?? new Prisma.Decimal(0),
-      credit: result._sum.credit ?? new Prisma.Decimal(0),
-    };
   }
 }
 

@@ -1,8 +1,12 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { Prisma } from '@prisma/client';
 import { generateId } from '../../lib/id.js';
 import { AppError, ValidationError } from '../../errors/AppError.js';
 import { mapDatabaseError } from '../../errors/LedgerErrors.js';
+import { journalUnitOfWork } from '../../repositories/journal-unit-of-work/journal-unit-of-work.js';
+import type {
+  JournalUnitOfWork,
+  JournalWriteContext,
+} from '../../repositories/journal-unit-of-work/types.js';
 import type {
   JournalEntryWithLines,
   JournalLineInput,
@@ -15,9 +19,9 @@ import type {
 /**
  * The single gateway to journal_entries/journal_lines (Development
  * Specification §2.1, §2.2). Nothing else in this codebase may call
- * `prisma.journalEntry.create()` or `prisma.journalLine.create()` directly
- * — every other service (Transaction Engine, Equity Engine, and everything
- * built on top of them) posts through this class.
+ * `journalRepository.create()` or `journalLineRepository.create()`
+ * directly — every other service (Transaction Engine, Equity Engine, and
+ * everything built on top of them) posts through this class.
  *
  * What this class does NOT do: re-implement any of the six trigger rules
  * (Journal Balance, Equity Change Rule, Two-Check Rule, Atomic Reversal,
@@ -28,20 +32,20 @@ import type {
  * and will reject an unbalanced entry regardless of whether this check
  * somehow passed something bad.
  *
- * Not yet verified against a live database (Phase 1A Step 2-3 blocker) —
- * see the long caveat on mapDatabaseError in ../../errors/LedgerErrors.ts
- * for exactly what live verification needs to confirm.
+ * Phase 1B: composes its own atomic writes through JournalUnitOfWork
+ * rather than opening a Prisma transaction directly — same SERIALIZABLE
+ * isolation, same transaction boundary, same atomicity guarantee as
+ * before this repository extraction, just behind an interface this
+ * service (or a test) can substitute.
  */
 export class JournalPostingServiceImpl implements JournalPostingService {
-  constructor(private readonly db: PrismaClient = defaultPrisma) {}
+  constructor(private readonly unitOfWork: JournalUnitOfWork = journalUnitOfWork) {}
 
   async post(input: PostJournalEntryInput): Promise<JournalEntryWithLines> {
     validateLines(input.lines);
 
     try {
-      return await this.db.$transaction(async (tx) => this.postWithinTransaction(tx, input), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      });
+      return await this.unitOfWork.runSerializable((ctx) => this.postWithinTransaction(ctx, input));
     } catch (error) {
       throw rethrowKnownOrMapDatabaseError(error);
     }
@@ -52,27 +56,25 @@ export class JournalPostingServiceImpl implements JournalPostingService {
    * atomic database transaction — reverse() below (original + linked
    * allocation reversal, BR-26) is the only current caller, but the Equity
    * Engine's allocation sweep will need this too once built. The caller
-   * owns opening/committing the transaction; this method never does.
-   * Deliberately NOT part of the JournalPostingService public interface —
-   * only same-package callers that genuinely need transactional
-   * composition should reach for it.
+   * owns opening the transaction (via JournalUnitOfWork.runSerializable);
+   * this method never does. Deliberately NOT part of the
+   * JournalPostingService public interface — only same-package callers
+   * that genuinely need transactional composition should reach for it.
    */
   async postWithinTransaction(
-    tx: Prisma.TransactionClient,
+    ctx: JournalWriteContext,
     input: PostJournalEntryInput,
   ): Promise<JournalEntryWithLines> {
     validateLines(input.lines);
 
-    const entry = await tx.journalEntry.create({
-      data: {
-        id: generateId(),
-        entryType: input.entryType,
-        entryDate: input.entryDate ?? new Date(),
-        createdByFounderId: input.createdByFounderId,
-        reason: input.reason,
-        reversalOfEntryId: input.reversalOfEntryId,
-        sourceEntryId: input.sourceEntryId,
-      },
+    const entry = await ctx.journalRepository.create({
+      id: generateId(),
+      entryType: input.entryType,
+      entryDate: input.entryDate ?? new Date(),
+      createdByFounderId: input.createdByFounderId,
+      reason: input.reason,
+      reversalOfEntryId: input.reversalOfEntryId,
+      sourceEntryId: input.sourceEntryId,
     });
 
     // Performance review (2026-07-16): deliberately sequential, not
@@ -99,16 +101,14 @@ export class JournalPostingServiceImpl implements JournalPostingService {
     const lines = [];
     for (const line of input.lines) {
       lines.push(
-        await tx.journalLine.create({
-          data: {
-            id: generateId(),
-            journalEntryId: entry.id,
-            accountId: line.accountId,
-            debit: line.debit ?? 0,
-            credit: line.credit ?? 0,
-            moneyAccountId: line.moneyAccountId,
-            founderId: line.founderId,
-          },
+        await ctx.journalLineRepository.create({
+          id: generateId(),
+          journalEntryId: entry.id,
+          accountId: line.accountId,
+          debit: line.debit ?? 0,
+          credit: line.credit ?? 0,
+          moneyAccountId: line.moneyAccountId,
+          founderId: line.founderId,
         }),
       );
     }
@@ -118,22 +118,19 @@ export class JournalPostingServiceImpl implements JournalPostingService {
 
   async reverse(input: ReverseJournalEntryInput): Promise<ReversalResult> {
     try {
-      return await this.db.$transaction(async (tx) => this.reverseWithinTransaction(tx, input), {
-        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-      });
+      return await this.unitOfWork.runSerializable((ctx) =>
+        this.reverseWithinTransaction(ctx, input),
+      );
     } catch (error) {
       throw rethrowKnownOrMapDatabaseError(error);
     }
   }
 
   private async reverseWithinTransaction(
-    tx: Prisma.TransactionClient,
+    ctx: JournalWriteContext,
     input: ReverseJournalEntryInput,
   ): Promise<ReversalResult> {
-    const original = await tx.journalEntry.findUnique({
-      where: { id: input.originalEntryId },
-      include: { lines: true },
-    });
+    const original = await ctx.journalRepository.findById(input.originalEntryId);
     if (!original) {
       throw new ValidationError(`Journal entry ${input.originalEntryId} does not exist`);
     }
@@ -147,7 +144,7 @@ export class JournalPostingServiceImpl implements JournalPostingService {
       );
     }
 
-    const reversalOfOriginal = await this.postWithinTransaction(tx, {
+    const reversalOfOriginal = await this.postWithinTransaction(ctx, {
       entryType: 'REVERSAL',
       entryDate: input.entryDate,
       createdByFounderId: input.createdByFounderId,
@@ -160,14 +157,11 @@ export class JournalPostingServiceImpl implements JournalPostingService {
     // Allocation sweep, that sweep must also be reversed in this SAME
     // transaction, or the deferred atomic-reversal trigger rejects the
     // insert above at commit time.
-    const linkedAllocation = await tx.journalEntry.findFirst({
-      where: { sourceEntryId: original.id },
-      include: { lines: true },
-    });
+    const linkedAllocation = await ctx.journalRepository.findFirstBySourceEntryId(original.id);
 
     let reversalOfAllocation: JournalEntryWithLines | undefined;
     if (linkedAllocation) {
-      reversalOfAllocation = await this.postWithinTransaction(tx, {
+      reversalOfAllocation = await this.postWithinTransaction(ctx, {
         entryType: 'REVERSAL',
         entryDate: input.entryDate,
         createdByFounderId: input.createdByFounderId,

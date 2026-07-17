@@ -1,5 +1,6 @@
-import type { Account, AccountType, PrismaClient } from '@prisma/client';
+import type { Account, AccountType } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
 
 /**
  * Looks up a Chart of Accounts entry by its (caller-supplied) code and
@@ -13,11 +14,11 @@ import { NotFoundError, ValidationError } from '../../errors/AppError.js';
  * same reasoning for the same class of bug, found in the same pass).
  */
 export async function resolveAccountByCode(
-  db: PrismaClient,
+  accounts: AccountRepository,
   code: string,
   expectedType: AccountType,
 ): Promise<Account> {
-  const account = await db.account.findUnique({ where: { code } });
+  const account = await accounts.findByCode(code);
   if (!account) {
     throw new NotFoundError(`Account ${code} does not exist in the Chart of Accounts`);
   }

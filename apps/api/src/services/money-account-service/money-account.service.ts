@@ -1,7 +1,7 @@
-import type { PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
 import { generateId } from '../../lib/id.js';
 import { NotFoundError } from '../../errors/AppError.js';
+import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
+import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import { CreateMoneyAccountSchema, type CreateMoneyAccountInput } from './schemas.js';
@@ -20,23 +20,22 @@ import type { MoneyAccountService, MoneyAccountWithBalance } from './types.js';
  */
 export class MoneyAccountServiceImpl implements MoneyAccountService {
   constructor(
-    private readonly db: PrismaClient = defaultPrisma,
+    private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly balances: BalanceEngine = balanceEngine,
   ) {}
 
   async create(input: CreateMoneyAccountInput): Promise<MoneyAccountWithBalance> {
     const parsed = CreateMoneyAccountSchema.parse(input);
-    const account = await this.db.moneyAccount.create({
-      data: { id: generateId(), type: parsed.type, name: parsed.name },
+    const account = await this.moneyAccounts.create({
+      id: generateId(),
+      type: parsed.type,
+      name: parsed.name,
     });
     return { ...account, balance: await this.balances.getMoneyAccountBalance(account.id) };
   }
 
   async list(includeArchived = false): Promise<MoneyAccountWithBalance[]> {
-    const accounts = await this.db.moneyAccount.findMany({
-      where: includeArchived ? {} : { archivedAt: null },
-      orderBy: { name: 'asc' },
-    });
+    const accounts = await this.moneyAccounts.findMany({ includeArchived });
     return Promise.all(
       accounts.map(async (account) => ({
         ...account,
@@ -46,7 +45,7 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
   }
 
   async getById(id: string): Promise<MoneyAccountWithBalance> {
-    const account = await this.db.moneyAccount.findUnique({ where: { id } });
+    const account = await this.moneyAccounts.findById(id);
     if (!account) {
       throw new NotFoundError(`Money Account ${id} does not exist`);
     }
@@ -54,11 +53,11 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
   }
 
   async archive(id: string): Promise<void> {
-    const account = await this.db.moneyAccount.findUnique({ where: { id } });
+    const account = await this.moneyAccounts.findById(id);
     if (!account) {
       throw new NotFoundError(`Money Account ${id} does not exist`);
     }
-    await this.db.moneyAccount.update({ where: { id }, data: { archivedAt: new Date() } });
+    await this.moneyAccounts.archive(id);
   }
 }
 

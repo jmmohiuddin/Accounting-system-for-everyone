@@ -6,7 +6,7 @@ import {
   getSeededFounders,
   createTestMoneyAccount,
 } from '../../helpers/db-test.js';
-import { txAsClient } from '../../helpers/tx-as-client.js';
+import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 
 /**
@@ -29,7 +29,7 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
     await expect(
       withRollback(async (tx) => {
         const { maruf } = await getSeededFounders(tx);
-        const service = new JournalPostingServiceImpl(txAsClient(tx));
+        const service = new JournalPostingServiceImpl(txRepositories(tx).unitOfWork);
         const capitalAccount = await tx.account.findFirstOrThrow({
           where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
         });
@@ -48,7 +48,7 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const service = new JournalPostingServiceImpl(txRepositories(tx).unitOfWork);
       const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -73,7 +73,7 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const service = new JournalPostingServiceImpl(txRepositories(tx).unitOfWork);
       const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -110,7 +110,7 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
     await withRollback(async (tx) => {
       const { maruf, mohiuddin } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const service = new JournalPostingServiceImpl(txRepositories(tx).unitOfWork);
       const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const revenueAccount = await tx.account.findUniqueOrThrow({ where: { code: '4100' } });
       const plSummaryAccount = await tx.account.findUniqueOrThrow({ where: { code: '3900' } });
@@ -167,7 +167,7 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
-      const service = new JournalPostingServiceImpl(txAsClient(tx));
+      const service = new JournalPostingServiceImpl(txRepositories(tx).unitOfWork);
       const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },

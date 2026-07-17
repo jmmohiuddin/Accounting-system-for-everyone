@@ -1,0 +1,39 @@
+import type { Prisma } from '@prisma/client';
+import { PrismaAccountRepository } from '../../src/repositories/account-repository/account.repository.js';
+import { PrismaFiscalPeriodRepository } from '../../src/repositories/fiscal-period-repository/fiscal-period.repository.js';
+import { PrismaFounderRepository } from '../../src/repositories/founder-repository/founder.repository.js';
+import { PrismaJournalLineRepository } from '../../src/repositories/journal-line-repository/journal-line.repository.js';
+import { PrismaJournalRepository } from '../../src/repositories/journal-repository/journal.repository.js';
+import { PrismaJournalUnitOfWork } from '../../src/repositories/journal-unit-of-work/journal-unit-of-work.js';
+import { PrismaMoneyAccountRepository } from '../../src/repositories/money-account-repository/money-account.repository.js';
+import { PrismaPolicyRepository } from '../../src/repositories/policy-repository/policy.repository.js';
+import { PrismaReferenceNumberRepository } from '../../src/repositories/reference-number-repository/reference-number.repository.js';
+import { PrismaReportRepository } from '../../src/repositories/report-repository/report.repository.js';
+import { txAsClient } from './tx-as-client.js';
+
+/**
+ * One Prisma-backed repository instance per aggregate, all scoped to the
+ * SAME open test transaction -- so every repository call a service under
+ * test makes is visible to, and rolled back by, that test's own
+ * `withRollback` wrapper. Every repository except the Unit of Work is
+ * constructed directly with `tx` (a real Prisma.TransactionClient, which
+ * every repository's QueryClient type already accepts); the Unit of Work
+ * needs `txAsClient(tx)` specifically because it calls `.$transaction`,
+ * which only a top-level PrismaClient (or txAsClient's shim, which runs
+ * the callback against this same tx instead of opening a real nested
+ * transaction) exposes.
+ */
+export function txRepositories(tx: Prisma.TransactionClient) {
+  return {
+    accounts: new PrismaAccountRepository(tx),
+    founders: new PrismaFounderRepository(tx),
+    moneyAccounts: new PrismaMoneyAccountRepository(tx),
+    journal: new PrismaJournalRepository(tx),
+    journalLines: new PrismaJournalLineRepository(tx),
+    reports: new PrismaReportRepository(tx),
+    referenceNumbers: new PrismaReferenceNumberRepository(tx),
+    fiscalPeriods: new PrismaFiscalPeriodRepository(tx),
+    policies: new PrismaPolicyRepository(tx),
+    unitOfWork: new PrismaJournalUnitOfWork(txAsClient(tx)),
+  };
+}

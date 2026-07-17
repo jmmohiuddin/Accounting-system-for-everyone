@@ -1,6 +1,11 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { Prisma } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
+import { accountRepository } from '../../repositories/account-repository/account.repository.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
+import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
+import type { FounderRepository } from '../../repositories/founder-repository/types.js';
+import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
+import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalEntryWithLines, JournalLineInput } from '../journal-posting/types.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
@@ -36,7 +41,9 @@ import type {
  */
 export class EquityEngineImpl implements EquityEngine {
   constructor(
-    private readonly db: PrismaClient = defaultPrisma,
+    private readonly accounts: AccountRepository = accountRepository,
+    private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
+    private readonly founders: FounderRepository = founderRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
   ) {}
 
@@ -104,24 +111,23 @@ export class EquityEngineImpl implements EquityEngine {
 
     const { eachFounderShare, retainedEarningsResidual } = splitProfitOrLoss50_50(net);
 
-    const founders = await this.db.founder.findMany({ orderBy: { name: 'asc' } });
+    const founders = await this.founders.findAll();
     if (founders.length !== 2) {
       throw new ValidationError(
         `Expected exactly 2 founders (Architecture SEC-01); found ${founders.length}`,
       );
     }
 
-    const plSummaryAccount = await this.db.account.findUniqueOrThrow({ where: { code: '3900' } });
-    const retainedEarningsAccount = await this.db.account.findUniqueOrThrow({
-      where: { code: '3300' },
-    });
+    const plSummaryAccount = await this.accounts.getByCodeOrThrow('3900');
+    const retainedEarningsAccount = await this.accounts.getByCodeOrThrow('3300');
 
     const lines: JournalLineInput[] = [debitNormalLine(plSummaryAccount.id, net)];
 
     for (const founder of founders) {
-      const profitShareAccount = await this.db.account.findFirstOrThrow({
-        where: { founderId: founder.id, equitySubtype: 'PROFIT_SHARE' },
-      });
+      const profitShareAccount = await this.accounts.getFirstByFounderAndSubtypeOrThrow(
+        founder.id,
+        'PROFIT_SHARE',
+      );
       lines.push(
         creditNormalLine(profitShareAccount.id, eachFounderShare, { founderId: founder.id }),
       );
@@ -149,15 +155,20 @@ export class EquityEngineImpl implements EquityEngine {
     founderId: string,
     equitySubtype: 'CAPITAL' | 'PROFIT_SHARE',
   ) {
-    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(this.db, moneyAccountId);
+    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
+      this.moneyAccounts,
+      this.accounts,
+      moneyAccountId,
+    );
     // founderId is caller-supplied (the API's request body, eventually) —
     // an unknown one is an ordinary failure mode, not a broken-seed
     // situation (unlike allocateProfitOrLoss's per-founder lookup above,
     // which only ever iterates seeded founders). Found during the same
     // hardening pass as resolveMoneyLocation's identical fix.
-    const equityAccount = await this.db.account.findFirst({
-      where: { founderId, equitySubtype },
-    });
+    const equityAccount = await this.accounts.findFirstByFounderAndSubtype(
+      founderId,
+      equitySubtype,
+    );
     if (!equityAccount) {
       throw new NotFoundError(
         `Founder ${founderId} does not exist or is missing a ${equitySubtype} account`,

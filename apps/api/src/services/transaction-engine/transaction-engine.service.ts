@@ -1,5 +1,7 @@
-import type { PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { accountRepository } from '../../repositories/account-repository/account.repository.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
+import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
+import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalEntryWithLines, JournalPostingService } from '../journal-posting/types.js';
 import { equityEngine } from '../equity-engine/equity-engine.service.js';
@@ -43,7 +45,8 @@ import type { TransactionEngine } from './types.js';
  */
 export class TransactionEngineImpl implements TransactionEngine {
   constructor(
-    private readonly db: PrismaClient = defaultPrisma,
+    private readonly accounts: AccountRepository = accountRepository,
+    private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly equity: EquityEngine = equityEngine,
   ) {}
@@ -51,11 +54,12 @@ export class TransactionEngineImpl implements TransactionEngine {
   async recordExpense(input: RecordExpenseInput): Promise<JournalEntryWithLines> {
     const parsed = RecordExpenseSchema.parse(input);
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
-      this.db,
+      this.moneyAccounts,
+      this.accounts,
       parsed.moneyAccountId,
     );
     const expenseAccount = await resolveAccountByCode(
-      this.db,
+      this.accounts,
       parsed.categoryAccountCode,
       'EXPENSE',
     );
@@ -79,11 +83,12 @@ export class TransactionEngineImpl implements TransactionEngine {
   async recordIncome(input: RecordIncomeInput): Promise<JournalEntryWithLines> {
     const parsed = RecordIncomeSchema.parse(input);
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
-      this.db,
+      this.moneyAccounts,
+      this.accounts,
       parsed.moneyAccountId,
     );
     const revenueAccount = await resolveAccountByCode(
-      this.db,
+      this.accounts,
       parsed.revenueAccountCode,
       'REVENUE',
     );
@@ -103,8 +108,8 @@ export class TransactionEngineImpl implements TransactionEngine {
   async recordTransfer(input: RecordTransferInput): Promise<JournalEntryWithLines> {
     const parsed = RecordTransferSchema.parse(input);
     const [from, to] = await Promise.all([
-      resolveMoneyLocation(this.db, parsed.fromMoneyAccountId),
-      resolveMoneyLocation(this.db, parsed.toMoneyAccountId),
+      resolveMoneyLocation(this.moneyAccounts, this.accounts, parsed.fromMoneyAccountId),
+      resolveMoneyLocation(this.moneyAccounts, this.accounts, parsed.toMoneyAccountId),
     ]);
 
     // Example E: an internal transfer never touches equity — Trigger 2
@@ -131,10 +136,11 @@ export class TransactionEngineImpl implements TransactionEngine {
   async recordAssetConversion(input: RecordAssetConversionInput): Promise<JournalEntryWithLines> {
     const parsed = RecordAssetConversionSchema.parse(input);
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
-      this.db,
+      this.moneyAccounts,
+      this.accounts,
       parsed.moneyAccountId,
     );
-    const fixedAssetsAccount = await this.db.account.findUniqueOrThrow({ where: { code: '1500' } });
+    const fixedAssetsAccount = await this.accounts.getByCodeOrThrow('1500');
 
     // Example F: converting cash into a non-cash asset never touches
     // equity or company net worth — an asset purchase, not an expense.

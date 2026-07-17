@@ -1,6 +1,6 @@
-import type { PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
 import { NotFoundError } from '../../errors/AppError.js';
+import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
+import type { FounderRepository } from '../../repositories/founder-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import type { FounderProfile, FounderService, FounderSummary } from './types.js';
@@ -12,23 +12,21 @@ import type { FounderProfile, FounderService, FounderSummary } from './types.js'
  */
 export class FounderServiceImpl implements FounderService {
   constructor(
-    private readonly db: PrismaClient = defaultPrisma,
+    private readonly founders: FounderRepository = founderRepository,
     private readonly balances: BalanceEngine = balanceEngine,
   ) {}
 
   async listFounders(): Promise<FounderSummary[]> {
-    return this.db.founder.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true } });
+    const founders = await this.founders.findAll();
+    return founders.map(({ id, name }) => ({ id, name }));
   }
 
   async getFounderById(id: string): Promise<FounderSummary> {
-    const founder = await this.db.founder.findUnique({
-      where: { id },
-      select: { id: true, name: true },
-    });
+    const founder = await this.founders.findById(id);
     if (!founder) {
       throw new NotFoundError(`Founder ${id} does not exist`);
     }
-    return founder;
+    return { id: founder.id, name: founder.name };
   }
 
   async getFounderProfile(id: string): Promise<FounderProfile> {

@@ -1,6 +1,11 @@
-import { Prisma, type PrismaClient } from '@prisma/client';
-import { prisma as defaultPrisma } from '../../lib/prisma.js';
+import { Prisma } from '@prisma/client';
 import { NotFoundError } from '../../errors/AppError.js';
+import { accountRepository } from '../../repositories/account-repository/account.repository.js';
+import type { AccountRepository } from '../../repositories/account-repository/types.js';
+import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
+import type { FounderRepository } from '../../repositories/founder-repository/types.js';
+import { reportRepository } from '../../repositories/report-repository/report.repository.js';
+import type { ReportRepository } from '../../repositories/report-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import type {
@@ -13,15 +18,14 @@ import type {
 
 export class ReportServiceImpl implements ReportService {
   constructor(
-    private readonly db: PrismaClient = defaultPrisma,
+    private readonly accounts: AccountRepository = accountRepository,
+    private readonly founders: FounderRepository = founderRepository,
+    private readonly reports: ReportRepository = reportRepository,
     private readonly balances: BalanceEngine = balanceEngine,
   ) {}
 
   async getTrialBalance(): Promise<TrialBalanceReport> {
-    const accounts = await this.db.account.findMany({
-      where: { archivedAt: null },
-      orderBy: { code: 'asc' },
-    });
+    const accounts = await this.accounts.findMany();
 
     // Performance review (2026-07-16): was a sequential await-per-account
     // loop (N+1). Fetch every balance concurrently first — Promise.all
@@ -93,18 +97,19 @@ export class ReportServiceImpl implements ReportService {
     // Layer hardening pass, same class of gap as resolveMoneyLocation and
     // Equity Engine's resolveMoneyAndEquity). Once founder is confirmed to
     // exist, its Capital/Profit Share accounts failing to resolve WOULD
-    // mean a broken seed for a real founder — that stays findFirstOrThrow,
-    // correctly loud.
-    const founder = await this.db.founder.findUnique({ where: { id: founderId } });
+    // mean a broken seed for a real founder — that stays throwing loudly.
+    const founder = await this.founders.findById(founderId);
     if (!founder) {
       throw new NotFoundError(`Founder ${founderId} does not exist`);
     }
-    const capitalAccount = await this.db.account.findFirstOrThrow({
-      where: { founderId, equitySubtype: 'CAPITAL' },
-    });
-    const profitShareAccount = await this.db.account.findFirstOrThrow({
-      where: { founderId, equitySubtype: 'PROFIT_SHARE' },
-    });
+    const capitalAccount = await this.accounts.getFirstByFounderAndSubtypeOrThrow(
+      founderId,
+      'CAPITAL',
+    );
+    const profitShareAccount = await this.accounts.getFirstByFounderAndSubtypeOrThrow(
+      founderId,
+      'PROFIT_SHARE',
+    );
 
     const capitalEntries = await this.buildStatementLines(capitalAccount.id);
     const profitShareEntries = await this.buildStatementLines(profitShareAccount.id);
@@ -120,14 +125,7 @@ export class ReportServiceImpl implements ReportService {
   }
 
   private async buildStatementLines(accountId: string): Promise<FounderEquityStatementLine[]> {
-    const lines = await this.db.journalLine.findMany({
-      where: { accountId },
-      include: { journalEntry: true },
-      orderBy: [
-        { journalEntry: { entryDate: 'asc' } },
-        { journalEntry: { serverCreatedAt: 'asc' } },
-      ],
-    });
+    const lines = await this.reports.findStatementLinesForAccount(accountId);
 
     let running = new Prisma.Decimal(0);
     return lines.map((line) => {
