@@ -7,6 +7,54 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 699f962 — 2026-07-17 — `fix(api): correct balance sign convention and error mapping from live DB verification`
+
+First-ever live-database execution of the full Phase 1A verification sequence (Apply migration →
+Prisma Generate → Seed → verifySeed() → Trigger Tests → Invariant Tests → Scenario Tests → Stress
+Tests → `audit:db` → `verify:ledger`), following a 10-point automated Migration Review Package
+that passed cleanly (schema-fidelity diff, trigger attachment/duplicate checks, destructive-SQL
+scan, live syntax dry-run inside a rolled-back transaction). Surfaced two real production bugs and
+five test-only defects — never possible to catch without a live database:
+
+**Production bugs:** `BalanceEngineImpl.getAccountBalance()` and the independent verification
+layer's `computeAccountBalance()` both hard-coded the credit-normal (`credit - debit`) convention
+for every account type, giving the wrong sign for ASSET/EXPENSE accounts (e.g. a Fixed Assets
+account showing `-90000.00` instead of `90000.00`). Made both normal-balance-aware; removed the
+compensating `.negated()` workaround this had forced in `getMoneySnapshot()`; updated Report
+Service's Trial Balance to classify columns by account type instead of the old raw-sign trick
+(output identical for every well-behaved account, verified). `JournalPostingService.reverse()`/
+`post()` piped every caught error through `mapDatabaseError()` unconditionally, mangling
+already-typed `AppError`s (e.g. the BR-02 "reversal of a reversal" `ValidationError`) into a
+generic `UnrecognizedLedgerDatabaseError` before they ever reached the caller — fixed to only
+re-map genuinely unrecognized errors.
+
+**Test-only defects (no production behavior change):** BR-25 Capital Return test lacked cash
+headroom, tripping the also-correct BR-19 cash-floor check before reaching the equity cap it meant
+to isolate. BR-26 atomic-reversal test called `checkDeferredConstraintsNow()` before `reverse()`,
+collapsing Postgres's per-transaction deferred-constraint mode to IMMEDIATE and defeating the
+two-insert atomic composition `reverse()` depends on. `FinancialCalculationService` test only
+scoped the `db` constructor arg to the test transaction, leaving its Balance Engine dependency on
+the real global Prisma client (silently escaped the rollback, read a permanently-empty DB).
+`recordExpense`/`recordIncome` description test drained an unfunded money account. `withRollback()`
+gained an optional per-call `timeoutMs` (Prisma's 5000ms interactive-transaction default was too
+short for the 10,000-entry stress test).
+
+**Verified:** full live-DB suite 205 passed / 0 failed (up from 97 DB-independent-only). Stress
+suite (100/1,000/10,000 entries): all pass, zero balance drift, 461-2125 entries/sec. `audit:db` /
+`verify:ledger`: 6 passed, 1 expected benign warning (no money accounts configured in the
+committed seed — none are seeded by design), 0 failed. Typecheck and lint clean.
+
+## b462d5a — 2026-07-17 — `feat(db): apply Phase 1A migration (core ledger schema + 6 triggers)`
+
+Migration Review Package passed all 10 automated pre-apply checks before being applied: schema
+fidelity (byte-diffed the migration's Prisma-generated section against a fresh
+`prisma migrate diff --from-empty` of `schema.prisma`), trigger-to-table/event attachment (all 7
+trigger objects), no duplicate trigger/index/constraint names, no destructive SQL, and — the most
+rigorous check — the complete 468-line migration executed against the live database inside a
+`BEGIN`/`ROLLBACK` block with zero errors across all 34 statements, then rolled back leaving zero
+trace. 9 tables, 5 enums, 6 trigger functions, 7 trigger objects now live in the local PostgreSQL
+instance.
+
 ## 215702e — 2026-07-16 — `fix(api): systematic error-propagation review, performance pass`
 
 Second hardening pass, systematic: grepped every `findUniqueOrThrow`/`findFirstOrThrow` across

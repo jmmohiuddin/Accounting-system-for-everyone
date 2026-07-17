@@ -33,74 +33,71 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      215702e (HEAD) — working tree CLEAN
+Current Git Commit      699f962 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
-Current Step            Phase 1A (sub-phase). Step 1 (DB Schema)
-                        done. Step 2 (Migration) and Step 3 (DB
-                        Tests, live) both still blocked on Docker.
-                        Working ahead of Step 2-3, non-DB-dependent
-                        only (founder-authorized exception, see
-                        DECISIONS.md): the 12-service Service Layer +
-                        3 Business Layer wrappers + API contracts are
-                        built, hardened across TWO review passes (6
-                        real bugs found and fixed total, 3 duplicated
-                        -logic patterns extracted, 3 N+1 loops
-                        parallelized), typechecked and unit-tested —
-                        UNVERIFIED against a live database.
-Last Completed Task     Second hardening pass, systematic this time:
-                        grepped every findUniqueOrThrow/findFirstOrThrow
-                        across the Service Layer, classified each by
-                        caller-supplied vs. seed-fixed lookup key,
-                        found and fixed 4 more NotFoundError-leak bugs
-                        (recordExpense/recordIncome category codes,
-                        Equity Engine's founderId, Report Service's
-                        founderId) — confirmed this was the complete
-                        set. Extracted resolveAccountByCode() (removes
-                        more duplication). Performance review:
-                        parallelized 3 sequential N+1 read loops;
-                        considered and explicitly REJECTED batching
-                        journal-line inserts via createMany() (order-
-                        ambiguity risk not worth the round-trip saved).
-                        Updated HANDOVER.md/PROJECT-ROADMAP.md/
-                        DECISIONS.md with the founder's full Phase
-                        1B-1E build order (Repository Layer -> API ->
-                        WebSocket -> Web).
-Next Planned Task       Founder confirms Docker Desktop is actually
-                        reachable, then: migrate (Migration Review
-                        Rule) -> run the now-111 currently-skipped DB
-                        tests for real (all 12 services' integration
-                        suites plus the 6 trigger suites) -> only
-                        then is the Service Layer considered verified
-                        -> Phase 1B (Repository Layer, explicit
-                        architectural extraction) -> Phase 1C (API,
-                        using the prepared api-contracts) -> 1D
-                        (WebSocket) -> 1E (Web).
-Current Blockers        Docker Desktop still not detected from this
-                        agent's tool environment (re-confirmed
-                        multiple times across sessions) — per founder
-                        instruction this is treated as an external
-                        prerequisite handled on the founder's local
-                        machine, not re-diagnosed here. This blocks
-                        Step 2, Step 3, and live verification of the
-                        entire Service Layer built so far.
-Test Status             97 passing (DB-independent, up from 11) /
-                        111 pending (written, correctly skip with no
-                        live DB; up from 67) / 208 total. Typecheck
-                        clean across apps/api + apps/web, including
-                        test/. Lint clean.
+Current Step            Phase 1A COMPLETE. Docker/PostgreSQL unblocked
+                        this session (WSL2 + Docker Desktop installed).
+                        Step 2 (Migration): applied and verified live.
+                        Step 3 (DB Tests, live): the full verification
+                        sequence ran for real for the first time —
+                        Migration Review (10/10 checks) -> Apply ->
+                        Prisma Generate -> Seed -> verifySeed() ->
+                        Trigger Tests -> Invariant Tests -> Scenario
+                        Tests -> Stress Tests -> audit:db ->
+                        verify:ledger. All passed. The entire Service
+                        Layer (12 services + 3 Business Layer wrappers)
+                        is now verified against a live database, not
+                        just unit-tested.
+Last Completed Task     Live-database verification of the Phase 1A
+                        migration and full Service Layer. Found and
+                        fixed 2 real production bugs surfaced only by
+                        live execution: (1) BalanceEngineImpl.
+                        getAccountBalance() and the verification
+                        layer's computeAccountBalance() both hard-
+                        coded the credit-normal sign convention for
+                        EVERY account type, giving the wrong sign for
+                        ASSET/EXPENSE accounts — made both normal-
+                        balance-aware, removed a compensating
+                        .negated() workaround, updated Report
+                        Service's Trial Balance to classify by account
+                        type. (2) JournalPostingService.reverse()/
+                        post() re-mapped already-typed AppErrors
+                        (e.g. the BR-02 ValidationError) through
+                        mapDatabaseError(), mangling them into a
+                        generic error — fixed to only re-map genuinely
+                        unrecognized errors. Also fixed 5 test-only
+                        defects (fixture funding gaps, a premature
+                        deferred-constraint flip, an escaped test
+                        transaction, a too-short stress-test timeout).
+                        See CHANGELOG.md (699f962, b462d5a) for full
+                        detail.
+Next Planned Task       Phase 1B — Repository Layer (Repository
+                        interfaces + Prisma implementations + tests;
+                        explicit architectural extraction only,
+                        business logic must not change) -> Phase 1C
+                        (API, wiring the prepared api-contracts/ into
+                        Fastify routes) -> 1D (WebSocket) -> 1E (Web).
+Current Blockers        None. Docker/PostgreSQL is up and reachable;
+                        the Phase 1A live-verification blocker that
+                        stood since 2026-07-16 is resolved.
+Test Status             205 passing live (up from 97 DB-independent-
+                        only) / 3 stress tests pass separately under
+                        RUN_STRESS_TESTS=1 (100/1,000/10,000 entries,
+                        zero drift) / 0 failing. Typecheck clean across
+                        apps/api + apps/web, including test/. Lint
+                        clean. audit:db / verify:ledger: 6 passed, 1
+                        expected benign warning (no money accounts in
+                        the committed seed by design), 0 failed.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
                         routine updates now; KNOWN-ISSUES.md and
                         DECISIONS.md still get entries when
                         something concrete happens (a bug found, a
-                        decision made), not on a schedule. Also
-                        updated this round: PROJECT-ROADMAP.md's
-                        Phase 1 sub-phase breakdown (1A-1E, superseding
-                        the earlier 1A/1B/1C split).
-Last Updated Timestamp  2026-07-16
+                        decision made), not on a schedule.
+Last Updated Timestamp  2026-07-17
 ==================================================
 ```
 
@@ -179,6 +176,19 @@ across all 6 phases would imply false precision this early. See "Progress Detail
   `Promise.all`; explicitly considered and **rejected** batching journal-line inserts via
   `createMany()` (order-ambiguity risk not worth the round-trip saved — documented in code).
   7 new tests.
+- ✔ **Docker Desktop / WSL2 / PostgreSQL unblocked (2026-07-17)** — founder installed WSL2 and
+  Docker Desktop; the Phase 1A Step 2-3 blocker that stood since 2026-07-16 is resolved.
+- ✔ **Phase 1A Step 2 (Migration) — generated, reviewed, applied (`b462d5a`)** — 10-point automated
+  Migration Review Package (schema-fidelity diff, trigger attachment, duplicate detection,
+  destructive-SQL scan, live syntax dry-run inside a rolled-back transaction) passed before
+  apply. 9 tables, 5 enums, 6 trigger functions, 7 trigger objects now live.
+- ✔ **Phase 1A Step 3 (DB Tests, live) — the full verification sequence ran for real for the first
+  time (`699f962`)**: Seed → verifySeed() → Trigger Tests → Invariant Tests → Scenario Tests →
+  Stress Tests → `audit:db` → `verify:ledger`. All passed (205 tests, 0 failed). Surfaced and fixed
+  2 real production bugs only a live database could catch: `getAccountBalance()`'s hard-coded
+  credit-normal sign convention (wrong for ASSET/EXPENSE accounts, in both the production Balance
+  Engine and the independent verification layer) and `JournalPostingService.reverse()`/`post()`
+  re-mapping already-typed `AppError`s into a generic error. See CHANGELOG.md for full detail.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -186,61 +196,48 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Docker Desktop confirmation (founder's own action item — treated as an external prerequisite
-  per founder instruction, not re-diagnosed by the agent)
-- Full Service Layer (12 services + business wrappers + API contracts): implemented and
-  unit-tested, awaiting live-database verification before it can be considered done per the
-  11-step pipeline's own completion criteria
+- Phase 1B (Repository Layer) — not yet started, next task.
 
 ## Blocked
 
-- **Docker Desktop not confirmed reachable.** This blocks: migration, live trigger testing, seed
-  - verifySeed(), `audit:db`, `verify:ledger`, and live verification of the entire Service Layer
-    built so far. Per the founder's explicit instruction, this is now a human-in-the-loop hand-off
-    point, not something the agent re-diagnoses — see DECISIONS.md.
+- None.
 
 ## Next Task (in order)
 
-1. Founder runs `docker compose up -d postgres` and confirms it's healthy.
-2. Generate migration (`prisma migrate dev --create-only`), merge in `triggers.sql`, validate,
-   **get founder approval on the full SQL** (Migration Review Rule — never blind-applied), apply.
-3. `prisma generate`, run seed + `verifySeed()`.
-4. Run the 6 trigger suites + invariant suite + scenario suite + stress suite + all 12 services'
-   integration suites for real (111 currently-skipped tests).
-5. `audit:db`, `verify:ledger`, Rollback Test Requirement (apply -> rollback -> reapply).
-6. Only once every check above passes: Phase 1B — Repository Layer (interfaces + Prisma
-   implementations + tests; explicit architectural extraction, business logic unchanged).
-7. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
-   authentication endpoints, over the now-complete + repository-backed Service Layer).
-8. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
+1. Phase 1B — Repository Layer (interfaces + Prisma implementations + tests; explicit
+   architectural extraction, business logic unchanged).
+2. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
+   authentication endpoints, over the now-complete + live-verified + repository-backed Service
+   Layer).
+3. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
 
 ## Known Issues
 
-See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Headline: Docker Desktop
-(blocking, High priority); six real bugs found and fixed across two hardening passes this
-session (description field discarded in recordExpense/recordIncome; 5 instances of an unknown
-caller-supplied id/code surfacing a raw Prisma error instead of a typed NotFoundError) — on top
-of the isolation/isolationLevel test-harness bug found and fixed in the previous session; two
-low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no SVG rasterization
-tool available yet).
+See [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) for the full tracked list. Headline: two real production
+bugs found and fixed during first live-database verification this session (account-balance sign
+convention wrong for ASSET/EXPENSE accounts; error re-mapping discarding already-typed AppErrors
+in JournalPostingService) — on top of six bugs found and fixed across two hardening passes the
+previous session; two low-priority accepted tradeoffs (Vite/Vitest dev-tooling audit warnings, no
+SVG rasterization tool available yet).
 
 ## Progress Detail
 
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                                 | Status                                                                       |
-| --------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Governance / docs / branding / design system / infra                  | Complete                                                                     |
-| Phase 1A, Step 1 (DB Schema)                                          | Done                                                                         |
-| Phase 1A, Step 2 (Migration)                                          | Blocked on Docker                                                            |
-| Phase 1A, Step 3 (DB Tests)                                           | Code complete, unverified live                                               |
-| Service Layer + business wrappers + API contracts (ahead-of-schedule) | Implemented, hardened, typechecked, unit-tested (97 tests) — unverified live |
-| Phase 1 overall (Architecture §4)                                     | In progress — none of the 7 Acceptance Criteria can pass without a live DB   |
-| Phase 2-6                                                             | Not started (0%)                                                             |
+| Scope                                                | Status                                           |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| Governance / docs / branding / design system / infra | Complete                                         |
+| Phase 1A, Step 1 (DB Schema)                         | Done                                             |
+| Phase 1A, Step 2 (Migration)                         | Done — applied and verified live                 |
+| Phase 1A, Step 3 (DB Tests)                          | Done — verified live, 205 passed / 0 failed      |
+| Service Layer + business wrappers + API contracts    | Implemented, hardened, live-verified (205 tests) |
+| Phase 1A overall                                     | Complete                                         |
+| Phase 1B (Repository Layer)                          | Not started — next task                          |
+| Phase 1C-1E, Phase 2-6                               | Not started (0%)                                 |
 
 ---
 
-**Last Updated:** 2026-07-16 (this session — two Service Layer hardening passes, 6 real bugs
-found and fixed total, 3 N+1 loops parallelized, 3 business payment wrappers added, full API
-contracts layer built for Phase 4, founder's Phase 1B-1E build order recorded)
+**Last Updated:** 2026-07-17 (this session — Docker/PostgreSQL unblocked, Phase 1A migration
+applied and the full Service Layer verified against a live database for the first time, 2 real
+production bugs found and fixed, Phase 1A declared complete)

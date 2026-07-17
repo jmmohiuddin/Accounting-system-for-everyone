@@ -9,20 +9,7 @@ unnecessary complexity.
 
 ## Open
 
-### Docker Desktop not installed
-
-- **Status:** Open
-- **Priority:** High (blocking)
-- **First identified:** 2026-07-15
-- **Last confirmed still blocking:** 2026-07-16 (`docker --version`, `docker ps` both fail:
-  command not found; no local Postgres service found either)
-- **Impact:** Blocks Phase 1A Steps 2-3 (migration, live trigger tests), and by pipeline-order
-  extension, every step after that (Service Layer, API, UI). Nothing DB-dependent can move
-  forward.
-- **Owner:** Founder (chose to install Docker Desktop themselves — "the standard local dev
-  environment for this project, do not replace it," see DECISIONS.md)
-- **Workaround:** None adopted — deliberately. See DECISIONS.md "Docker Desktop as standard local
-  dev environment" for why a workaround (e.g. a cloud Postgres instance) was not substituted.
+None currently.
 
 ---
 
@@ -60,6 +47,54 @@ unnecessary complexity.
 ---
 
 ## Resolved
+
+### Docker Desktop not installed
+
+- **Status:** Resolved (2026-07-17)
+- **Priority (when open):** High (blocking)
+- **First identified:** 2026-07-15
+- **Root cause:** Docker Desktop was never installed; once installed, required WSL2 (also not
+  installed); once WSL2 was installed, a corrupted Unix-socket reparse point in
+  `%LOCALAPPDATA%\Docker\run\` required a full Windows restart to clear (not removable via
+  `rm`/`Remove-Item`/`wsl --shutdown`).
+- **Fix:** Founder installed WSL2 and Docker Desktop, then restarted the machine. Confirmed
+  reachable via `docker compose up -d postgres` + healthcheck.
+
+### `getAccountBalance()` hard-coded the credit-normal sign convention for every account type
+
+- **Status:** Resolved
+- **Priority (when open):** High — a real financial-reporting correctness bug, not just a test
+  artifact. Affected both the production Balance Engine (`BalanceEngineImpl.getAccountBalance()`)
+  and the independent verification layer (`computeAccountBalance()` in `balance-utils.ts`).
+- **First identified:** 2026-07-17, during the first live-database run of the Scenario and
+  Transaction Engine integration test suites (an EXPENSE account balance and a Fixed Assets
+  balance both reported with the wrong sign).
+- **Root cause:** Both functions unconditionally computed `credit - debit` (correct only for
+  LIABILITY/EQUITY/REVENUE/OTHER accounts). ASSET and EXPENSE accounts are debit-normal
+  (`debit - credit`), so their balances came back negated. `financial-calculation.service.ts` had
+  already worked around this in one call site with a manual `.negated()` call — itself a sign that
+  the underlying function's contract was wrong, not a legitimate fix.
+- **Fix:** Both functions now look up the account's `type` and apply the correct normal-balance
+  formula. Removed the `.negated()` workaround. Updated `ReportService.getTrialBalance()`'s
+  column-classification logic to use account type instead of the old raw-sign trick it had
+  previously (and correctly, by lucky mathematical equivalence) relied on — verified the new logic
+  produces identical output for every well-behaved account.
+
+### `JournalPostingService.reverse()`/`post()` re-mapped already-typed AppErrors
+
+- **Status:** Resolved
+- **Priority (when open):** Medium — didn't corrupt any data, but silently discarded a correctly-
+  thrown domain error's type and message (a BR-02 "reversal of a reversal" `ValidationError`
+  became a generic 500 `UnrecognizedLedgerDatabaseError`), which would have broken API error
+  handling for this case once wired up in Phase 1C.
+- **First identified:** 2026-07-17, during the first live-database run of the Journal Posting
+  Service integration test suite.
+- **Root cause:** Both methods' `catch` blocks called `mapDatabaseError(error)` unconditionally —
+  correct for raw Postgres/Prisma errors, but wrong for the pre-emptive `ValidationError`s
+  `reverseWithinTransaction()` already throws before touching the database (BR-02 self-reversal
+  check, source-entry-of-an-allocation check).
+- **Fix:** Added `rethrowKnownOrMapDatabaseError()` — re-throws an already-typed `AppError`
+  unchanged, only calls `mapDatabaseError()` for genuinely unrecognized errors.
 
 ### 4 more caller-supplied lookups leaked raw Prisma errors instead of NotFoundError
 
