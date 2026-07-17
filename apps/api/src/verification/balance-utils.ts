@@ -67,19 +67,32 @@ export async function computeMoneyAccountBalance(
   };
 }
 
+/** ASSET and EXPENSE accounts are debit-normal; everything else (LIABILITY,
+ * EQUITY, REVENUE, OTHER) is credit-normal — standard double-entry
+ * convention, not an N-FOS-specific rule. */
+function isDebitNormal(accountType: string): boolean {
+  return accountType === 'ASSET' || accountType === 'EXPENSE';
+}
+
 /**
- * Equity/liability/revenue normal balance = SUM(credit) - SUM(debit).
- * Used for both Capital and Profit Share accounts (Architecture §6.2).
+ * Account balance in its own normal-balance sign: debit - credit for
+ * debit-normal types (ASSET, EXPENSE), credit - debit for credit-normal
+ * types (LIABILITY, EQUITY, REVENUE, OTHER). Used for Capital and Profit
+ * Share accounts (Architecture §6.2) as well as general Chart of Accounts
+ * balances.
  */
 export async function computeAccountBalance(
   prisma: QueryClient,
   accountId: string,
 ): Promise<CrossCheckedBalance> {
+  const account = await prisma.account.findUniqueOrThrow({ where: { id: accountId } });
+  const debitNormal = isDebitNormal(account.type);
+
   const { debit, credit } = await sumViaAggregate(prisma, { accountId });
-  const viaAggregate = credit.minus(debit);
+  const viaAggregate = debitNormal ? debit.minus(credit) : credit.minus(debit);
 
   const rawResult = await prisma.$queryRaw<{ balance: Prisma.Decimal | null }[]>`
-    SELECT COALESCE(SUM(credit) - SUM(debit), 0)::numeric(18,2) AS balance
+    SELECT COALESCE(SUM(${debitNormal ? Prisma.sql`debit - credit` : Prisma.sql`credit - debit`}), 0)::numeric(18,2) AS balance
     FROM journal_lines
     WHERE account_id = ${accountId}::uuid
   `;

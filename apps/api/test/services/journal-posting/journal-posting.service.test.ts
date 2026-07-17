@@ -121,6 +121,15 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
         where: { founderId: mohiuddin.id, equitySubtype: 'PROFIT_SHARE' },
       });
 
+      // Deliberately no checkDeferredConstraintsNow() calls until after
+      // reverse() below: Trigger 4 is DEFERRABLE INITIALLY DEFERRED, and
+      // reverse()'s atomic composition depends on that — it inserts the
+      // original's reversal and the linked allocation's reversal as two
+      // separate statements in the same transaction, relying on the
+      // constraint only being checked once both exist. Forcing it
+      // IMMEDIATE any earlier (SET CONSTRAINTS is transaction-scoped, not
+      // per-statement) would make the first insert fail before the second
+      // one is ever created.
       const revenueEntry = await service.post({
         entryType: 'REVENUE',
         createdByFounderId: maruf.id,
@@ -129,7 +138,6 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
           { accountId: revenueAccount.id, credit: '80000.00' },
         ],
       });
-      await checkDeferredConstraintsNow(tx);
 
       const allocationEntry = await service.post({
         entryType: 'PROFIT_ALLOCATION',
@@ -141,7 +149,6 @@ describe.skipIf(!dbAvailable)('JournalPostingServiceImpl (live database)', () =>
           { accountId: mohiuddinProfitShare.id, credit: '40000.00', founderId: mohiuddin.id },
         ],
       });
-      await checkDeferredConstraintsNow(tx);
 
       const { reversalOfOriginal, reversalOfAllocation } = await service.reverse({
         originalEntryId: revenueEntry.id,

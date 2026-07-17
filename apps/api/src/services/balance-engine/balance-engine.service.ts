@@ -10,6 +10,17 @@ import type {
 
 type QueryClient = PrismaClient | Prisma.TransactionClient;
 
+/** ASSET and EXPENSE accounts are debit-normal; everything else (LIABILITY,
+ * EQUITY, REVENUE, OTHER) is credit-normal — standard double-entry
+ * convention, not an N-FOS-specific rule. Deliberately re-declared here
+ * rather than imported from src/verification/balance-utils.ts: that
+ * module is an intentionally independent second computation (see its own
+ * file comment) and must never share code with the production balance
+ * path it's meant to cross-check. */
+function isDebitNormal(accountType: string): boolean {
+  return accountType === 'ASSET' || accountType === 'EXPENSE';
+}
+
 /**
  * Single production source for every balance (Architecture §31: no stored
  * balance column anywhere — every balance is always SUM(debit)-SUM(credit),
@@ -68,10 +79,15 @@ export class BalanceEngineImpl implements BalanceEngine {
     return balances.reduce((sum, b) => sum.plus(b.balance), new Prisma.Decimal(0));
   }
 
+  /** Returns the account's balance in its own normal-balance direction —
+   * positive when the account is in its expected debit or credit position,
+   * whichever that is for its type. Debit-normal (ASSET, EXPENSE): debit -
+   * credit. Credit-normal (LIABILITY, EQUITY, REVENUE, OTHER): credit -
+   * debit. */
   async getAccountBalance(accountId: string): Promise<Prisma.Decimal> {
+    const account = await this.db.account.findUniqueOrThrow({ where: { id: accountId } });
     const { debit, credit } = await this.sumDebitCredit({ accountId });
-    // Equity/liability/revenue normal balance: credit increases, debit decreases.
-    return credit.minus(debit);
+    return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
   }
 
   async getFounderEquity(founderId: string): Promise<FounderEquityBalance> {

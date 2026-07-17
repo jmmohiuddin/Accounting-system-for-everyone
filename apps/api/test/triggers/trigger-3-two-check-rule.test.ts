@@ -375,6 +375,7 @@ describe.skipIf(!dbAvailable)('Trigger 3 — Two-Check Rule', () => {
         const { maruf } = await getSeededFounders(tx);
         const bank = await getSeededAccount(tx, '1100');
         const capital = await getSeededAccount(tx, '3100');
+        const revenue = await getSeededAccount(tx, '4100');
         const money = await createTestMoneyAccount(tx);
 
         const fund = await insertJournalEntry(tx, {
@@ -391,6 +392,26 @@ describe.skipIf(!dbAvailable)('Trigger 3 — Two-Check Rule', () => {
           journalEntryId: fund.id,
           accountId: capital.id,
           credit: '1000.00',
+        });
+
+        // Give the money location cash headroom beyond the capital being
+        // returned, so BR-19 (cash floor) passes cleanly and the return is
+        // rejected on the equity cap (BR-25) alone — isolating the check
+        // this test targets. Revenue doesn't touch the equity account.
+        const topUp = await insertJournalEntry(tx, {
+          entryType: 'REVENUE',
+          createdByFounderId: maruf.id,
+        });
+        await insertJournalLine(tx, {
+          journalEntryId: topUp.id,
+          accountId: bank.id,
+          debit: '1.00',
+          moneyAccountId: money.id,
+        });
+        await insertJournalLine(tx, {
+          journalEntryId: topUp.id,
+          accountId: revenue.id,
+          credit: '1.00',
         });
 
         const ret = await insertJournalEntry(tx, {

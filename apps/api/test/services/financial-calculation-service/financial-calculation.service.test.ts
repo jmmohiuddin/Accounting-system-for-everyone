@@ -8,6 +8,7 @@ import {
 } from '../../helpers/db-test.js';
 import { txAsClient } from '../../helpers/tx-as-client.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
+import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { FinancialCalculationServiceImpl } from '../../../src/services/financial-calculation-service/financial-calculation.service.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
@@ -19,7 +20,7 @@ describe.skipIf(!dbAvailable)('FinancialCalculationServiceImpl (live database)',
       const bank = await createTestMoneyAccount(tx);
       const client = txAsClient(tx);
       const posting = new JournalPostingServiceImpl(client);
-      const calc = new FinancialCalculationServiceImpl(client);
+      const calc = new FinancialCalculationServiceImpl(client, new BalanceEngineImpl(client));
       const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
@@ -55,7 +56,7 @@ describe.skipIf(!dbAvailable)('FinancialCalculationServiceImpl (live database)',
   it('getRunway returns null when there is no expense history (CF-02)', async () => {
     await withRollback(async (tx) => {
       const client = txAsClient(tx);
-      const calc = new FinancialCalculationServiceImpl(client);
+      const calc = new FinancialCalculationServiceImpl(client, new BalanceEngineImpl(client));
       const runway = await calc.getRunway();
       expect(runway.runwayMonths).toBeNull();
     });

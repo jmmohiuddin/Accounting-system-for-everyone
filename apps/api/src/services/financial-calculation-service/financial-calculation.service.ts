@@ -22,10 +22,9 @@ export class FinancialCalculationServiceImpl implements FinancialCalculationServ
     const fixedAssetsAccount = await this.db.account.findUniqueOrThrow({
       where: { code: FIXED_ASSETS_ACCOUNT_CODE },
     });
-    const totalAssets = await this.balances.getAccountBalance(fixedAssetsAccount.id);
-    // Fixed Assets is an ASSET account (debit-normal); getAccountBalance
-    // returns the equity-side (credit-normal) convention, so invert here.
-    const totalAssetsAtCost = totalAssets.negated();
+    // getAccountBalance returns the account's own normal-balance direction
+    // (positive for a debit-normal ASSET account in its expected position).
+    const totalAssetsAtCost = await this.balances.getAccountBalance(fixedAssetsAccount.id);
 
     return {
       moneyLocations,

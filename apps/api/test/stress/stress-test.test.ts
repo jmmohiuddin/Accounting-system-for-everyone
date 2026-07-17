@@ -71,45 +71,48 @@ describe.skipIf(!dbAvailable || !stressRequested)('Stress Test', () => {
   it.each([100, 1_000, 10_000])(
     'posts %i journal entries with no integrity failure and no balance drift',
     async (volume) => {
-      await withRollback(async (tx) => {
-        const { maruf } = await getSeededFounders(tx);
-        const bank = await getSeededAccount(tx, '1100');
-        const revenue = await getSeededAccount(tx, '4100');
-        const money = await createTestMoneyAccount(tx, { name: `Stress Test ${volume}` });
+      await withRollback(
+        async (tx) => {
+          const { maruf } = await getSeededFounders(tx);
+          const bank = await getSeededAccount(tx, '1100');
+          const revenue = await getSeededAccount(tx, '4100');
+          const money = await createTestMoneyAccount(tx, { name: `Stress Test ${volume}` });
 
-        const insertStart = performance.now();
-        const posted = await postBulkRevenueEntries(
-          tx,
-          volume,
-          maruf.id,
-          bank.id,
-          revenue.id,
-          money.id,
-        );
-        const insertMs = performance.now() - insertStart;
+          const insertStart = performance.now();
+          const posted = await postBulkRevenueEntries(
+            tx,
+            volume,
+            maruf.id,
+            bank.id,
+            revenue.id,
+            money.id,
+          );
+          const insertMs = performance.now() - insertStart;
 
-        const constraintStart = performance.now();
-        await checkDeferredConstraintsNow(tx);
-        const constraintMs = performance.now() - constraintStart;
+          const constraintStart = performance.now();
+          await checkDeferredConstraintsNow(tx);
+          const constraintMs = performance.now() - constraintStart;
 
-        const verifyStart = performance.now();
-        const report = await runLedgerVerification(tx);
-        const verifyMs = performance.now() - verifyStart;
+          const verifyStart = performance.now();
+          const report = await runLedgerVerification(tx);
+          const verifyMs = performance.now() - verifyStart;
 
-        const balance = await computeMoneyAccountBalance(tx, money.id);
+          const balance = await computeMoneyAccountBalance(tx, money.id);
 
-        // eslint-disable-next-line no-console -- stress results are meant to be read, not asserted blind
-        console.log(
-          `[stress ${volume}] insert=${insertMs.toFixed(0)}ms constraints=${constraintMs.toFixed(0)}ms ` +
-            `verify=${verifyMs.toFixed(0)}ms throughput=${(volume / (insertMs / 1000)).toFixed(0)} entries/sec`,
-        );
+          // eslint-disable-next-line no-console -- stress results are meant to be read, not asserted blind
+          console.log(
+            `[stress ${volume}] insert=${insertMs.toFixed(0)}ms constraints=${constraintMs.toFixed(0)}ms ` +
+              `verify=${verifyMs.toFixed(0)}ms throughput=${(volume / (insertMs / 1000)).toFixed(0)} entries/sec`,
+          );
 
-        expect(posted).toBe(volume);
-        expect(report.summary.overallStatus).toBe('PASS');
-        expect(report.summary.fail).toBe(0);
-        expect(balance.consistent).toBe(true);
-        expect(balance.value.toFixed(2)).toBe(volume.toFixed(2));
-      });
+          expect(posted).toBe(volume);
+          expect(report.summary.overallStatus).toBe('PASS');
+          expect(report.summary.fail).toBe(0);
+          expect(balance.consistent).toBe(true);
+          expect(balance.value.toFixed(2)).toBe(volume.toFixed(2));
+        },
+        { timeoutMs: 60_000 },
+      );
     },
     120_000,
   );

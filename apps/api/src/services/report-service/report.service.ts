@@ -39,25 +39,23 @@ export class ReportServiceImpl implements ReportService {
     let totalCredit = new Prisma.Decimal(0);
 
     for (const [index, account] of accounts.entries()) {
-      // credit-normal convention (credit - debit) -- positive means a
-      // credit balance, negative means a debit balance, regardless of the
-      // account's "expected" type. This is sign-based, not type-based, so
-      // it's correct even for an account sitting in an unexpected position.
+      // getAccountBalance returns each account's balance in its OWN
+      // normal-balance direction (positive when in its expected position,
+      // regardless of type). A debit-normal account (ASSET, EXPENSE) sits
+      // in the Debit column while positive; a credit-normal account
+      // (LIABILITY, EQUITY, REVENUE, OTHER) sits in the Credit column while
+      // positive. Either sitting in the opposite column while negative is
+      // an abnormal-but-valid position (e.g. an overdrawn contra-account),
+      // still handled correctly here.
       const balance = balances[index]!;
       if (balance.isZero()) {
         continue;
       }
 
-      if (balance.isPositive()) {
-        lines.push({
-          accountCode: account.code,
-          accountName: account.name,
-          type: account.type,
-          debitBalance: new Prisma.Decimal(0),
-          creditBalance: balance,
-        });
-        totalCredit = totalCredit.plus(balance);
-      } else {
+      const debitNormal = account.type === 'ASSET' || account.type === 'EXPENSE';
+      const isDebitSide = debitNormal ? balance.isPositive() : balance.isNegative();
+
+      if (isDebitSide) {
         const debitAmount = balance.abs();
         lines.push({
           accountCode: account.code,
@@ -67,6 +65,16 @@ export class ReportServiceImpl implements ReportService {
           creditBalance: new Prisma.Decimal(0),
         });
         totalDebit = totalDebit.plus(debitAmount);
+      } else {
+        const creditAmount = balance.abs();
+        lines.push({
+          accountCode: account.code,
+          accountName: account.name,
+          type: account.type,
+          debitBalance: new Prisma.Decimal(0),
+          creditBalance: creditAmount,
+        });
+        totalCredit = totalCredit.plus(creditAmount);
       }
     }
 

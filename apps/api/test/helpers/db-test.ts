@@ -54,6 +54,7 @@ export async function isLiveDatabaseAvailable(): Promise<boolean> {
  */
 export async function withRollback<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  options?: { timeoutMs?: number },
 ): Promise<T> {
   const ROLLBACK_MARKER = '__TEST_ROLLBACK__';
   let outcome: { ok: true; value: T } | { ok: false; error: unknown } | undefined;
@@ -69,7 +70,10 @@ export async function withRollback<T>(
         }
         throw new Error(ROLLBACK_MARKER);
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        ...(options?.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
+      },
     );
   } catch (txError) {
     if (!(txError instanceof Error) || txError.message !== ROLLBACK_MARKER) {

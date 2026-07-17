@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../lib/prisma.js';
 import { generateId } from '../../lib/id.js';
-import { ValidationError } from '../../errors/AppError.js';
+import { AppError, ValidationError } from '../../errors/AppError.js';
 import { mapDatabaseError } from '../../errors/LedgerErrors.js';
 import type {
   JournalEntryWithLines,
@@ -43,7 +43,7 @@ export class JournalPostingServiceImpl implements JournalPostingService {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     } catch (error) {
-      throw mapDatabaseError(error);
+      throw rethrowKnownOrMapDatabaseError(error);
     }
   }
 
@@ -122,7 +122,7 @@ export class JournalPostingServiceImpl implements JournalPostingService {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       });
     } catch (error) {
-      throw mapDatabaseError(error);
+      throw rethrowKnownOrMapDatabaseError(error);
     }
   }
 
@@ -179,6 +179,19 @@ export class JournalPostingServiceImpl implements JournalPostingService {
 
     return { reversalOfOriginal, reversalOfAllocation };
   }
+}
+
+/** Only a raw, un-typed error (Postgres/Prisma) should ever go through
+ * mapDatabaseError's message-sniffing — an already-typed AppError (e.g. the
+ * BR-02/sourceEntryId ValidationErrors thrown by reverseWithinTransaction
+ * before any database write) must pass through unchanged, or its correct
+ * type and message get discarded in favor of a generic "unrecognized"
+ * error. */
+function rethrowKnownOrMapDatabaseError(error: unknown): never {
+  if (error instanceof AppError) {
+    throw error;
+  }
+  throw mapDatabaseError(error);
 }
 
 /** Reversing a line means swapping its debit and credit at the same

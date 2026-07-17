@@ -214,6 +214,14 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
       const client = txAsClient(tx);
       const { engine } = buildEngine(client);
 
+      await engine.investCapital({
+        founderId: maruf.id,
+        amount: '5000.00',
+        moneyAccountId: bank.id,
+        createdByFounderId: maruf.id,
+      });
+      await checkDeferredConstraintsNow(tx);
+
       const expenseEntry = await engine.recordExpense({
         categoryAccountCode: '6200',
         amount: '1000.00',
