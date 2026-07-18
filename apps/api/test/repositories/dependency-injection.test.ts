@@ -19,7 +19,13 @@ import { NotFoundError } from '../../src/errors/AppError.js';
  */
 
 function fakeFounder(id: string, name: string): Founder {
-  return { id, name, createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01') };
+  return {
+    id,
+    name,
+    passwordHash: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+  };
 }
 
 function fakeAccount(
@@ -43,6 +49,17 @@ class InMemoryFounderRepository implements FounderRepository {
 
   async findById(id: string): Promise<Founder | null> {
     return this.founders.find((f) => f.id === id) ?? null;
+  }
+
+  async findByName(name: string): Promise<Founder | null> {
+    return this.founders.find((f) => f.name === name) ?? null;
+  }
+
+  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
+    const founder = this.founders.find((f) => f.id === id);
+    if (founder) {
+      founder.passwordHash = passwordHash;
+    }
   }
 }
 

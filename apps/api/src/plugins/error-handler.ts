@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fp from 'fastify-plugin';
+import { ZodError } from 'zod';
 import { AppError } from '../errors/AppError.js';
 import type { ErrorResponseDto } from '../api-contracts/common.js';
 
@@ -28,6 +29,28 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
         return reply.status(error.statusCode).send(body);
       }
 
+      // Zod validation failures — raised either by the route validator
+      // (fastify-type-provider-zod) or by a service's own schema.parse()
+      // (Transaction Engine parses its input DTOs internally). Same
+      // consistent 400 contract either way; only the issue list is
+      // exposed, never zod internals.
+      if (error instanceof ZodError) {
+        request.log.warn({ err: error, requestId }, 'request validation failed');
+        const body: ErrorResponseDto = {
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Request validation failed',
+            details: error.issues.map((issue) => ({
+              path: issue.path.join('.'),
+              code: issue.code,
+              message: issue.message,
+            })),
+            requestId,
+          },
+        };
+        return reply.status(400).send(body);
+      }
+
       // Fastify's own validation errors (schema-based request validation)
       if (error.validation) {
         request.log.warn({ err: error, requestId }, 'request validation failed');
@@ -40,6 +63,28 @@ export default fp(async function errorHandlerPlugin(app: FastifyInstance) {
           },
         };
         return reply.status(400).send(body);
+      }
+
+      // Framework-raised client errors that are NOT AppErrors — rate
+      // limiting (429), body over bodyLimit (413), bad content type (415),
+      // malformed JSON (400), etc. Honor their status and keep the standard
+      // contract; only genuinely unknown errors fall through to 500 below.
+      if (
+        typeof error.statusCode === 'number' &&
+        error.statusCode >= 400 &&
+        error.statusCode < 500
+      ) {
+        request.log.warn({ err: error, requestId }, 'client request error');
+        const code =
+          error.statusCode === 429
+            ? 'RATE_LIMITED'
+            : error.statusCode === 413
+              ? 'PAYLOAD_TOO_LARGE'
+              : (error.code ?? 'BAD_REQUEST');
+        const body: ErrorResponseDto = {
+          error: { code, message: error.message, requestId },
+        };
+        return reply.status(error.statusCode).send(body);
       }
 
       // Anything else is unexpected — log loudly, never leak internals to the client.

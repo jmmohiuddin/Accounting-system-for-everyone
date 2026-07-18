@@ -12,4 +12,10 @@ export interface FounderRepository {
    * caller already depends on. */
   findAll(): Promise<Founder[]>;
   findById(id: string): Promise<Founder | null>;
+  /** Login lookup -- founder name is the unique login identifier (a private
+   * 2-founder system has no separate username/email concept). */
+  findByName(name: string): Promise<Founder | null>;
+  /** Persists a new Argon2id password hash. Storage only -- hashing and
+   * password policy live in the Auth Service / set-password CLI. */
+  setPasswordHash(id: string, passwordHash: string): Promise<void>;
 }

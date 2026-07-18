@@ -1,0 +1,175 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { buildApp } from '../../src/app.js';
+import { prisma } from '../../src/lib/prisma.js';
+import { isLiveDatabaseAvailable, getSeededFounders } from '../helpers/db-test.js';
+
+/**
+ * End-to-end API integration over the live database — real HTTP dispatch
+ * (inject), real services, real repositories, real Postgres triggers.
+ *
+ * Write-safety policy: the immutable journal (Trigger 5) makes committed
+ * entries PERMANENT, so this suite only exercises ledger writes that are
+ * guaranteed to abort (trigger-rejected postings roll back completely and
+ * leave no rows). Successful posting flows live in
+ * api-ledger-write.test.ts behind RUN_API_LEDGER_TESTS=1, meant for a
+ * disposable database. Money-account rows created here carry no journal
+ * history, so they can be (and are) hard-deleted in cleanup.
+ */
+
+const dbAvailable = await isLiveDatabaseAvailable();
+
+describe.skipIf(!dbAvailable)('API integration (live database)', () => {
+  let app: FastifyInstance;
+  let token: string;
+  const createdMoneyAccountIds: string[] = [];
+
+  beforeAll(async () => {
+    app = await buildApp();
+    const { maruf } = await getSeededFounders(prisma);
+    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: false });
+  });
+
+  afterAll(async () => {
+    if (createdMoneyAccountIds.length > 0) {
+      await prisma.moneyAccount.deleteMany({ where: { id: { in: createdMoneyAccountIds } } });
+    }
+    await app.close();
+  });
+
+  const auth = () => ({ authorization: `Bearer ${token}` });
+
+  it('GET /founders/:id/profile returns 2dp money strings', async () => {
+    const founders = (await app.inject({ url: '/api/v1/founders', headers: auth() })).json() as {
+      id: string;
+    }[];
+    const res = await app.inject({
+      url: `/api/v1/founders/${founders[0]!.id}/profile`,
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.capitalBalance).toMatch(/^-?\d+\.\d{2}$/);
+    expect(body.totalEquity).toMatch(/^-?\d+\.\d{2}$/);
+  });
+
+  it('GET /accounts lists the 33-account Chart of Accounts; /accounts/:code resolves', async () => {
+    const list = await app.inject({ url: '/api/v1/accounts', headers: auth() });
+    expect(list.statusCode).toBe(200);
+    expect(list.json().length).toBe(33);
+
+    const one = await app.inject({ url: '/api/v1/accounts/1100', headers: auth() });
+    expect(one.statusCode).toBe(200);
+    expect(one.json().type).toBe('ASSET');
+
+    const missing = await app.inject({ url: '/api/v1/accounts/9999', headers: auth() });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('NOT_FOUND');
+  });
+
+  it('money-account lifecycle: create -> read -> archive', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/money-accounts',
+      headers: auth(),
+      payload: { type: 'BANK', name: 'API Integration Test Bank' },
+    });
+    expect(created.statusCode).toBe(201);
+    const account = created.json();
+    createdMoneyAccountIds.push(account.id);
+    expect(account.balance).toBe('0.00');
+    expect(account.archivedAt).toBeNull();
+
+    const fetched = await app.inject({
+      url: `/api/v1/money-accounts/${account.id}`,
+      headers: auth(),
+    });
+    expect(fetched.statusCode).toBe(200);
+
+    const archived = await app.inject({
+      method: 'POST',
+      url: `/api/v1/money-accounts/${account.id}/archive`,
+      headers: auth(),
+    });
+    expect(archived.statusCode).toBe(204);
+
+    const afterArchive = await app.inject({
+      url: `/api/v1/money-accounts/${account.id}`,
+      headers: auth(),
+    });
+    expect(afterArchive.json().archivedAt).not.toBeNull();
+  });
+
+  it('a trigger-rejected posting maps to 422 and commits nothing (BR-19 end-to-end)', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/money-accounts',
+      headers: auth(),
+      payload: { type: 'WALLET', name: 'API Test Empty Wallet' },
+    });
+    const wallet = created.json();
+    createdMoneyAccountIds.push(wallet.id);
+
+    const entriesBefore = await prisma.journalEntry.count();
+
+    // Spending from an empty wallet violates the money-location floor —
+    // Trigger 3 aborts the transaction inside Postgres itself.
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/journal/expense',
+      headers: auth(),
+      payload: {
+        categoryAccountCode: '6200',
+        amount: '50.00',
+        moneyAccountId: wallet.id,
+        description: 'should be rejected',
+      },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(res.json().error.code).toBe('INTEGRITY_RULE_VIOLATION');
+
+    // Nothing leaked through: the rejected posting left zero rows.
+    expect(await prisma.journalEntry.count()).toBe(entriesBefore);
+  });
+
+  it('an unknown moneyAccountId on a posting is a clean 404, never a 500', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/v1/journal/income',
+      headers: auth(),
+      payload: {
+        revenueAccountCode: '4100',
+        amount: '10.00',
+        moneyAccountId: '00000000-0000-7000-8000-000000000000',
+      },
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe('NOT_FOUND');
+  });
+
+  it('GET /dashboard composes snapshot, equity, and runway in one response', async () => {
+    const res = await app.inject({ url: '/api/v1/dashboard', headers: auth() });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.moneySnapshot.totalNetWorth).toMatch(/^-?\d+\.\d{2}$/);
+    expect(body.founderEquity).toHaveLength(2);
+    expect(body.runway).toHaveProperty('runwayMonths');
+  });
+
+  it('GET /journal and /timeline paginate with the standard envelope', async () => {
+    const journal = await app.inject({ url: '/api/v1/journal?limit=5', headers: auth() });
+    expect(journal.statusCode).toBe(200);
+    expect(journal.json()).toHaveProperty('items');
+    expect(journal.json()).toHaveProperty('nextCursor');
+
+    const timeline = await app.inject({ url: '/api/v1/timeline?limit=5', headers: auth() });
+    expect(timeline.statusCode).toBe(200);
+    expect(timeline.json()).toHaveProperty('items');
+  });
+
+  it('GET /reports/trial-balance is balanced', async () => {
+    const res = await app.inject({ url: '/api/v1/reports/trial-balance', headers: auth() });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().balanced).toBe(true);
+  });
+});

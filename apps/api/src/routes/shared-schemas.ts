@@ -1,0 +1,147 @@
+import { AccountType, EquitySubtype, JournalEntryType, MoneyAccountType } from '@prisma/client';
+import { z } from 'zod';
+
+/**
+ * Zod mirrors of the api-contracts DTO interfaces, used as route RESPONSE
+ * schemas. Two jobs, one source of truth with the validator:
+ *  1. They generate the OpenAPI document (fastify-type-provider-zod), so
+ *     the spec documents real response shapes, not hand-maintained prose.
+ *  2. The response serializer enforces them: a field not in the schema is
+ *     stripped from the response — a structural guarantee that a future
+ *     mapper mistake cannot leak a persistence field (e.g. passwordHash)
+ *     to a client.
+ *
+ * Money fields are always strings (fixed 2dp — Architecture §31); the
+ * regex documents and enforces that at the boundary.
+ */
+
+export const MoneyString = z.string().regex(/^-?\d+\.\d{2}$/);
+export const IsoDateString = z.string();
+export const UuidString = z.string().uuid();
+
+export const JournalLineDtoSchema = z.object({
+  id: UuidString,
+  accountId: UuidString,
+  debit: MoneyString,
+  credit: MoneyString,
+  moneyAccountId: UuidString.nullable(),
+  founderId: UuidString.nullable(),
+});
+
+export const JournalEntryDtoSchema = z.object({
+  id: UuidString,
+  referenceNumber: z.string(),
+  entryType: z.nativeEnum(JournalEntryType),
+  entryDate: IsoDateString,
+  serverCreatedAt: IsoDateString,
+  createdByFounderId: UuidString,
+  reason: z.string().nullable(),
+  reversalOfEntryId: UuidString.nullable(),
+  sourceEntryId: UuidString.nullable(),
+  lines: z.array(JournalLineDtoSchema),
+});
+
+export const MoneyAccountDtoSchema = z.object({
+  id: UuidString,
+  type: z.nativeEnum(MoneyAccountType),
+  name: z.string(),
+  balance: MoneyString,
+  archivedAt: IsoDateString.nullable(),
+});
+
+export const AccountSummaryDtoSchema = z.object({
+  id: UuidString,
+  code: z.string(),
+  name: z.string(),
+  type: z.nativeEnum(AccountType),
+  equitySubtype: z.nativeEnum(EquitySubtype).nullable(),
+  founderId: UuidString.nullable(),
+  archivedAt: IsoDateString.nullable(),
+});
+
+export const FounderSummaryDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+});
+
+export const FounderProfileDtoSchema = z.object({
+  founderId: UuidString,
+  founderName: z.string(),
+  capitalBalance: MoneyString,
+  profitShareBalance: MoneyString,
+  totalEquity: MoneyString,
+});
+
+export const TimelineEntryDtoSchema = z.object({
+  id: UuidString,
+  referenceNumber: z.string(),
+  entryType: z.nativeEnum(JournalEntryType),
+  date: IsoDateString,
+  description: z.string(),
+  amount: MoneyString.nullable(),
+  founderId: UuidString.nullable(),
+  reversalOfEntryId: UuidString.nullable(),
+});
+
+export const TrialBalanceDtoSchema = z.object({
+  asOf: IsoDateString,
+  lines: z.array(
+    z.object({
+      accountCode: z.string(),
+      accountName: z.string(),
+      type: z.nativeEnum(AccountType),
+      debitBalance: MoneyString,
+      creditBalance: MoneyString,
+    }),
+  ),
+  totalDebit: MoneyString,
+  totalCredit: MoneyString,
+  balanced: z.boolean(),
+});
+
+const FounderEquityStatementLineDtoSchema = z.object({
+  date: IsoDateString,
+  referenceNumber: z.string(),
+  entryType: z.nativeEnum(JournalEntryType),
+  amount: MoneyString,
+  runningBalance: MoneyString,
+});
+
+export const FounderEquityStatementDtoSchema = z.object({
+  founderId: UuidString,
+  founderName: z.string(),
+  capitalEntries: z.array(FounderEquityStatementLineDtoSchema),
+  profitShareEntries: z.array(FounderEquityStatementLineDtoSchema),
+  closingCapital: MoneyString,
+  closingProfitShare: MoneyString,
+});
+
+export const MoneySnapshotDtoSchema = z.object({
+  moneyLocations: z.array(
+    z.object({
+      moneyAccountId: UuidString,
+      name: z.string(),
+      type: z.nativeEnum(MoneyAccountType),
+      balance: MoneyString,
+    }),
+  ),
+  totalLiquid: MoneyString,
+  totalAssets: MoneyString,
+  totalNetWorth: MoneyString,
+});
+
+export const RunwayDtoSchema = z.object({
+  liquidBalance: MoneyString,
+  avgMonthlyExpense: MoneyString,
+  runwayMonths: z.string().nullable(),
+});
+
+/** Standard cursor-paginated envelope (api-contracts/common.ts). */
+export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
+  return z.object({ items: z.array(item), nextCursor: z.string().nullable() });
+}
+
+export const PaginationQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+  cursor: z.string().optional(),
+});

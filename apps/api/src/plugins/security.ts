@@ -26,6 +26,10 @@ export default fp(async function securityPlugin(app: FastifyInstance) {
     global: true,
   });
 
+  // The plugin surfaces "limit exceeded" by THROWING a FastifyError with
+  // statusCode 429 — the global error handler (plugins/error-handler.ts)
+  // shapes it onto the standard ErrorResponseDto contract like every other
+  // error. No errorResponseBuilder here: exactly one place formats errors.
   await app.register(rateLimit, {
     max: env.RATE_LIMIT_MAX,
     timeWindow: env.RATE_LIMIT_WINDOW,
