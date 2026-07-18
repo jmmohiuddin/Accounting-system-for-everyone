@@ -82,11 +82,10 @@ API SDK (`request()` is the only `fetch()` call site in the app, DTOs sourced fr
 single-flight refresh dedup — see DECISIONS.md), TanStack Query (shared key factory, one worked
 optimistic-update example), Realtime (WebSocket as pure cache-invalidation signal — payload never
 trusted), global UI infrastructure (Toast/Theme/Notification/Confirm providers, QueryBoundary),
-and routing with a platform-verification stub page per domain. 305/305 tests passing (263 backend
-
-- 42 frontend, 0 regressions to either). See CHANGELOG.md (`699f962`, `350ba24`, `975959d`,
-  `e7e2300`, `bd5d148`, `aef6e3b`). Before the first real login, each founder must run
-  `npm run auth:set-password -- "<name>"` once (never performed by an agent, by policy).
+and routing with a platform-verification stub page per domain. 305/305 tests passing total (263
+backend, 42 frontend, 0 regressions to either). See CHANGELOG.md (`699f962`, `350ba24`, `975959d`,
+`e7e2300`, `bd5d148`, `aef6e3b`). Before the first real login, each founder must run
+`npm run auth:set-password -- "<name>"` once (never performed by an agent, by policy).
 
 ## Completed Work
 
