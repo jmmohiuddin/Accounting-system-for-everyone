@@ -65,23 +65,28 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-**Phases 1A, 1B, 1C, and 1D are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) —
-migration applied live, full Service Layer verified, 205 tests. Phase 1B extracted the Repository
-Layer (every Service constructor-injects repository interfaces; zero direct Prisma dependence;
-215 tests, 0 regressions). Phase 1C built the full API platform: request/correlation ids, metrics,
-audit logging, OpenAPI-from-zod, health/liveness/readiness probes; Founder Login (Argon2id,
-CLI-only password setting via `auth:set-password`, refresh-token rotation with replay defense);
-`requireFounder` authorization; 8 controller domains / 25+ endpoints under `/api/v1`, all
-delegating to services with the acting founder always taken from the token. One additive auth
-migration (`a9be1a2`: `founders.password_hash` + `refresh_tokens`) is applied — it touches no
-ledger table. Phase 1D (same day) built a transport-agnostic Event Platform: `Service -> Domain
-Event -> Event Dispatcher -> Event Bus -> Subscribers -> Transport`, with WebSocket rewired as
-just one subscriber (email/push/webhooks/audit-streams/a broker can each be added as one new
-`subscribe()` call, never a service change). `InMemoryEventBus` (publish/subscribe/middleware/
-FIFO/error-isolation/no-replay), a typed 10-event catalog, and post-commit-only publishing from
-three services. 263/263 tests passing. See CHANGELOG.md (`699f962`, `350ba24`, `975959d`,
-`e7e2300`). No UI wiring yet — see the Build Order below. Before the first real login, each
-founder must run `npm run auth:set-password -- "<name>"` once.
+**Phases 1A through 1E are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) — migration
+applied live, full Service Layer verified, 205 tests. Phase 1B extracted the Repository Layer
+(every Service constructor-injects repository interfaces; zero direct Prisma dependence; 215
+tests). Phase 1C built the full API platform: request/correlation ids, metrics, audit logging,
+OpenAPI-from-zod; Founder Login (Argon2id, CLI-only password setting, refresh-token rotation with
+replay defense); `requireFounder` authorization; 8 controller domains / 25+ endpoints. One
+additive auth migration (`a9be1a2`) applied — touches no ledger table. Phase 1D built a
+transport-agnostic Event Platform: `Service -> Domain Event -> Event Dispatcher -> Event Bus ->
+Subscribers -> Transport`, `InMemoryEventBus`, a typed 10-event catalog, post-commit-only
+publishing, WebSocket rewired as one subscriber among future ones. 263/263 tests passing. **Phase
+1E (2026-07-18) built the frontend PLATFORM** — not business pages, per explicit founder scope:
+`React -> Router -> Auth Context -> API SDK -> TanStack Query -> Event Listener -> REST -> API`.
+API SDK (`request()` is the only `fetch()` call site in the app, DTOs sourced from `@nfos/shared`
+— zero duplication), Auth Context (in-memory access token, sessionStorage refresh token,
+single-flight refresh dedup — see DECISIONS.md), TanStack Query (shared key factory, one worked
+optimistic-update example), Realtime (WebSocket as pure cache-invalidation signal — payload never
+trusted), global UI infrastructure (Toast/Theme/Notification/Confirm providers, QueryBoundary),
+and routing with a platform-verification stub page per domain. 305/305 tests passing (263 backend
+
+- 42 frontend, 0 regressions to either). See CHANGELOG.md (`699f962`, `350ba24`, `975959d`,
+  `e7e2300`, `bd5d148`, `aef6e3b`). Before the first real login, each founder must run
+  `npm run auth:set-password -- "<name>"` once (never performed by an agent, by policy).
 
 ## Completed Work
 
@@ -92,8 +97,10 @@ Phase 1A (DB schema + 6 triggers, migration applied and live-verified, the Finan
 Framework, the 12-service Service Layer, 3 Business Layer wrappers, the full API contracts layer —
 all live-verified, frozen as `v1.0.0-phase-1a`), Phase 1B (Repository Layer — 9 repository
 interfaces, one Prisma implementation each, all 12 services rewired via constructor injection, a
-JournalUnitOfWork abstraction preserving JournalPostingService's exact atomicity guarantee). Full
-detail and exact status: PROJECT-STATUS.md.
+JournalUnitOfWork abstraction preserving JournalPostingService's exact atomicity guarantee), Phase
+1C (full API platform incl. Founder Login), Phase 1D (transport-agnostic Event Platform), Phase 1E
+(frontend foundation: SDK, auth, query, realtime, routing, UI infrastructure — no business screens
+yet). Full detail and exact status: PROJECT-STATUS.md.
 
 ## Founder's Full Build Order (given 2026-07-16; both 1A and 1B completed 2026-07-17)
 
@@ -123,8 +130,13 @@ detail and exact status: PROJECT-STATUS.md.
    Every publish happens strictly post-commit; a derived-events subscriber fans primary events
    into `dashboard.changed`/`timeline.changed`. Notification only — clients always refresh
    through the API; WebSocket is never the source of truth (Development Specification §2.4).
-5. **Phase 1E — Web**: connect Dashboard, Journal, Timeline, Founder, Money Accounts, Reports
-   using only the existing Design System. No financial calculations in React — presentation only.
+5. **Phase 1E — Frontend Foundation — DONE (`bd5d148`, `aef6e3b`).** Reframed by the founder from
+   "build UI pages" to "build the frontend platform every future page stands on" — API SDK, Auth
+   Context, TanStack Query, Realtime (invalidation-only), global UI infrastructure, and routing
+   with a platform-verification stub page per domain (Dashboard, Journal, Timeline, Founders,
+   Money Accounts, Reports). Real business screens for each of these are the next task — built
+   from the existing Design System and the query hooks already wired here, no financial
+   calculations in React.
 
 See PROJECT-ROADMAP.md for how this maps onto the original 6-phase plan.
 
@@ -172,4 +184,4 @@ PROJECT-STATUS.md for the current task.
 not replace it.** When in doubt, the Architecture and Development Specification are the actual
 source of truth for _what to build_; this folder is the source of truth for _where things stand_.
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-18

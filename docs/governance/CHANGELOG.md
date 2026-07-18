@@ -7,6 +7,88 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## aef6e3b — 2026-07-18 — `feat(web): build the Phase 1E frontend foundation (SDK, auth, query, realtime, routing)`
+
+Phase 1E complete, reframed per the founder's explicit direction from "build UI pages" to "build
+the frontend platform every future page stands on": `React -> Router -> Auth Context -> API SDK ->
+TanStack Query -> Event Listener -> REST -> API`, matching the founder's architecture diagram
+exactly. No business screens were built — every page delivered is an explicit platform-
+verification stub.
+
+**API SDK** (`apps/web/src/api/`): `request()` in `http.ts` is the only `fetch()` call site in the
+entire app; every domain (auth, founders, money-accounts, accounts, journal — all 10 posting
+actions plus reverse, timeline, reports, financial, dashboard) gets typed functions built on it.
+Cursor-pagination helpers, a multipart upload primitive (ahead of need, mirroring
+`@fastify/multipart` already sitting dormant on the backend). Every DTO comes from `@nfos/shared`
+(companion commit `bd5d148`) — zero hand-duplicated type anywhere in this app.
+
+**Authentication** (`apps/web/src/auth/`): the access token lives in a `ref` only — never React
+state, never any `Storage`. The refresh token lives in `sessionStorage`, not `localStorage` — a
+considered, documented tradeoff (`session-storage.ts`, new DECISIONS.md entry): it satisfies
+"never store a JWT client-side" literally (the refresh token isn't a JWT), bounds an XSS token
+theft's lifetime to the open tab, and enables session restore on reload without changing the
+existing `/auth/refresh` contract (a stop condition Phase 1E's spec forbade touching). Single-
+flight refresh: concurrent 401s collapse into exactly one `/auth/refresh` call — proven by a test
+that fires three concurrent requests and asserts the mock was called once. `ProtectedRoute`
+renders nothing during session restore (no redirect-then-back flash), then gates on session status.
+
+**TanStack Query** (`apps/web/src/query/`): one `QueryClient` (retries only 5xx/network, never
+4xx — a 401 reaching here means silent refresh already failed), a query-key factory shared between
+hooks and realtime invalidation so they can never drift apart, hooks for every domain, and the
+platform's one worked optimistic-update example (archiving a money account) with a tested
+rollback-on-failure path.
+
+**Realtime** (`apps/web/src/realtime/`): WebSocket is a pure cache-invalidation signal — an
+incoming message's `payload` is parsed only to detect malformed messages, never read into any
+state, cache, or prop; only `event.type` drives `queryClient.invalidateQueries()`. REST stays the
+only data source, enforced by design and by test (`use-realtime.test.tsx` asserts the payload
+object never crosses into the invalidation call).
+
+**Global infrastructure**: Toast — a new Radix primitive (`toast.tsx`) matching the existing
+Dialog/Label pattern, documented in DESIGN-SYSTEM.md, with an imperative `toast()` API. Notification
+provider — semantic `notifySuccess`/`notifyError`/`notifyInfo` wrapper, deliberately NOT wired to
+realtime event payloads (would mean trusting WebSocket data for user-facing text). Theme provider
+— light/dark/system, the existing `.dark` class convention, zero new colors. Confirm provider —
+`useConfirm()` promise wrapper over the existing `ConfirmDialog`. `QueryBoundary` — Skeleton on
+loading (Design System's only sanctioned loading shape), Alert on error.
+
+**Routing**: public (`/login`, `/unauthorized`), protected (dashboard/journal/timeline/founders/
+money-accounts/reports, each a platform-verification stub rendering raw JSON — explicitly not a
+business screen), 404 catch-all. Old `App.tsx`/`lib/api-client.ts`/`lib/use-realtime.ts` deleted,
+fully superseded.
+
+**Self-review** confirmed all five founder-specified reject criteria hold: grepped zero `fetch()`
+calls outside `http.ts`/`upload.ts`; zero hand-duplicated `Dto` interfaces (one exception,
+`DashboardDto`, was promoted into `@nfos/shared` rather than left as a local duplicate); zero
+financial computation in any page component; WebSocket payload never read into state (by
+construction and by test); nothing bypasses the SDK.
+
+**Verified:** 29 new frontend tests this round (SDK request/retry/401-single-flight-refresh,
+AuthProvider incl. session restore and logout, ProtectedRoute's three states, optimistic mutation
+incl. rollback, realtime invalidation incl. malformed-message safety) plus the 13 pre-existing —
+**42/42 frontend tests passing**. Backend suite untouched: **263/263 still passing** — Phase 1E's
+explicit requirement. Live-verified in a real browser (dev servers via `.claude/launch.json`): app
+boot, login page render, a real 401 rejected end-to-end (verified via the network request log), a
+protected route correctly redirecting to `/login` for both an unauthenticated visit and an unknown
+URL, DB confirmed pristine throughout — no password was set by this agent (prohibited action: never
+enter a credential into a field), so the full authenticated flow was verified by test/mocking
+rather than a live login.
+
+## bd5d148 — 2026-07-18 — `feat(shared): populate @nfos/shared with canonical DTO/event contracts`
+
+Phase 1E foundation, committed just ahead of the frontend platform itself: every DTO shape
+`apps/api`'s controllers return (founder, money-account, account, journal, timeline, report,
+financial-calculation, plus the auth token response and the Phase 1D event catalog) now has
+exactly one definition in `packages/shared` — using plain string-literal enum mirrors instead of a
+`@prisma/client` dependency, so `apps/web` never needs the backend's generated Prisma client in its
+bundle. `apps/api/src/api-contracts/*.ts` re-export these types instead of declaring them locally
+— a type-only change; the `Prisma.Decimal`/`Date` -> wire-format mapper functions stay in
+`apps/api`, since that conversion is backend-only logic with nothing for the frontend to duplicate.
+Added `ReversalResultDto` + `toReversalResultDto()` (the journal reverse route previously built
+this shape inline) and pointed the route at it — mechanical extraction, identical response schema.
+Both apps now depend on `@nfos/shared` via the existing npm workspace. Zero backend behavior
+change: 263/263 tests still passing, typecheck and lint clean.
+
 ## e7e2300 — 2026-07-17 — `feat(events): build the Phase 1D Event Platform (transport-agnostic)`
 
 Phase 1D complete, reframed per the founder's explicit direction from "implement WebSocket" to

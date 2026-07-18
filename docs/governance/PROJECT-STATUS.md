@@ -33,59 +33,72 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      e7e2300 (HEAD) — working tree CLEAN
+Current Git Commit      aef6e3b (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
-Current Step            Phase 1D COMPLETE. Transport-agnostic Event
-                        Platform live: Service -> Domain Event ->
-                        Event Dispatcher -> Event Bus -> Subscribers
-                        -> Transport. WebSocket is now one subscriber
-                        among future ones (email, push, webhooks,
-                        audit streams, a broker) — adding a transport
-                        is one subscribe() call, never a service
-                        change. InMemoryEventBus: publish/subscribe/
-                        unsubscribe, composable middleware, FIFO
-                        delivery, per-subscriber error isolation, no
-                        replay (best effort by design, per founder
-                        spec). Typed catalog of 10 event types.
-                        Services publish strictly POST-COMMIT
-                        (journal.posted/reversed, money-account.
-                        created/archived, report.generated,
-                        reference-number.assigned, equity.changed); a
-                        derived-events subscriber fans those into
-                        dashboard.changed/timeline.changed.
-Last Completed Task     Phase 1D Event Platform (`e7e2300`). Self-
-                        review confirmed the three founder-specified
-                        stop conditions all hold: zero business logic
-                        in the bus (pure envelope routing), zero
-                        service references WebSocket/realtime
-                        (grepped), and event delivery is fire-and-
-                        forget after commit so ordering can never
-                        affect financial behavior. 18 new tests incl.
-                        a real WebSocket client receiving broadcasts
-                        and a controller-integration test proving an
-                        HTTP mutation produces primary + derived
-                        events on the wire. See CHANGELOG.md for full
+Current Step            Phase 1E Frontend FOUNDATION complete
+                        (platform, not business pages, per explicit
+                        founder scope). React -> Router -> Auth
+                        Context -> API SDK -> TanStack Query -> Event
+                        Listener -> REST -> API, exactly matching the
+                        founder's architecture diagram. API SDK
+                        (src/api/): request() is the only fetch()
+                        call site in the app; typed functions for
+                        every controller domain, all DTOs sourced
+                        from @nfos/shared (zero hand-duplicated
+                        types). Auth: access token in a ref only,
+                        refresh token in sessionStorage (documented
+                        tradeoff, DECISIONS.md), single-flight refresh
+                        dedup (proven by test), ProtectedRoute with no
+                        redirect-flash. TanStack Query: one
+                        QueryClient, shared query-key factory, one
+                        worked optimistic-update example (money-
+                        account archive) with tested rollback.
+                        Realtime: WebSocket is pure cache-invalidation
+                        signal — event.payload never read into state,
+                        only event.type drives invalidateQueries().
+                        Global infra: Toast (new primitive), Theme,
+                        Notification, Confirm providers, QueryBoundary
+                        (Skeleton/Alert). Routing: login, protected
+                        stub pages for every domain (platform
+                        verification only — no real business UI yet),
+                        404, unauthorized.
+Last Completed Task     Phase 1E Frontend Foundation (`aef6e3b`,
+                        shared contracts in `bd5d148`). Self-review
+                        confirmed all five founder-specified reject
+                        criteria hold (grepped): zero fetch() outside
+                        the SDK, zero duplicated DTOs, zero financial
+                        math in any page, WebSocket payload never
+                        trusted, nothing bypasses the SDK. Live-
+                        verified in a real browser: boot, login page,
+                        a real 401 rejected end-to-end, protected-
+                        route redirect for both an unauthenticated
+                        visit and an unknown route — DB left pristine
+                        throughout (no password was set by this
+                        agent, by policy). See CHANGELOG.md for full
                         detail.
-Next Planned Task       Phase 1E — Web (connect Dashboard, Journal,
-                        Timeline, Founder, Money Accounts, Reports
-                        using only the existing Design System; no
-                        financial calculations in React).
+Next Planned Task       Real business screens (Phase 1's remaining
+                        scope / Phase 2+): replace each platform-
+                        verification stub page with actual UI built
+                        from the existing Design System, using the
+                        query hooks and SDK already in place.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
-                        once each before first real login.)
-Test Status             263 passing live (245 baseline + 18 new
-                        event-platform tests, 0 regressions) / 3
+                        once each before first real login — this
+                        agent does not perform that step, by policy.)
+Test Status             305 passing live (263 backend + 42 frontend,
+                        0 regressions to either suite) / 3 backend
                         stress tests under RUN_STRESS_TESTS=1 / 1
                         permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
-                        clean across apps/api + apps/web, including
-                        test/. Lint clean. audit:db / verify:ledger:
-                        6 passed, 1 expected benign warning (no money
-                        accounts in the committed seed by design), 0
-                        failed. DB confirmed pristine after the full
-                        suite (0 test rows of any kind left behind).
+                        clean across apps/api + apps/web + packages/
+                        shared, including test/. Lint clean.
+                        audit:db / verify:ledger: 6 passed, 1
+                        expected benign warning (no money accounts in
+                        the committed seed by design), 0 failed. DB
+                        confirmed pristine after the full suite and
+                        after live browser verification.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -93,7 +106,9 @@ Documentation Status    Current. Per founder directive, only
                         DECISIONS.md still get entries when
                         something concrete happens (a bug found, a
                         decision made), not on a schedule.
-Last Updated Timestamp  2026-07-17
+                        DESIGN-SYSTEM.md updated this round (Toast
+                        primitive, Query Boundary composite).
+Last Updated Timestamp  2026-07-18
 ==================================================
 ```
 
@@ -198,6 +213,21 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   real-transaction rollback test. Self-review caught and fixed one real layering violation (a
   repository importing a Service Layer type — moved the type's canonical home into the
   repository). 10 new tests; 215/215 total, 0 regressions.
+- ✔ **Phase 1C — API platform, incl. Founder Login (`975959d`, migration `a9be1a2`)** — shared
+  infra (correlation ids, metrics, audit log, OpenAPI-from-zod), Argon2id auth with refresh-token
+  rotation and replay defense, `requireFounder` authorization, 8 controller domains / 25+
+  endpoints. 245/245 total, 0 regressions.
+- ✔ **Phase 1D — Event Platform, incl. WebSocket transport (`e7e2300`)** — transport-agnostic
+  `InMemoryEventBus`, typed 10-event catalog, post-commit-only publishing, WebSocket rewired as
+  one subscriber among future ones. 263/263 total, 0 regressions.
+- ✔ **Phase 1E — Frontend Foundation (`bd5d148`, `aef6e3b`)** — the platform every future React
+  page stands on: API SDK, Auth Context (in-memory access token, sessionStorage refresh token,
+  single-flight refresh dedup), TanStack Query (shared key factory, one worked optimistic-update
+  example), Realtime (WebSocket as pure cache-invalidation signal, payload never trusted), global
+  UI infrastructure (Toast, Theme, Notification, Confirm providers, QueryBoundary), and routing
+  (login, protected stub pages per domain, 404, unauthorized) — deliberately no real business
+  screens yet, per explicit founder scope. 305/305 total (263 backend + 42 frontend), 0
+  regressions to either suite.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -205,18 +235,21 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 1E (Web) — not yet started, next task.
+- Real business screens — not yet started, next task. The platform (API SDK, auth, query,
+  realtime, routing, UI infrastructure) is in place; each stub page gets replaced with real UI.
 
 ## Blocked
 
 - None. One operational prerequisite before first real login: each founder runs
-  `npm run auth:set-password -- "<name>"` once (passwords are never set via the API).
+  `npm run auth:set-password -- "<name>"` once (passwords are never set via the API, and never
+  performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Phase 1E — Web (connect Dashboard, Journal, Timeline, Founder, Money Accounts, Reports using
-   only the existing Design System; no financial calculations in React; WebSocket events consumed
-   only as a signal to re-fetch through the REST API, never as data itself).
+1. Real business screens for Dashboard, Journal, Timeline, Founders, Money Accounts, Reports —
+   built from the existing Design System and the query hooks already wired in Phase 1E, replacing
+   each domain's current platform-verification stub. No financial calculations in React; WebSocket
+   events remain only a signal to re-fetch through the REST API, never data itself.
 
 ## Known Issues
 
@@ -237,12 +270,16 @@ that's actually informative:
 | Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
 | Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions |
 | Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions |
-| Phase 1E, Phase 2-6                                   | Not started (0%)                        |
+| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions |
+| Real business screens (rest of Phase 1 / Phase 2-6)   | Not started (0%)                        |
 
 ---
 
-**Last Updated:** 2026-07-17 (this session — Phase 1D Event Platform built and verified:
-transport-agnostic InMemoryEventBus (publish/subscribe/middleware/FIFO/error-isolation/no-replay),
-typed 10-event catalog, post-commit-only publishing from 3 services, a derived-events subscriber
-for dashboard/timeline, WebSocket rewired as one bus subscriber among future ones, 18 new tests
-incl. a real WebSocket client and controller-integration coverage; 263/263 passing)
+**Last Updated:** 2026-07-18 (this session — Phase 1E Frontend Foundation built and verified: API
+SDK (single fetch() call site), Auth Context (in-memory access token, sessionStorage refresh token,
+single-flight refresh dedup), TanStack Query (shared key factory, one worked optimistic-update
+example with tested rollback), Realtime (WebSocket as pure cache-invalidation signal, payload never
+trusted — by design and by test), global UI infrastructure (Toast/Theme/Notification/Confirm
+providers, QueryBoundary), routing (login, protected stub pages, 404, unauthorized). Self-review
+confirmed all five founder reject criteria hold. Live-verified in a real browser. 42 new frontend
+tests, 305/305 total passing, 0 regressions to the 263-test backend suite)

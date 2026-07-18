@@ -331,6 +331,42 @@ decision and its trivial reversibility (drop table + column) were flagged in the
 report for veto.
 **Date:** 2026-07-17
 
+### Frontend token storage: access token in memory, refresh token in sessionStorage
+
+**Decision:** The access token (a JWT) is held only in a React ref, never in component state,
+never in any browser `Storage` — it does not survive a reload. The refresh token (an opaque
+256-bit random, not a JWT) is stored in `sessionStorage`, not `localStorage`
+(`apps/web/src/auth/session-storage.ts`).
+**Reason:** Phase 1E's instruction was explicit — "Never store JWT in localStorage. Keep access
+tokens in memory." — and also required session restore on reload, plus forbade changing the
+existing `/auth/refresh` contract (a stop condition). A pure in-memory refresh token cannot
+survive a reload at all, so "session restore" would be impossible without either persisting the
+refresh token somewhere or having the backend set an httpOnly cookie (a contract change, off the
+table). `sessionStorage` is the considered middle point: it satisfies "never store JWT" literally
+(only a non-JWT opaque token is stored, and only there), bounds a token theft's useful lifetime to
+the open tab (cleared on tab close, unlike `localStorage`), and needs zero backend changes. A
+cookie-based flow would be strictly better and is the natural next step if the backend contract is
+ever revisited.
+**Date:** 2026-07-18
+
+### `packages/shared` becomes the single source of DTO/event contracts (frontend + backend)
+
+**Decision:** `packages/shared/src/` — previously an empty placeholder — now holds every DTO shape
+`apps/api`'s controllers return, plus the Phase 1D event catalog, as plain TypeScript interfaces
+(enums re-declared as string-literal unions, deliberately NOT importing `@prisma/client`).
+`apps/api/src/api-contracts/*.ts` re-export these types instead of declaring them locally;
+`apps/web`'s SDK imports them directly. One exception found during self-review — `DashboardDto`
+was initially declared only in the frontend endpoint file since the backend route builds that
+shape inline with no named export — promoted into `@nfos/shared` too rather than left as the one
+duplicate in the codebase.
+**Reason:** Phase 1E's explicit rule: "Never duplicate DTOs manually. Generate strongly typed API
+functions for every controller." `packages/shared`'s own file header had said since the original
+infra-scaffolding session that "Phase 1 introduces the first real contracts here" — this completes
+already-planned infrastructure, not a new architectural decision. The type-only re-export in
+`api-contracts/` keeps the change additive to `apps/api` (zero behavior change, verified by the
+full 263-test backend suite staying green throughout).
+**Date:** 2026-07-18
+
 ---
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-18
