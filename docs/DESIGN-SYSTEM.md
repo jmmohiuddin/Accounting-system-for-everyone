@@ -110,27 +110,29 @@ Every component listed here exists in the codebase today — this is not an aspi
 
 ### Primitives — `apps/web/src/components/ui/`
 
-| Component      | File                 | Notes                                                                                                                           |
-| -------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Button         | `button.tsx`         | Variants: default, destructive, outline, secondary, ghost, link. Sizes: default, sm, lg, icon.                                  |
-| Card           | `card.tsx`           | `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`                                               |
-| Input          | `input.tsx`          | Always paired with `Label`                                                                                                      |
-| Label          | `label.tsx`          | Radix-based, associates via `htmlFor`                                                                                           |
-| Table          | `table.tsx`          | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption` — see §7 for the "Data Table" pattern |
-| Dialog         | `dialog.tsx`         | Radix-based — the only modal primitive; everything modal is built on this                                                       |
-| Confirm Dialog | `confirm-dialog.tsx` | Built on `Dialog` — the one confirmation pattern for every Architecture BR-07 gated action                                      |
-| Badge          | `badge.tsx`          | Variants: default, secondary, destructive, success, warning, outline                                                            |
-| Alert          | `alert.tsx`          | Variants: default, destructive, warning                                                                                         |
-| Skeleton       | `skeleton.tsx`       | The only loading-placeholder shape (§9)                                                                                         |
+| Component      | File                 | Notes                                                                                                                                                                                                                 |
+| -------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button         | `button.tsx`         | Variants: default, destructive, outline, secondary, ghost, link. Sizes: default, sm, lg, icon.                                                                                                                        |
+| Card           | `card.tsx`           | `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`                                                                                                                                     |
+| Input          | `input.tsx`          | Always paired with `Label`                                                                                                                                                                                            |
+| Label          | `label.tsx`          | Radix-based, associates via `htmlFor`                                                                                                                                                                                 |
+| Table          | `table.tsx`          | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption` — see §7 for the "Data Table" pattern                                                                                       |
+| Dialog         | `dialog.tsx`         | Radix-based — the only modal primitive; everything modal is built on this                                                                                                                                             |
+| Confirm Dialog | `confirm-dialog.tsx` | Built on `Dialog` — the one confirmation pattern for every Architecture BR-07 gated action                                                                                                                            |
+| Badge          | `badge.tsx`          | Variants: default, secondary, destructive, success, warning, outline                                                                                                                                                  |
+| Alert          | `alert.tsx`          | Variants: default, destructive, warning                                                                                                                                                                               |
+| Skeleton       | `skeleton.tsx`       | The only loading-placeholder shape (§9)                                                                                                                                                                               |
+| Toast          | `toast.tsx`          | Radix-based — the only toast/notification primitive. Variants: default, destructive, success (emerald, Badge/Alert's `success` token). Imperative API `use-toast.ts`; rendered once via `toaster.tsx`'s `<Toaster />` |
 
 ### Composites — `apps/web/src/components/`
 
-| Component     | File                | Notes                                                                                       |
-| ------------- | ------------------- | ------------------------------------------------------------------------------------------- |
-| Stat Card     | `stat-card.tsx`     | A single dashboard metric with optional trend — presentational only, no data fetching       |
-| Timeline Item | `timeline-item.tsx` | One Company Timeline row (Architecture §27) — plain language, signed amount, `tabular-nums` |
-| Report Card   | `report-card.tsx`   | One entry in a Reports listing (Architecture §26)                                           |
-| Empty State   | `empty-state.tsx`   | The one "nothing here yet" pattern (§8)                                                     |
+| Component      | File                 | Notes                                                                                                    |
+| -------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
+| Stat Card      | `stat-card.tsx`      | A single dashboard metric with optional trend — presentational only, no data fetching                    |
+| Timeline Item  | `timeline-item.tsx`  | One Company Timeline row (Architecture §27) — plain language, signed amount, `tabular-nums`              |
+| Report Card    | `report-card.tsx`    | One entry in a Reports listing (Architecture §26)                                                        |
+| Empty State    | `empty-state.tsx`    | The one "nothing here yet" pattern (§8)                                                                  |
+| Query Boundary | `query-boundary.tsx` | Standard loading/error/success wrapper for a TanStack Query result — Skeleton on loading, Alert on error |
 
 **Adding a new component:** add it here (with its file path and variant list) in the same commit
 that adds the code. A component that exists in the codebase but not in this table is a process
@@ -226,3 +228,4 @@ When the accountant export pack and report PDFs are built:
 | Date       | Change                                                                                                                                                                                          |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-07-16 | Initial version. Brand-derived color palette, system-ui typography, lucide-react icon rules, and the first 14 components (10 primitives + 4 composites) documented against the actual codebase. |
+| 2026-07-18 | Phase 1E Frontend Foundation: added Toast (primitive) and Query Boundary (composite) — 11 primitives + 5 composites.                                                                            |

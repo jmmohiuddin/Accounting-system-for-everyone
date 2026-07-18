@@ -1,0 +1,41 @@
+import type { JournalListFilters } from '@/api/endpoints/journal.js';
+import type { TimelineFilters } from '@/api/endpoints/timeline.js';
+
+/**
+ * One query-key factory, used by every hook AND by realtime invalidation
+ * (src/query/invalidation.ts) — the single place that knows how a domain's
+ * cache entries are keyed, so a hook and an invalidation call can never
+ * drift out of sync with each other.
+ */
+export const queryKeys = {
+  founders: {
+    all: ['founders'] as const,
+    detail: (id: string) => ['founders', id] as const,
+    profile: (id: string) => ['founders', id, 'profile'] as const,
+  },
+  moneyAccounts: {
+    list: (includeArchived = false) => ['money-accounts', { includeArchived }] as const,
+    detail: (id: string) => ['money-accounts', id] as const,
+  },
+  accounts: {
+    list: (type?: string) => ['accounts', { type }] as const,
+    detail: (code: string) => ['accounts', code] as const,
+  },
+  journal: {
+    list: (filters: JournalListFilters = {}) => ['journal', filters] as const,
+    detail: (id: string) => ['journal', id] as const,
+    byReference: (referenceNumber: string) => ['journal', 'by-reference', referenceNumber] as const,
+  },
+  timeline: {
+    list: (filters: TimelineFilters = {}) => ['timeline', filters] as const,
+  },
+  reports: {
+    trialBalance: ['reports', 'trial-balance'] as const,
+    founderEquity: (founderId: string) => ['reports', 'founder-equity', founderId] as const,
+  },
+  financial: {
+    moneySnapshot: ['financial', 'money-snapshot'] as const,
+    runway: (trailingMonths?: number) => ['financial', 'runway', { trailingMonths }] as const,
+  },
+  dashboard: ['dashboard'] as const,
+};

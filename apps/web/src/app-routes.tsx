@@ -1,0 +1,40 @@
+import { Route, Routes } from 'react-router-dom';
+import { ProtectedRoute } from '@/auth';
+import { AppShell } from '@/components/app-shell.js';
+import { DashboardPage } from '@/pages/dashboard-page.js';
+import { FoundersPage } from '@/pages/founders-page.js';
+import { JournalPage } from '@/pages/journal-page.js';
+import { LoginPage } from '@/pages/login-page.js';
+import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
+import { NotFoundPage } from '@/pages/not-found-page.js';
+import { ReportsPage } from '@/pages/reports-page.js';
+import { TimelinePage } from '@/pages/timeline-page.js';
+import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
+
+/**
+ * The full route tree — public (`/login`, `/unauthorized`), protected
+ * (everything under `<AppShell>`, gated by `<ProtectedRoute>`), and a
+ * catch-all 404. Every protected page here is a Phase 1E platform stub
+ * (see placeholder-page.tsx) — real business screens are later work.
+ */
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/unauthorized" element={<UnauthorizedPage />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppShell />}>
+          <Route index element={<DashboardPage />} />
+          <Route path="journal" element={<JournalPage />} />
+          <Route path="timeline" element={<TimelinePage />} />
+          <Route path="founders" element={<FoundersPage />} />
+          <Route path="money-accounts" element={<MoneyAccountsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+        </Route>
+      </Route>
+
+      <Route path="*" element={<NotFoundPage />} />
+    </Routes>
+  );
+}

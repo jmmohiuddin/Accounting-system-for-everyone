@@ -1,3 +1,4 @@
+import type { DashboardDto } from '@nfos/shared';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -37,7 +38,7 @@ export default async function dashboardRoutes(app: FastifyInstance) {
         },
       },
     },
-    async () => {
+    async (): Promise<DashboardDto> => {
       const [moneySnapshot, founderEquity, runway] = await Promise.all([
         financialCalculationService.getMoneySnapshot(),
         balanceEngine.getAllFounderEquity(),

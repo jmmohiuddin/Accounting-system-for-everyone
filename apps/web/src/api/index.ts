@@ -1,0 +1,20 @@
+/**
+ * The API SDK — the only way this app talks to the backend. Every typed
+ * function here is built on `request()` (http.ts); no React component may
+ * call `fetch()` or construct a URL directly (Phase 1E platform rule).
+ */
+
+export { ApiError, isAuthenticationError } from './errors.js';
+export { configureAuth, getAuthHooks, request, buildQueryString, type AuthHooks } from './http.js';
+export { apiUpload } from './upload.js';
+export type { CursorPaginationParams, PaginatedResponseDto } from './pagination.js';
+
+export * as authApi from './endpoints/auth.js';
+export * as foundersApi from './endpoints/founders.js';
+export * as moneyAccountsApi from './endpoints/money-accounts.js';
+export * as accountsApi from './endpoints/accounts.js';
+export * as journalApi from './endpoints/journal.js';
+export * as timelineApi from './endpoints/timeline.js';
+export * as reportsApi from './endpoints/reports.js';
+export * as financialApi from './endpoints/financial.js';
+export * as dashboardApi from './endpoints/dashboard.js';
