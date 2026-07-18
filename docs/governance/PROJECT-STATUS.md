@@ -33,61 +33,56 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      aef6e3b (HEAD) — working tree CLEAN
+Current Git Commit      5769cf3 (HEAD) — working tree CLEAN
 Current Branch          master
-Current Phase           Phase 1 ("Ledger Foundation, Security
-                        Shell & Correct Founder Equity")
-Current Step            Phase 1E Frontend FOUNDATION complete
-                        (platform, not business pages, per explicit
-                        founder scope). React -> Router -> Auth
-                        Context -> API SDK -> TanStack Query -> Event
-                        Listener -> REST -> API, exactly matching the
-                        founder's architecture diagram. API SDK
-                        (src/api/): request() is the only fetch()
-                        call site in the app; typed functions for
-                        every controller domain, all DTOs sourced
-                        from @nfos/shared (zero hand-duplicated
-                        types). Auth: access token in a ref only,
-                        refresh token in sessionStorage (documented
-                        tradeoff, DECISIONS.md), single-flight refresh
-                        dedup (proven by test), ProtectedRoute with no
-                        redirect-flash. TanStack Query: one
-                        QueryClient, shared query-key factory, one
-                        worked optimistic-update example (money-
-                        account archive) with tested rollback.
-                        Realtime: WebSocket is pure cache-invalidation
-                        signal — event.payload never read into state,
-                        only event.type drives invalidateQueries().
-                        Global infra: Toast (new primitive), Theme,
-                        Notification, Confirm providers, QueryBoundary
-                        (Skeleton/Alert). Routing: login, protected
-                        stub pages for every domain (platform
-                        verification only — no real business UI yet),
-                        404, unauthorized.
-Last Completed Task     Phase 1E Frontend Foundation (`aef6e3b`,
-                        shared contracts in `bd5d148`). Self-review
-                        confirmed all five founder-specified reject
-                        criteria hold (grepped): zero fetch() outside
-                        the SDK, zero duplicated DTOs, zero financial
-                        math in any page, WebSocket payload never
-                        trusted, nothing bypasses the SDK. Live-
-                        verified in a real browser: boot, login page,
-                        a real 401 rejected end-to-end, protected-
-                        route redirect for both an unauthenticated
-                        visit and an unknown route — DB left pristine
-                        throughout (no password was set by this
-                        agent, by policy). See CHANGELOG.md for full
-                        detail.
-Next Planned Task       Real business screens (Phase 1's remaining
-                        scope / Phase 2+): replace each platform-
-                        verification stub page with actual UI built
-                        from the existing Design System, using the
-                        query hooks and SDK already in place.
+Current Phase           Phase 2 ("Build the actual N-FOS product") —
+                        implementation order: Dashboard -> Journal
+                        Workspace -> Money Accounts -> Chart of
+                        Accounts -> Timeline -> Financial Reports ->
+                        Founder Settings.
+Current Step            Module 1 (Dashboard) COMPLETE — the first
+                        real business screen built on the Phase 1E
+                        platform. Four presentational widgets (Money
+                        Snapshot, Founder Equity, Runway, Recent
+                        Activity), each props-in/no-fetch, each with
+                        its own honest empty state (Runway shows "Not
+                        enough history yet" rather than fabricate a
+                        number). Page composes two independent
+                        QueryBoundary regions (dashboard summary,
+                        recent timeline) so one failing doesn't blank
+                        the other. All figures backend-computed
+                        (GET /dashboard, GET /timeline) — zero
+                        financial calculation in React. Found and
+                        fixed a real responsive bug in the shared
+                        AppShell nav (pre-existing Phase 1E chrome,
+                        never before exercised at mobile width):
+                        header now wraps, nav scrolls horizontally.
+Last Completed Task     Dashboard module (`5769cf3`). 27 new frontend
+                        tests (69/69 frontend total, 263/263 backend
+                        untouched). Live-verified in a real
+                        authenticated browser session (session
+                        restored via a refresh token minted directly
+                        through AuthServiceImpl, never a password, per
+                        policy) against the real backend: correct
+                        render, zero fabricated figures, zero console
+                        errors. Responsive verified clean (no
+                        horizontal overflow) at 375/768/1280px.
+                        Accessibility reviewed: h1->h2->h3 heading
+                        hierarchy, aria-labelledby'd sections,
+                        aria-hidden decorative icons, focus-visible
+                        ring on interactive links. Both verification
+                        refresh tokens explicitly revoked afterward.
+                        See CHANGELOG.md for full detail.
+Next Planned Task       Module 2 — Journal Workspace: the second
+                        module in the founder's stated implementation
+                        order, built the same way (existing Design
+                        System + query hooks + SDK only, no backend
+                        contract changes, no financial math in React).
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
                         agent does not perform that step, by policy.)
-Test Status             305 passing live (263 backend + 42 frontend,
+Test Status             332 passing live (263 backend + 69 frontend,
                         0 regressions to either suite) / 3 backend
                         stress tests under RUN_STRESS_TESTS=1 / 1
                         permanent-write API suite under
@@ -98,7 +93,8 @@ Test Status             305 passing live (263 backend + 42 frontend,
                         expected benign warning (no money accounts in
                         the committed seed by design), 0 failed. DB
                         confirmed pristine after the full suite and
-                        after live browser verification.
+                        after live browser verification (both
+                        verification-only refresh tokens revoked).
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -106,8 +102,10 @@ Documentation Status    Current. Per founder directive, only
                         DECISIONS.md still get entries when
                         something concrete happens (a bug found, a
                         decision made), not on a schedule.
-                        DESIGN-SYSTEM.md updated this round (Toast
-                        primitive, Query Boundary composite).
+                        DESIGN-SYSTEM.md not touched this round — the
+                        Dashboard widgets are page-specific composites
+                        under components/dashboard/, not new reusable
+                        Design System primitives.
 Last Updated Timestamp  2026-07-18
 ==================================================
 ```
@@ -228,6 +226,11 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   (login, protected stub pages per domain, 404, unauthorized) — deliberately no real business
   screens yet, per explicit founder scope. 305/305 total (263 backend + 42 frontend), 0
   regressions to either suite.
+- ✔ **Phase 2 Module 1 — Dashboard (`5769cf3`)** — the first real business screen: Money Snapshot,
+  Founder Equity, Runway, Recent Activity widgets, all backend-computed, zero financial math in
+  React. Found and fixed a real responsive bug in the shared AppShell nav (mobile horizontal
+  overflow, pre-existing Phase 1E chrome never before exercised at mobile width). 27 new tests,
+  332/332 total (263 backend + 69 frontend), 0 regressions.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -235,8 +238,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Real business screens — not yet started, next task. The platform (API SDK, auth, query,
-  realtime, routing, UI infrastructure) is in place; each stub page gets replaced with real UI.
+- Phase 2 Module 2 — Journal Workspace, next in the founder's stated implementation order
+  (Dashboard -> Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline -> Financial
+  Reports -> Founder Settings). Not yet started.
 
 ## Blocked
 
@@ -246,10 +250,11 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Real business screens for Dashboard, Journal, Timeline, Founders, Money Accounts, Reports —
-   built from the existing Design System and the query hooks already wired in Phase 1E, replacing
-   each domain's current platform-verification stub. No financial calculations in React; WebSocket
-   events remain only a signal to re-fetch through the REST API, never data itself.
+1. Journal Workspace (Phase 2 Module 2) — built from the existing Design System and the query
+   hooks already wired in Phase 1E. No financial calculations in React; WebSocket events remain
+   only a signal to re-fetch through the REST API, never data itself.
+2. Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder Settings — same
+   platform, same constraints, one module completed and verified at a time.
 
 ## Known Issues
 
@@ -263,23 +268,24 @@ same-money-location concurrent-withdrawal race, not directly tested).
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                 | Status                                  |
-| ----------------------------------------------------- | --------------------------------------- |
-| Governance / docs / branding / design system / infra  | Complete                                |
-| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`  |
-| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
-| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions |
-| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions |
-| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions |
-| Real business screens (rest of Phase 1 / Phase 2-6)   | Not started (0%)                        |
+| Scope                                                                                                      | Status                                  |
+| ---------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| Governance / docs / branding / design system / infra                                                       | Complete                                |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer)                                                      | Complete — frozen as `v1.0.0-phase-1a`  |
+| Phase 1B (Repository Layer)                                                                                | Complete — 215/215 tests, 0 regressions |
+| Phase 1C (API platform incl. Founder Login)                                                                | Complete — 245/245 tests, 0 regressions |
+| Phase 1D (Event Platform incl. WebSocket transport)                                                        | Complete — 263/263 tests, 0 regressions |
+| Phase 1E (Frontend Foundation)                                                                             | Complete — 305/305 tests, 0 regressions |
+| Phase 2 Module 1 (Dashboard)                                                                               | Complete — 332/332 tests, 0 regressions |
+| Phase 2 Module 2 (Journal Workspace)                                                                       | Not started                             |
+| Phase 2 Modules 3-7 (Money Accounts / Chart of Accounts / Timeline / Financial Reports / Founder Settings) | Not started                             |
 
 ---
 
-**Last Updated:** 2026-07-18 (this session — Phase 1E Frontend Foundation built and verified: API
-SDK (single fetch() call site), Auth Context (in-memory access token, sessionStorage refresh token,
-single-flight refresh dedup), TanStack Query (shared key factory, one worked optimistic-update
-example with tested rollback), Realtime (WebSocket as pure cache-invalidation signal, payload never
-trusted — by design and by test), global UI infrastructure (Toast/Theme/Notification/Confirm
-providers, QueryBoundary), routing (login, protected stub pages, 404, unauthorized). Self-review
-confirmed all five founder reject criteria hold. Live-verified in a real browser. 42 new frontend
-tests, 305/305 total passing, 0 regressions to the 263-test backend suite)
+**Last Updated:** 2026-07-18 (this session — Phase 2 Module 1, the Dashboard, built and verified:
+four presentational widgets (Money Snapshot, Founder Equity, Runway, Recent Activity) wired through
+the existing SDK/Query/Realtime platform only, all figures backend-computed. Found and fixed a real
+mobile-responsive bug in the shared AppShell nav. 27 new frontend tests, 332/332 total passing
+(263 backend + 69 frontend), 0 regressions. Live-verified in a real authenticated browser session;
+responsive verified at 375/768/1280px; accessibility reviewed. Both verification-only refresh
+tokens explicitly revoked afterward, DB confirmed pristine)

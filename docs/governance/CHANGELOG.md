@@ -7,6 +7,51 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 5769cf3 — 2026-07-18 — `feat(web): build the Dashboard module — first real Phase 2 business screen`
+
+The first real business screen of Phase 2 ("the objective is no longer infrastructure — build the
+actual N-FOS product"), replacing the Phase 1E platform-verification stub. Built strictly on the
+existing platform (Design System, API SDK, Query Layer, Realtime, Auth) — no architecture change,
+no backend contract change.
+
+**Widgets** (`apps/web/src/components/dashboard/`): four presentational, props-in components —
+`MoneySnapshotWidget` (What I Actually Own / Liquid / Company Assets, plus a money-location list),
+`FounderEquityWidget` (per-founder Capital / Profit / Total Equity), `RunwayWidget` (months of
+runway, or an honest "Not enough history yet" instead of a fabricated number when there's no
+expense history — the runway figure itself is always backend-computed, never derived in React),
+`RecentActivityWidget` (last 5 timeline entries, signed/formatted amounts, link to the full
+Timeline page). Every widget has its own empty state; none of them fetch — the page owns all data
+access through `useDashboard()`/`useTimeline()`.
+
+**Display formatting** (`apps/web/src/lib/format-money.ts`): pure string-formatting helpers
+(thousands separators, ৳ symbol, sign, in/out direction) — explicitly display-only, never a
+financial calculation. All monetary values arrive from the backend as fixed 2dp strings; this
+layer never parses them to a float for arithmetic.
+
+**Page composition** (`dashboard-page.tsx`): two independent `QueryBoundary` regions — the
+dashboard summary (snapshot/equity/runway) and recent activity (timeline) load, error, and empty
+independently, so one failing doesn't blank the other.
+
+**Bug found and fixed in shared chrome**: `AppShell`'s header (pre-existing Phase 1E nav, never
+before exercised at mobile viewport width) forced ~624px of horizontal page overflow at 375px
+because neither the header nor the nav wrapped/scrolled. Fixed: nav scrolls horizontally
+(`overflow-x-auto`, `whitespace-nowrap` links), header wraps (`flex-wrap`), founder name hides
+below the `sm` breakpoint. Confirmed zero horizontal overflow at 375/768/1280px after the fix —
+this was the Dashboard module's own responsive verification surfacing a real, previously-untested
+platform bug, not a new module-specific issue.
+
+**Verified:** 27 new frontend tests (`format-money`, all four widgets, page composition incl.
+independent loading/error/empty states) — **69/69 frontend tests passing**, **263/263 backend
+tests untouched**. Typecheck and lint clean. Live-verified in a real authenticated browser session
+— session restored via a refresh token minted directly through `AuthServiceImpl.issueRefreshToken()`
+(same DI path `auth-flow.test.ts` uses), never a password, per policy. Confirmed: correct render
+against the real (empty-seed) backend, zero fabricated figures, zero console errors, responsive at
+mobile/tablet/desktop, accessible heading hierarchy (h1->h2->h3, `aria-labelledby`'d sections,
+`aria-hidden` decorative icons, `focus-visible` ring on the "View all" link). Both refresh tokens
+minted for verification were explicitly revoked afterward; `audit:db`/`verify:ledger` confirm the
+database left pristine (6 passed, 1 expected benign warning — no money accounts in the seed by
+design, 0 failed).
+
 ## aef6e3b — 2026-07-18 — `feat(web): build the Phase 1E frontend foundation (SDK, auth, query, realtime, routing)`
 
 Phase 1E complete, reframed per the founder's explicit direction from "build UI pages" to "build
