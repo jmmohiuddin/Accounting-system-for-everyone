@@ -65,18 +65,23 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-**Phases 1A, 1B, and 1C are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) —
+**Phases 1A, 1B, 1C, and 1D are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) —
 migration applied live, full Service Layer verified, 205 tests. Phase 1B extracted the Repository
 Layer (every Service constructor-injects repository interfaces; zero direct Prisma dependence;
-215 tests, 0 regressions). Phase 1C (same day) built the full API platform: request/correlation
-ids, metrics, audit logging, OpenAPI-from-zod, health/liveness/readiness probes; Founder Login
-(Argon2id, CLI-only password setting via `auth:set-password`, refresh-token rotation with replay
-defense); `requireFounder` authorization; 8 controller domains / 25+ endpoints under `/api/v1`,
-all delegating to services with the acting founder always taken from the token. One additive auth
+215 tests, 0 regressions). Phase 1C built the full API platform: request/correlation ids, metrics,
+audit logging, OpenAPI-from-zod, health/liveness/readiness probes; Founder Login (Argon2id,
+CLI-only password setting via `auth:set-password`, refresh-token rotation with replay defense);
+`requireFounder` authorization; 8 controller domains / 25+ endpoints under `/api/v1`, all
+delegating to services with the acting founder always taken from the token. One additive auth
 migration (`a9be1a2`: `founders.password_hash` + `refresh_tokens`) is applied — it touches no
-ledger table. 245/245 tests passing. See CHANGELOG.md (`699f962`, `350ba24`, `975959d`). No
-WebSocket events, no UI wiring yet — see the Build Order below. Before the first real login,
-each founder must run `npm run auth:set-password -- "<name>"` once.
+ledger table. Phase 1D (same day) built a transport-agnostic Event Platform: `Service -> Domain
+Event -> Event Dispatcher -> Event Bus -> Subscribers -> Transport`, with WebSocket rewired as
+just one subscriber (email/push/webhooks/audit-streams/a broker can each be added as one new
+`subscribe()` call, never a service change). `InMemoryEventBus` (publish/subscribe/middleware/
+FIFO/error-isolation/no-replay), a typed 10-event catalog, and post-commit-only publishing from
+three services. 263/263 tests passing. See CHANGELOG.md (`699f962`, `350ba24`, `975959d`,
+`e7e2300`). No UI wiring yet — see the Build Order below. Before the first real login, each
+founder must run `npm run auth:set-password -- "<name>"` once.
 
 ## Completed Work
 
@@ -110,10 +115,14 @@ detail and exact status: PROJECT-STATUS.md.
    reports, financial, dashboard) with validation, cursor pagination, filtering, OpenAPI
    generated from the same zod schemas, and the consistent `ErrorResponseDto` on every failure
    path. Business logic stayed in the Service Layer; routes are wiring only.
-4. **Phase 1D — WebSocket**: `journal.posted`, `journal.reversed`, `founder.updated`,
-   `equity.updated`, `money-account.updated`, `dashboard.updated`, `timeline.updated`.
-   Notification only — clients always refresh through the API; WebSocket is never the source of
-   truth (Development Specification §2.4).
+4. **Phase 1D — Event Platform — DONE (`e7e2300`).** Reframed by the founder from "implement
+   WebSocket" to "build the internal event architecture WebSocket will use" — a
+   transport-agnostic `InMemoryEventBus` (publish/subscribe/unsubscribe, middleware, FIFO
+   delivery, per-subscriber error isolation, no replay/persistence/retries by explicit spec), a
+   typed catalog of 10 events, and WebSocket rewired as one bus subscriber among future ones.
+   Every publish happens strictly post-commit; a derived-events subscriber fans primary events
+   into `dashboard.changed`/`timeline.changed`. Notification only — clients always refresh
+   through the API; WebSocket is never the source of truth (Development Specification §2.4).
 5. **Phase 1E — Web**: connect Dashboard, Journal, Timeline, Founder, Money Accounts, Reports
    using only the existing Design System. No financial calculations in React — presentation only.
 

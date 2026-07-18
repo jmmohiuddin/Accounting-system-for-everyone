@@ -7,6 +7,46 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## e7e2300 — 2026-07-17 — `feat(events): build the Phase 1D Event Platform (transport-agnostic)`
+
+Phase 1D complete, reframed per the founder's explicit direction from "implement WebSocket" to
+"build the internal event architecture WebSocket will use": `Service -> Domain Event -> Event
+Dispatcher -> Event Bus -> Subscribers -> Transport`, with WebSocket as one subscriber among
+future ones (email, push, webhooks, audit streams, a broker) — a new transport is a new
+`subscribe()` call, never a service change. **Core:** a universal `DomainEvent` envelope (eventId,
+occurredAt, requestId, correlationId, payload, metadata) built by `createEvent()`, which reads an
+AsyncLocalStorage-carried request context so events know which API call caused them without any
+layer below the API knowing HTTP exists. `InMemoryEventBus`: publish/subscribe/unsubscribe,
+composable middleware, FIFO delivery via an internal queue, per-subscriber error isolation (one
+throwing handler never affects others or the publisher), duplicate-suppression middleware, and —
+by explicit spec — no replay, no persistence, no retries, no broker (best effort). A typed
+10-event catalog (`journal.posted/reversed`, `money-account.created/archived`,
+`founder.updated`, `equity.changed`, `reference-number.assigned`, `dashboard.changed`,
+`timeline.changed`, `report.generated`) makes every subscriber type-check against exact payload
+shapes; payloads are minimal identifiers only (never balances/derived figures) — clients always
+reload through REST. **Publishing:** `JournalPostingService`, `MoneyAccountService`,
+`ReportService` publish strictly POST-COMMIT — after their transaction has already resolved, and
+wrapped so a publishing bug can never surface into an already-successful financial operation (a
+`REJECTED` posting is proven, by test, to publish nothing). A `derived-events` subscriber fans
+primary events into `dashboard.changed`/`timeline.changed` as pure event-to-event routing, keeping
+"what the dashboard cares about" out of services that shouldn't know. **WebSocket:** rewired from
+a bespoke broadcaster into a bus subscriber (`bus.subscribe('*', ...)`) — broadcast-only, never a
+source of truth, identical wire behavior to before.
+
+**Self-review against all three founder-specified stop conditions:** confirmed zero business
+logic in the bus (pure envelope routing, no domain concept referenced anywhere in
+`event-bus.ts`), confirmed zero service references WebSocket/realtime (grepped
+`src/services/**`, zero matches), confirmed event ordering cannot affect financial behavior
+(publish is fire-and-forget after commit; no service reads back from the bus).
+
+**Verified:** 18 new tests — Event Bus semantics (multi-subscriber, wildcard, unsubscribe, FIFO
+ordering under async subscribers, no-replay, subscriber-error isolation, middleware chaining,
+duplicate suppression), service-publish tests proving the post-commit-only rule with a real live
+database, a real `ws` client receiving broadcasts over an actual listening server, and a
+controller-integration test proving one HTTP mutation produces both primary and derived events on
+the wire with correlation ids intact. 263/263 tests passing, 0 regressions against the 245
+baseline. Typecheck and lint clean; DB confirmed pristine after the full suite.
+
 ## 975959d — 2026-07-17 — `feat(api): build the Phase 1C API platform (infra, auth, authorization, controllers)`
 
 Phase 1C complete: the API is now the system's permanent public interface. **Shared

@@ -33,49 +33,59 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      975959d (HEAD) — working tree CLEAN
+Current Git Commit      e7e2300 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
-Current Step            Phase 1C COMPLETE. Full API platform live:
-                        Client -> Middleware (request/correlation ids,
-                        security, metrics, audit log) -> Validation
-                        (zod, one schema source for validation AND
-                        OpenAPI) -> Authentication (JWT) ->
-                        Authorization (founder-exists) -> Controllers
-                        (8 domains, 25+ endpoints) -> Services ->
-                        Repositories -> Prisma -> PostgreSQL.
-                        Founder Login shipped: Argon2id passwords
-                        (CLI-set only), refresh-token rotation with
-                        replay defense, logout. One additive auth
-                        migration (password_hash + refresh_tokens)
-                        applied — zero contact with ledger tables.
-Last Completed Task     Phase 1C API platform (`975959d`, migration
-                        `a9be1a2`). Perf verification found and fixed
-                        a real bug: rate-limited requests returned a
-                        500 instead of a contract-shaped 429 (error
-                        handler didn't honor framework 4xx errors).
-                        End-to-end auth flow (login -> refresh ->
-                        replay -> logout) verified live over HTTP;
-                        trigger-rejected posting verified to return
-                        422 with zero committed rows. See
-                        CHANGELOG.md for full detail.
-Next Planned Task       Phase 1D — WebSocket (notification-only
-                        domain events: journal.posted,
-                        equity.updated, etc.) -> 1E (Web).
+Current Step            Phase 1D COMPLETE. Transport-agnostic Event
+                        Platform live: Service -> Domain Event ->
+                        Event Dispatcher -> Event Bus -> Subscribers
+                        -> Transport. WebSocket is now one subscriber
+                        among future ones (email, push, webhooks,
+                        audit streams, a broker) — adding a transport
+                        is one subscribe() call, never a service
+                        change. InMemoryEventBus: publish/subscribe/
+                        unsubscribe, composable middleware, FIFO
+                        delivery, per-subscriber error isolation, no
+                        replay (best effort by design, per founder
+                        spec). Typed catalog of 10 event types.
+                        Services publish strictly POST-COMMIT
+                        (journal.posted/reversed, money-account.
+                        created/archived, report.generated,
+                        reference-number.assigned, equity.changed); a
+                        derived-events subscriber fans those into
+                        dashboard.changed/timeline.changed.
+Last Completed Task     Phase 1D Event Platform (`e7e2300`). Self-
+                        review confirmed the three founder-specified
+                        stop conditions all hold: zero business logic
+                        in the bus (pure envelope routing), zero
+                        service references WebSocket/realtime
+                        (grepped), and event delivery is fire-and-
+                        forget after commit so ordering can never
+                        affect financial behavior. 18 new tests incl.
+                        a real WebSocket client receiving broadcasts
+                        and a controller-integration test proving an
+                        HTTP mutation produces primary + derived
+                        events on the wire. See CHANGELOG.md for full
+                        detail.
+Next Planned Task       Phase 1E — Web (connect Dashboard, Journal,
+                        Timeline, Founder, Money Accounts, Reports
+                        using only the existing Design System; no
+                        financial calculations in React).
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login.)
-Test Status             245 passing live (215 baseline + 30 new API
-                        tests, 0 regressions) / 3 stress tests under
-                        RUN_STRESS_TESTS=1 / 1 permanent-write API
-                        suite under RUN_API_LEDGER_TESTS=1 / 0
-                        failing. Typecheck clean across apps/api +
-                        apps/web, including test/. Lint clean.
-                        audit:db / verify:ledger: 6 passed, 1 expected
-                        benign warning (no money accounts in the
-                        committed seed by design), 0 failed. Perf:
-                        sampled routes avg < 12ms, zero 5xx.
+Test Status             263 passing live (245 baseline + 18 new
+                        event-platform tests, 0 regressions) / 3
+                        stress tests under RUN_STRESS_TESTS=1 / 1
+                        permanent-write API suite under
+                        RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
+                        clean across apps/api + apps/web, including
+                        test/. Lint clean. audit:db / verify:ledger:
+                        6 passed, 1 expected benign warning (no money
+                        accounts in the committed seed by design), 0
+                        failed. DB confirmed pristine after the full
+                        suite (0 test rows of any kind left behind).
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -195,7 +205,7 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 1D (WebSocket) — not yet started, next task.
+- Phase 1E (Web) — not yet started, next task.
 
 ## Blocked
 
@@ -204,10 +214,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Phase 1D — WebSocket (notification-only domain events: journal.posted, journal.reversed,
-   founder.updated, equity.updated, money-account.updated, dashboard.updated, timeline.updated —
-   clients always refresh through the API; WebSocket is never the source of truth).
-2. Phase 1E — Web (existing Design System only, no financial calculations in React).
+1. Phase 1E — Web (connect Dashboard, Journal, Timeline, Founder, Money Accounts, Reports using
+   only the existing Design System; no financial calculations in React; WebSocket events consumed
+   only as a signal to re-fetch through the REST API, never as data itself).
 
 ## Known Issues
 
@@ -227,13 +236,13 @@ that's actually informative:
 | Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`  |
 | Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
 | Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions |
-| Phase 1D (WebSocket)                                  | Not started — next task                 |
+| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions |
 | Phase 1E, Phase 2-6                                   | Not started (0%)                        |
 
 ---
 
-**Last Updated:** 2026-07-17 (this session — Phase 1C API platform built and verified: shared
-infra (correlation ids, metrics, audit log, OpenAPI-from-zod, probes), Founder Login (Argon2id +
-refresh rotation + replay defense, CLI-only password setting), authorization, 8 controller
-domains / 25+ endpoints, one additive auth migration applied, 30 new API tests, one real bug
-(429-as-500) found by perf verification and fixed; 245/245 passing)
+**Last Updated:** 2026-07-17 (this session — Phase 1D Event Platform built and verified:
+transport-agnostic InMemoryEventBus (publish/subscribe/middleware/FIFO/error-isolation/no-replay),
+typed 10-event catalog, post-commit-only publishing from 3 services, a derived-events subscriber
+for dashboard/timeline, WebSocket rewired as one bus subscriber among future ones, 18 new tests
+incl. a real WebSocket client and controller-integration coverage; 263/263 passing)
