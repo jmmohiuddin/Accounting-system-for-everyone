@@ -1,0 +1,90 @@
+import type { JournalEntryType } from '@nfos/shared';
+import type { BadgeProps } from '@/components/ui/badge.js';
+
+/** Plain-language label for every entry type the ledger can produce
+ * (Architecture §7's full type list) — no accounting jargon on screen. */
+const ENTRY_TYPE_LABELS: Record<JournalEntryType, string> = {
+  REVENUE: 'Income',
+  EXPENSE: 'Expense',
+  CAPITAL_CONTRIBUTION: 'Capital Investment',
+  CAPITAL_RETURN: 'Capital Return',
+  PROFIT_ALLOCATION: 'Profit Allocation',
+  LOSS_ALLOCATION: 'Loss Allocation',
+  PROFIT_WITHDRAWAL: 'Profit Withdrawal',
+  FORMAL_EQUITY_ADJUSTMENT: 'Formal Equity Adjustment',
+  TRANSFER: 'Transfer',
+  ASSET_CONVERSION: 'Asset Conversion',
+  FOUNDER_LOAN: 'Founder Loan',
+  FOUNDER_LOAN_REPAYMENT: 'Founder Loan Repayment',
+  OPENING_BALANCE: 'Opening Balance',
+  REVERSAL: 'Reversal',
+};
+
+export function entryTypeLabel(type: JournalEntryType): string {
+  return ENTRY_TYPE_LABELS[type];
+}
+
+const ENTRY_TYPE_BADGE_VARIANT: Record<JournalEntryType, NonNullable<BadgeProps['variant']>> = {
+  REVENUE: 'success',
+  EXPENSE: 'secondary',
+  CAPITAL_CONTRIBUTION: 'success',
+  CAPITAL_RETURN: 'secondary',
+  PROFIT_ALLOCATION: 'outline',
+  LOSS_ALLOCATION: 'outline',
+  PROFIT_WITHDRAWAL: 'secondary',
+  FORMAL_EQUITY_ADJUSTMENT: 'warning',
+  TRANSFER: 'outline',
+  ASSET_CONVERSION: 'secondary',
+  FOUNDER_LOAN: 'warning',
+  FOUNDER_LOAN_REPAYMENT: 'outline',
+  OPENING_BALANCE: 'outline',
+  REVERSAL: 'destructive',
+};
+
+export function entryTypeBadgeVariant(type: JournalEntryType): NonNullable<BadgeProps['variant']> {
+  return ENTRY_TYPE_BADGE_VARIANT[type];
+}
+
+/** Every entry type the New Entry picker can actually post (Phase 1A's
+ * core-ledger scope) — a strict subset of the full `JournalEntryType`
+ * union above, which also contains types only ever produced by the
+ * backend itself (sweeps, reversals, opening balance). */
+export const POSTABLE_ENTRY_TYPES = [
+  'expense',
+  'income',
+  'transfer',
+  'asset-conversion',
+  'capital-investment',
+  'capital-return',
+  'profit-withdrawal',
+  'subscription-payment',
+  'vendor-payment',
+  'client-payment',
+] as const;
+export type PostableEntryType = (typeof POSTABLE_ENTRY_TYPES)[number];
+
+export const POSTABLE_ENTRY_TYPE_LABELS: Record<PostableEntryType, string> = {
+  expense: 'Expense',
+  income: 'Income',
+  transfer: 'Transfer',
+  'asset-conversion': 'Asset Conversion',
+  'capital-investment': 'Capital Investment',
+  'capital-return': 'Capital Return',
+  'profit-withdrawal': 'Profit Withdrawal',
+  'subscription-payment': 'Subscription Payment',
+  'vendor-payment': 'Vendor Payment',
+  'client-payment': 'Client Payment',
+};
+
+export const POSTABLE_ENTRY_TYPE_DESCRIPTIONS: Record<PostableEntryType, string> = {
+  expense: 'Money leaving a Money Location for a business cost.',
+  income: 'Money arriving in a Money Location as revenue.',
+  transfer: 'Move money between two of your own Money Locations.',
+  'asset-conversion': 'Money converted into a non-cash company asset.',
+  'capital-investment': 'A founder puts personal money into the company.',
+  'capital-return': "Return a founder's invested capital (capped by policy).",
+  'profit-withdrawal': "Pay out a founder's share of profit.",
+  'subscription-payment': 'A recurring tool/subscription payment.',
+  'vendor-payment': 'A one-off payment to a named vendor.',
+  'client-payment': 'A payment received from a named client.',
+};

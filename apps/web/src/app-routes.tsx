@@ -4,6 +4,8 @@ import { AppShell } from '@/components/app-shell.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
 import { FoundersPage } from '@/pages/founders-page.js';
 import { JournalPage } from '@/pages/journal-page.js';
+import { JournalDetailPage } from '@/pages/journal-detail-page.js';
+import { JournalNewEntryPage } from '@/pages/journal-new-entry-page.js';
 import { LoginPage } from '@/pages/login-page.js';
 import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
@@ -27,6 +29,8 @@ export function AppRoutes() {
         <Route element={<AppShell />}>
           <Route index element={<DashboardPage />} />
           <Route path="journal" element={<JournalPage />} />
+          <Route path="journal/new" element={<JournalNewEntryPage />} />
+          <Route path="journal/:id" element={<JournalDetailPage />} />
           <Route path="timeline" element={<TimelinePage />} />
           <Route path="founders" element={<FoundersPage />} />
           <Route path="money-accounts" element={<MoneyAccountsPage />} />
