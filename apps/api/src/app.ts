@@ -6,6 +6,7 @@ import auditLogPlugin from './plugins/audit-log.js';
 import authPlugin from './plugins/auth.js';
 import authorizationPlugin from './plugins/authorization.js';
 import errorHandlerPlugin from './plugins/error-handler.js';
+import eventPlatformPlugin from './plugins/event-platform.js';
 import jwtPlugin from './plugins/jwt.js';
 import metricsPlugin from './plugins/metrics.js';
 import openapiPlugin from './plugins/openapi.js';
@@ -60,6 +61,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authorizationPlugin);
   await app.register(openapiPlugin);
   await app.register(websocketPlugin);
+  await app.register(eventPlatformPlugin);
 
   await app.register(healthRoutes, { prefix: '/api/v1' });
   await app.register(authRoutes, { prefix: '/api/v1' });

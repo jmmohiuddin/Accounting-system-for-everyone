@@ -1,5 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { NotFoundError } from '../../errors/AppError.js';
+import { eventBus, type EventPublisher } from '../../events/event-bus.js';
+import { createEvent } from '../../events/event-factory.js';
 import { accountRepository } from '../../repositories/account-repository/account.repository.js';
 import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
@@ -22,6 +24,7 @@ export class ReportServiceImpl implements ReportService {
     private readonly founders: FounderRepository = founderRepository,
     private readonly reports: ReportRepository = reportRepository,
     private readonly balances: BalanceEngine = balanceEngine,
+    private readonly events: EventPublisher = eventBus,
   ) {}
 
   async getTrialBalance(): Promise<TrialBalanceReport> {
@@ -82,6 +85,7 @@ export class ReportServiceImpl implements ReportService {
       }
     }
 
+    this.events.publish(createEvent('report.generated', { reportType: 'trial-balance' }));
     return {
       asOf: new Date(),
       lines,
@@ -114,6 +118,9 @@ export class ReportServiceImpl implements ReportService {
     const capitalEntries = await this.buildStatementLines(capitalAccount.id);
     const profitShareEntries = await this.buildStatementLines(profitShareAccount.id);
 
+    this.events.publish(
+      createEvent('report.generated', { reportType: 'founder-equity-statement' }),
+    );
     return {
       founderId,
       founderName: founder.name,

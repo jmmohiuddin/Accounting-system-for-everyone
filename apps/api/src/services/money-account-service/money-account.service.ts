@@ -1,5 +1,7 @@
 import { generateId } from '../../lib/id.js';
 import { NotFoundError } from '../../errors/AppError.js';
+import { eventBus, type EventPublisher } from '../../events/event-bus.js';
+import { createEvent } from '../../events/event-factory.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
@@ -22,6 +24,7 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
   constructor(
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly balances: BalanceEngine = balanceEngine,
+    private readonly events: EventPublisher = eventBus,
   ) {}
 
   async create(input: CreateMoneyAccountInput): Promise<MoneyAccountWithBalance> {
@@ -31,6 +34,13 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
       type: parsed.type,
       name: parsed.name,
     });
+    this.events.publish(
+      createEvent('money-account.created', {
+        moneyAccountId: account.id,
+        name: account.name,
+        moneyAccountType: account.type,
+      }),
+    );
     return { ...account, balance: await this.balances.getMoneyAccountBalance(account.id) };
   }
 
@@ -58,6 +68,7 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
       throw new NotFoundError(`Money Account ${id} does not exist`);
     }
     await this.moneyAccounts.archive(id);
+    this.events.publish(createEvent('money-account.archived', { moneyAccountId: id }));
   }
 }
 

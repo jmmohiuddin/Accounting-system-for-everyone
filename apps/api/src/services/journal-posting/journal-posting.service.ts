@@ -2,6 +2,8 @@ import { Prisma } from '@prisma/client';
 import { generateId } from '../../lib/id.js';
 import { AppError, ValidationError } from '../../errors/AppError.js';
 import { mapDatabaseError } from '../../errors/LedgerErrors.js';
+import { eventBus, type EventPublisher } from '../../events/event-bus.js';
+import { createEvent } from '../../events/event-factory.js';
 import { journalUnitOfWork } from '../../repositories/journal-unit-of-work/journal-unit-of-work.js';
 import type {
   JournalUnitOfWork,
@@ -39,15 +41,59 @@ import type {
  * service (or a test) can substitute.
  */
 export class JournalPostingServiceImpl implements JournalPostingService {
-  constructor(private readonly unitOfWork: JournalUnitOfWork = journalUnitOfWork) {}
+  constructor(
+    private readonly unitOfWork: JournalUnitOfWork = journalUnitOfWork,
+    private readonly events: EventPublisher = eventBus,
+  ) {}
 
   async post(input: PostJournalEntryInput): Promise<JournalEntryWithLines> {
     validateLines(input.lines);
 
+    let entry: JournalEntryWithLines;
     try {
-      return await this.unitOfWork.runSerializable((ctx) => this.postWithinTransaction(ctx, input));
+      entry = await this.unitOfWork.runSerializable((ctx) =>
+        this.postWithinTransaction(ctx, input),
+      );
     } catch (error) {
       throw rethrowKnownOrMapDatabaseError(error);
+    }
+
+    // POST-COMMIT ONLY: the transaction above has resolved before any
+    // event exists — a rejected/rolled-back posting emits nothing, ever.
+    this.publishPosted(entry);
+    return entry;
+  }
+
+  /** Best-effort event emission — a publishing problem must never surface
+   * into the financial operation that already committed successfully. */
+  private publishPosted(entry: JournalEntryWithLines): void {
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: entry.id,
+          referenceNumber: entry.referenceNumber,
+          entryType: entry.entryType,
+          createdByFounderId: entry.createdByFounderId,
+        }),
+      );
+      this.events.publish(
+        createEvent('reference-number.assigned', {
+          entryId: entry.id,
+          referenceNumber: entry.referenceNumber,
+        }),
+      );
+
+      const equityFounderIds = [
+        ...new Set(entry.lines.flatMap((line) => (line.founderId ? [line.founderId] : []))),
+      ];
+      if (equityFounderIds.length > 0) {
+        this.events.publish(
+          createEvent('equity.changed', { founderIds: equityFounderIds, entryId: entry.id }),
+        );
+      }
+    } catch {
+      // Deliberately swallowed: the bus itself already isolates subscriber
+      // failures; this guards against a bug in event CONSTRUCTION.
     }
   }
 
@@ -117,13 +163,47 @@ export class JournalPostingServiceImpl implements JournalPostingService {
   }
 
   async reverse(input: ReverseJournalEntryInput): Promise<ReversalResult> {
+    let result: ReversalResult;
     try {
-      return await this.unitOfWork.runSerializable((ctx) =>
+      result = await this.unitOfWork.runSerializable((ctx) =>
         this.reverseWithinTransaction(ctx, input),
       );
     } catch (error) {
       throw rethrowKnownOrMapDatabaseError(error);
     }
+
+    // POST-COMMIT ONLY — same rule as post().
+    try {
+      this.events.publish(
+        createEvent('journal.reversed', {
+          originalEntryId: input.originalEntryId,
+          reversalEntryId: result.reversalOfOriginal.id,
+          allocationReversalEntryId: result.reversalOfAllocation?.id ?? null,
+          createdByFounderId: input.createdByFounderId,
+        }),
+      );
+
+      const equityFounderIds = [
+        ...new Set(
+          [
+            ...result.reversalOfOriginal.lines,
+            ...(result.reversalOfAllocation?.lines ?? []),
+          ].flatMap((line) => (line.founderId ? [line.founderId] : [])),
+        ),
+      ];
+      if (equityFounderIds.length > 0) {
+        this.events.publish(
+          createEvent('equity.changed', {
+            founderIds: equityFounderIds,
+            entryId: result.reversalOfOriginal.id,
+          }),
+        );
+      }
+    } catch {
+      // Same best-effort rule as publishPosted.
+    }
+
+    return result;
   }
 
   private async reverseWithinTransaction(

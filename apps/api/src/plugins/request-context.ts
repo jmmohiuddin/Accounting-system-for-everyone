@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import fp from 'fastify-plugin';
+import { enterRequestContext } from '../lib/request-context.js';
 
 /**
  * Request/correlation identity for every request:
@@ -31,6 +32,11 @@ export default fp(async function requestContextPlugin(app: FastifyInstance) {
 
     reply.header('x-request-id', request.id);
     reply.header('x-correlation-id', request.correlationId);
+
+    // Bind the ids to this request's async chain so domain events published
+    // anywhere beneath it (services, post-commit hooks) can stamp them —
+    // without any layer below the API knowing HTTP exists.
+    enterRequestContext({ requestId: request.id, correlationId: request.correlationId });
   });
 });
 
