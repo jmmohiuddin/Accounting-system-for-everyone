@@ -65,6 +65,25 @@ export default async function moneyAccountRoutes(app: FastifyInstance) {
     },
   );
 
+  r.patch(
+    '/money-accounts/:id',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['money-accounts'],
+        summary: 'Rename a Money Location (metadata only -- id, type, and history are untouched)',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        body: z.object({ name: z.string().min(1).max(200) }),
+        response: { 200: MoneyAccountDtoSchema },
+      },
+    },
+    async (request) => {
+      const account = await moneyAccountService.rename(request.params.id, request.body);
+      return toMoneyAccountDto(account);
+    },
+  );
+
   r.post(
     '/money-accounts/:id/archive',
     {

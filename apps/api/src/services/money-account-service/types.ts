@@ -1,5 +1,5 @@
 import type { MoneyAccountType, Prisma } from '@prisma/client';
-import type { CreateMoneyAccountInput } from './schemas.js';
+import type { CreateMoneyAccountInput, RenameMoneyAccountInput } from './schemas.js';
 
 export interface MoneyAccountWithBalance {
   id: string;
@@ -19,4 +19,5 @@ export interface MoneyAccountService {
   list(includeArchived?: boolean): Promise<MoneyAccountWithBalance[]>;
   getById(id: string): Promise<MoneyAccountWithBalance>;
   archive(id: string): Promise<void>;
+  rename(id: string, input: RenameMoneyAccountInput): Promise<MoneyAccountWithBalance>;
 }

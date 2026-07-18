@@ -35,6 +35,11 @@ export interface MoneyAccountArchivedPayload {
   moneyAccountId: string;
 }
 
+export interface MoneyAccountRenamedPayload {
+  moneyAccountId: string;
+  name: string;
+}
+
 export interface FounderUpdatedPayload {
   founderId: string;
   change: 'password-set';
@@ -67,6 +72,7 @@ export interface EventPayloadMap {
   'journal.reversed': JournalReversedPayload;
   'money-account.created': MoneyAccountCreatedPayload;
   'money-account.archived': MoneyAccountArchivedPayload;
+  'money-account.renamed': MoneyAccountRenamedPayload;
   'founder.updated': FounderUpdatedPayload;
   'equity.changed': EquityChangedPayload;
   'reference-number.assigned': ReferenceNumberAssignedPayload;

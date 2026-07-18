@@ -26,6 +26,7 @@ const DASHBOARD_AND_TIMELINE_SOURCES = [
   'journal.reversed',
   'money-account.created',
   'money-account.archived',
+  'money-account.renamed',
 ] as const;
 
 export function registerDerivedEventsSubscriber(bus: EventBus): Subscription[] {

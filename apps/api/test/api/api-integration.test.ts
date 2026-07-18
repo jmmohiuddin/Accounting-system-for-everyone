@@ -67,7 +67,7 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(missing.json().error.code).toBe('NOT_FOUND');
   });
 
-  it('money-account lifecycle: create -> read -> archive', async () => {
+  it('money-account lifecycle: create -> read -> rename -> archive', async () => {
     const created = await app.inject({
       method: 'POST',
       url: '/api/v1/money-accounts',
@@ -85,6 +85,43 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
       headers: auth(),
     });
     expect(fetched.statusCode).toBe(200);
+
+    const renamed = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/money-accounts/${account.id}`,
+      headers: auth(),
+      payload: { name: 'API Integration Test Bank (renamed)' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    const renamedAccount = renamed.json();
+    // Same identity, same balance, same type -- only the name changed.
+    expect(renamedAccount.id).toBe(account.id);
+    expect(renamedAccount.type).toBe(account.type);
+    expect(renamedAccount.balance).toBe(account.balance);
+    expect(renamedAccount.archivedAt).toBeNull();
+    expect(renamedAccount.name).toBe('API Integration Test Bank (renamed)');
+
+    const afterRename = await app.inject({
+      url: `/api/v1/money-accounts/${account.id}`,
+      headers: auth(),
+    });
+    expect(afterRename.json().name).toBe('API Integration Test Bank (renamed)');
+
+    const invalidRename = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/money-accounts/${account.id}`,
+      headers: auth(),
+      payload: { name: '' },
+    });
+    expect(invalidRename.statusCode).toBe(400);
+
+    const renameUnknown = await app.inject({
+      method: 'PATCH',
+      url: '/api/v1/money-accounts/00000000-0000-7000-8000-000000000000',
+      headers: auth(),
+      payload: { name: 'Anything' },
+    });
+    expect(renameUnknown.statusCode).toBe(404);
 
     const archived = await app.inject({
       method: 'POST',

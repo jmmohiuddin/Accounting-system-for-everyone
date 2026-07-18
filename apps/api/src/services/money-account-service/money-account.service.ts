@@ -6,7 +6,12 @@ import { moneyAccountRepository } from '../../repositories/money-account-reposit
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
-import { CreateMoneyAccountSchema, type CreateMoneyAccountInput } from './schemas.js';
+import {
+  CreateMoneyAccountSchema,
+  RenameMoneyAccountSchema,
+  type CreateMoneyAccountInput,
+  type RenameMoneyAccountInput,
+} from './schemas.js';
 import type { MoneyAccountService, MoneyAccountWithBalance } from './types.js';
 
 /**
@@ -69,6 +74,26 @@ export class MoneyAccountServiceImpl implements MoneyAccountService {
     }
     await this.moneyAccounts.archive(id);
     this.events.publish(createEvent('money-account.archived', { moneyAccountId: id }));
+  }
+
+  /**
+   * Metadata-only rename -- `id`, `type`, `archivedAt`, and every
+   * journal_lines row that already references this account are untouched
+   * (same row, same identity, just a new `name`). Balances and the ledger
+   * are never touched by this method; it never calls Balance Engine for
+   * anything but the unchanged live balance the caller expects back.
+   */
+  async rename(id: string, input: RenameMoneyAccountInput): Promise<MoneyAccountWithBalance> {
+    const parsed = RenameMoneyAccountSchema.parse(input);
+    const existing = await this.moneyAccounts.findById(id);
+    if (!existing) {
+      throw new NotFoundError(`Money Account ${id} does not exist`);
+    }
+    const account = await this.moneyAccounts.rename(id, parsed.name);
+    this.events.publish(
+      createEvent('money-account.renamed', { moneyAccountId: account.id, name: account.name }),
+    );
+    return { ...account, balance: await this.balances.getMoneyAccountBalance(account.id) };
   }
 }
 

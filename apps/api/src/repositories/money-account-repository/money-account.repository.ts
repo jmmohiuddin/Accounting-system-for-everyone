@@ -28,6 +28,10 @@ export class PrismaMoneyAccountRepository implements MoneyAccountRepository {
   async archive(id: string): Promise<void> {
     await this.db.moneyAccount.update({ where: { id }, data: { archivedAt: new Date() } });
   }
+
+  async rename(id: string, name: string): Promise<MoneyAccount> {
+    return this.db.moneyAccount.update({ where: { id }, data: { name } });
+  }
 }
 
 export const moneyAccountRepository = new PrismaMoneyAccountRepository();

@@ -24,4 +24,7 @@ export interface MoneyAccountRepository {
   findMany(filter?: MoneyAccountListFilter): Promise<MoneyAccount[]>;
   findById(id: string): Promise<MoneyAccount | null>;
   archive(id: string): Promise<void>;
+  /** Metadata-only rename -- `id`, `type`, `archivedAt`, and every
+   * journal_lines reference are untouched (same row, same identity). */
+  rename(id: string, name: string): Promise<MoneyAccount>;
 }
