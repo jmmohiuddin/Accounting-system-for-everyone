@@ -7,6 +7,65 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## d371e90 — 2026-07-18 — `feat(web): build the Journal Workspace — Phase 2 Module 2`
+
+The second Phase 2 module and the system's primary accounting workflow, built strictly on the
+existing platform — no architecture change, no backend contract change. Every posting endpoint the
+Transaction Engine/Journal Posting Service already exposes (Phase 1A/1C) now has a real screen.
+
+**Journal list** (`journal-page.tsx`): filters (entry type, Money Location, date range), a
+reference-number search (`journal-reference-search.tsx`, hitting the backend's exact-match
+`GET /journal/by-reference/:referenceNumber` — deliberately not a fake full-text search the backend
+doesn't support), forward-only cursor pagination (`components/cursor-pagination.tsx`, a new generic
+composite — the backend returns only `nextCursor`, so the caller keeps a visited-cursor stack for
+"Previous"), and the standard empty/error states.
+
+**Journal detail** (`journal-detail-page.tsx`): reference number, an `EntryTypeBadge` status
+indicator, resolved ledger lines (`journal-lines-table.tsx` resolves `accountId`/`moneyAccountId`/
+`founderId` to names via the existing account/money-account/founder list hooks — pure display
+lookup, no calculation), reversal linkage (a reversal entry links back to what it reversed), and a
+"View in Timeline" link. Reverse is gated behind `ConfirmDialog` and hidden entirely for entries
+that can never be reversed — `entryType === 'REVERSAL'` (BR-02) or `sourceEntryId` set (BR-26, a
+Profit/Loss Allocation sweep must be reversed via its source entry) — a UI-only affordance mirroring
+a rule the backend enforces regardless, never a duplicated source of truth.
+
+**New Entry** (`journal-new-entry-page.tsx` + `components/journal/posting-forms/`): a type picker
+followed by the matching form for all 10 posting kinds the backend supports — Expense, Income,
+Transfer, Asset Conversion, Capital Investment, Capital Return, Profit Withdrawal, Subscription/
+Vendor/Client Payment. Every form is a thin field-collector built from shared, reusable domain
+pickers (`MoneyAccountSelect`, `AccountSelect` scoped by `AccountType`, `FounderSelect`) — zero
+validation logic duplicated from the backend; a rejected posting's `ApiError.message` renders
+verbatim inside the form (`PostingFormShell`), never a fabricated client-side message. Capital
+Investment/Return/Profit Withdrawal share one component (`EquityActionForm`) since the Transaction
+Engine's own schema is identical for all three.
+
+**New Design System primitives**: `Select` (native `<select>`, not a Radix combobox — keyboard and
+mobile support come from the browser itself, not custom widget code) and `Textarea`, both styled to
+match `Input` exactly. Documented in DESIGN-SYSTEM.md in this same commit.
+
+**Verified:** 100 new frontend tests (every posting form, list/detail/new-entry page composition,
+filters, reference search, pagination, entry-type helpers) — **122/122 frontend tests passing**,
+**263/263 backend tests untouched**. Live-verified in a real authenticated browser session (session
+restored via a refresh token minted directly through `AuthServiceImpl`, never a password, per
+policy) against the real backend: posted a real Income (funding a fresh test Money Account) and a
+real Expense, watched a genuine BR-19 floor-rule rejection render correctly _before_ the account was
+funded (not a staged/fake error), reversed the Expense end-to-end and confirmed the resulting
+REVERSAL entry correctly hides its own Reverse button, verified filters/search/pagination against
+the real posted data. Responsive verified clean (no horizontal overflow) at 375/768/1280px.
+Keyboard verified: full Tab order through a 10-field form with no traps, native `<select>` keyboard
+support (a direct consequence of not building a custom dropdown), visible focus rings throughout.
+Investigated one apparent bug during verification — a `ConfirmDialog` left its overlay/content in
+the DOM after closing — and traced it conclusively to `document.visibilityState === 'hidden'` in the
+automated browser tab (Chrome pauses the CSS exit-animation Radix's `Presence` waits on for a
+backgrounded tab); confirmed via `getAnimations()` showing the animation stuck at `currentTime: 0`
+even after `data-state` correctly flipped to `"closed"`. Not a real-world defect — a focused,
+visible browser tab completes the animation normally — so no code change was made. All verification-
+only data cleaned up afterward: the test refresh token revoked, the test Money Account archived
+(DL-01 soft-delete — it cannot be hard-deleted once it has journal history, and correctly so). Three
+journal entries (the Income, the Expense, and its Reversal) remain permanently in the ledger, as
+Architecture BR-02/Trigger 5 requires — their net financial effect is closed out by the reversal
+itself, and `audit:db` confirms the ledger remains balanced and internally consistent.
+
 ## 5769cf3 — 2026-07-18 — `feat(web): build the Dashboard module — first real Phase 2 business screen`
 
 The first real business screen of Phase 2 ("the objective is no longer infrastructure — build the

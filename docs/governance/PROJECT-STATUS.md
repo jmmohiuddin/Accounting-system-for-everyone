@@ -33,68 +33,80 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      5769cf3 (HEAD) — working tree CLEAN
+Current Git Commit      d371e90 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 2 ("Build the actual N-FOS product") —
                         implementation order: Dashboard -> Journal
                         Workspace -> Money Accounts -> Chart of
                         Accounts -> Timeline -> Financial Reports ->
                         Founder Settings.
-Current Step            Module 1 (Dashboard) COMPLETE — the first
-                        real business screen built on the Phase 1E
-                        platform. Four presentational widgets (Money
-                        Snapshot, Founder Equity, Runway, Recent
-                        Activity), each props-in/no-fetch, each with
-                        its own honest empty state (Runway shows "Not
-                        enough history yet" rather than fabricate a
-                        number). Page composes two independent
-                        QueryBoundary regions (dashboard summary,
-                        recent timeline) so one failing doesn't blank
-                        the other. All figures backend-computed
-                        (GET /dashboard, GET /timeline) — zero
-                        financial calculation in React. Found and
-                        fixed a real responsive bug in the shared
-                        AppShell nav (pre-existing Phase 1E chrome,
-                        never before exercised at mobile width):
-                        header now wraps, nav scrolls horizontally.
-Last Completed Task     Dashboard module (`5769cf3`). 27 new frontend
-                        tests (69/69 frontend total, 263/263 backend
-                        untouched). Live-verified in a real
-                        authenticated browser session (session
+Current Step            Module 2 (Journal Workspace) COMPLETE — the
+                        system's primary accounting workflow. Journal
+                        list (filters, reference-number search, cursor
+                        pagination, empty/error states), journal detail
+                        (resolved ledger lines, entry-type status
+                        badge, reversal linkage, Timeline link), and a
+                        New Entry flow covering all 10 backend posting
+                        workflows (Expense, Income, Transfer, Asset
+                        Conversion, Capital Investment/Return, Profit
+                        Withdrawal, Subscription/Vendor/Client
+                        Payment) plus Reverse with a BR-02/BR-26-aware
+                        confirm dialog. Every form only collects and
+                        submits fields; a rejected posting's exact
+                        backend message renders verbatim, never a
+                        fabricated one. Two new Design System
+                        primitives (Select, Textarea — native elements,
+                        so keyboard/mobile support is the browser's own
+                        guarantee, not custom widget code).
+Last Completed Task     Journal Workspace module (`d371e90`). 100 new
+                        frontend tests (122/122 frontend total,
+                        263/263 backend untouched). Live-verified in a
+                        real authenticated browser session (session
                         restored via a refresh token minted directly
                         through AuthServiceImpl, never a password, per
-                        policy) against the real backend: correct
-                        render, zero fabricated figures, zero console
-                        errors. Responsive verified clean (no
-                        horizontal overflow) at 375/768/1280px.
-                        Accessibility reviewed: h1->h2->h3 heading
-                        hierarchy, aria-labelledby'd sections,
-                        aria-hidden decorative icons, focus-visible
-                        ring on interactive links. Both verification
-                        refresh tokens explicitly revoked afterward.
-                        See CHANGELOG.md for full detail.
-Next Planned Task       Module 2 — Journal Workspace: the second
-                        module in the founder's stated implementation
-                        order, built the same way (existing Design
-                        System + query hooks + SDK only, no backend
-                        contract changes, no financial math in React).
+                        policy) against the real backend: posted a real
+                        Income and Expense, watched a genuine BR-19
+                        rejection render correctly before the test
+                        account was funded, reversed an entry end-to-
+                        end (BR-02 correctly hid Reverse on the
+                        resulting REVERSAL entry), verified filters/
+                        search/pagination against real data. Responsive
+                        verified clean at 375/768/1280px. Keyboard
+                        verified: full Tab order through a 10-field
+                        form with no traps, visible focus rings
+                        throughout. See CHANGELOG.md for full detail.
+Next Planned Task       Module 3 — Money Accounts: the third module in
+                        the founder's stated implementation order,
+                        built the same way (existing Design System +
+                        query hooks + SDK only, no backend contract
+                        changes, no financial math in React).
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
                         agent does not perform that step, by policy.)
-Test Status             332 passing live (263 backend + 69 frontend,
+Test Status             385 passing live (263 backend + 122 frontend,
                         0 regressions to either suite) / 3 backend
                         stress tests under RUN_STRESS_TESTS=1 / 1
                         permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
                         shared, including test/. Lint clean.
-                        audit:db / verify:ledger: 6 passed, 1
-                        expected benign warning (no money accounts in
-                        the committed seed by design), 0 failed. DB
-                        confirmed pristine after the full suite and
-                        after live browser verification (both
-                        verification-only refresh tokens revoked).
+                        audit:db: 6 passed, 1 expected benign warning
+                        (no ACTIVE money accounts — the one created for
+                        this round's live verification was archived
+                        afterward per DL-01), 0 failed. Unlike prior
+                        rounds the DB is intentionally no longer at
+                        zero journal entries: live-verifying a real
+                        posting workflow necessarily leaves permanent
+                        rows (Architecture BR-02/Trigger 5 — journal
+                        entries are immutable by design), so 3 clearly-
+                        labeled verification entries (an Income, an
+                        Expense, and its Reversal — net financial
+                        effect closed out) remain in the ledger. This
+                        is expected, correct system behavior, not
+                        leftover test debris; the money account they
+                        reference is archived and the ledger is
+                        confirmed internally consistent by audit:db.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -102,10 +114,11 @@ Documentation Status    Current. Per founder directive, only
                         DECISIONS.md still get entries when
                         something concrete happens (a bug found, a
                         decision made), not on a schedule.
-                        DESIGN-SYSTEM.md not touched this round — the
-                        Dashboard widgets are page-specific composites
-                        under components/dashboard/, not new reusable
-                        Design System primitives.
+                        DESIGN-SYSTEM.md updated this round (Select,
+                        Textarea primitives; Cursor Pagination
+                        composite) — the journal/* components
+                        themselves are page-specific composites, not
+                        new reusable Design System entries.
 Last Updated Timestamp  2026-07-18
 ==================================================
 ```
@@ -231,6 +244,13 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   React. Found and fixed a real responsive bug in the shared AppShell nav (mobile horizontal
   overflow, pre-existing Phase 1E chrome never before exercised at mobile width). 27 new tests,
   332/332 total (263 backend + 69 frontend), 0 regressions.
+- ✔ **Phase 2 Module 2 — Journal Workspace (`d371e90`)** — the system's primary accounting
+  workflow: journal list (filters, reference-number search, cursor pagination), journal detail
+  (resolved ledger lines, reversal linkage, status badge), and a New Entry flow covering all 10
+  backend posting workflows plus Reverse with a BR-02/BR-26-aware confirm dialog. Every backend
+  rejection renders verbatim; zero business logic duplicated in React. Two new Design System
+  primitives (Select, Textarea — native elements). 100 new tests, 385/385 total (263 backend + 122
+  frontend), 0 regressions.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -238,9 +258,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 2 Module 2 — Journal Workspace, next in the founder's stated implementation order
-  (Dashboard -> Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline -> Financial
-  Reports -> Founder Settings). Not yet started.
+- Phase 2 Module 3 — Money Accounts, next in the founder's stated implementation order (Dashboard
+  -> Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline -> Financial Reports ->
+  Founder Settings). Not yet started.
 
 ## Blocked
 
@@ -250,11 +270,11 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Journal Workspace (Phase 2 Module 2) — built from the existing Design System and the query
-   hooks already wired in Phase 1E. No financial calculations in React; WebSocket events remain
-   only a signal to re-fetch through the REST API, never data itself.
-2. Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder Settings — same
-   platform, same constraints, one module completed and verified at a time.
+1. Money Accounts (Phase 2 Module 3) — built from the existing Design System and the query hooks
+   already wired in Phase 1E. No financial calculations in React; WebSocket events remain only a
+   signal to re-fetch through the REST API, never data itself.
+2. Chart of Accounts, Timeline, Financial Reports, Founder Settings — same platform, same
+   constraints, one module completed and verified at a time.
 
 ## Known Issues
 
@@ -277,15 +297,17 @@ that's actually informative:
 | Phase 1D (Event Platform incl. WebSocket transport)                                                        | Complete — 263/263 tests, 0 regressions |
 | Phase 1E (Frontend Foundation)                                                                             | Complete — 305/305 tests, 0 regressions |
 | Phase 2 Module 1 (Dashboard)                                                                               | Complete — 332/332 tests, 0 regressions |
-| Phase 2 Module 2 (Journal Workspace)                                                                       | Not started                             |
+| Phase 2 Module 2 (Journal Workspace)                                                                       | Complete — 385/385 tests, 0 regressions |
 | Phase 2 Modules 3-7 (Money Accounts / Chart of Accounts / Timeline / Financial Reports / Founder Settings) | Not started                             |
 
 ---
 
-**Last Updated:** 2026-07-18 (this session — Phase 2 Module 1, the Dashboard, built and verified:
-four presentational widgets (Money Snapshot, Founder Equity, Runway, Recent Activity) wired through
-the existing SDK/Query/Realtime platform only, all figures backend-computed. Found and fixed a real
-mobile-responsive bug in the shared AppShell nav. 27 new frontend tests, 332/332 total passing
-(263 backend + 69 frontend), 0 regressions. Live-verified in a real authenticated browser session;
-responsive verified at 375/768/1280px; accessibility reviewed. Both verification-only refresh
-tokens explicitly revoked afterward, DB confirmed pristine)
+**Last Updated:** 2026-07-18 (this session — Phase 2 Module 2, the Journal Workspace, built and
+verified: journal list/detail/New Entry covering all 10 backend posting workflows plus Reverse, two
+new Design System primitives (Select, Textarea). 100 new frontend tests, 385/385 total passing
+(263 backend + 122 frontend), 0 regressions. Live-verified in a real authenticated browser session —
+posted, reversed, filtered, and searched real entries against the real backend; responsive verified
+at 375/768/1280px; keyboard-only Tab order verified end to end. Verification refresh token revoked
+afterward; the one Money Account created to fund test postings was archived per DL-01 — the 3
+resulting journal entries remain, as they must (Architecture BR-02/Trigger 5: journal entries are
+permanent), net financial effect closed out by the Reverse test itself)

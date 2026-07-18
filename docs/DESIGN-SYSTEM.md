@@ -115,6 +115,8 @@ Every component listed here exists in the codebase today — this is not an aspi
 | Button         | `button.tsx`         | Variants: default, destructive, outline, secondary, ghost, link. Sizes: default, sm, lg, icon.                                                                                                                        |
 | Card           | `card.tsx`           | `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, `CardFooter`                                                                                                                                     |
 | Input          | `input.tsx`          | Always paired with `Label`                                                                                                                                                                                            |
+| Select         | `select.tsx`         | Native `<select>`, styled to match `Input` — deliberately not a Radix combobox, so keyboard/mobile support comes from the browser itself                                                                              |
+| Textarea       | `textarea.tsx`       | Matches `Input`'s exact border/focus/disabled treatment; for multi-line fields (e.g. a reversal reason)                                                                                                               |
 | Label          | `label.tsx`          | Radix-based, associates via `htmlFor`                                                                                                                                                                                 |
 | Table          | `table.tsx`          | `Table`, `TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`, `TableCaption` — see §7 for the "Data Table" pattern                                                                                       |
 | Dialog         | `dialog.tsx`         | Radix-based — the only modal primitive; everything modal is built on this                                                                                                                                             |
@@ -126,13 +128,14 @@ Every component listed here exists in the codebase today — this is not an aspi
 
 ### Composites — `apps/web/src/components/`
 
-| Component      | File                 | Notes                                                                                                    |
-| -------------- | -------------------- | -------------------------------------------------------------------------------------------------------- |
-| Stat Card      | `stat-card.tsx`      | A single dashboard metric with optional trend — presentational only, no data fetching                    |
-| Timeline Item  | `timeline-item.tsx`  | One Company Timeline row (Architecture §27) — plain language, signed amount, `tabular-nums`              |
-| Report Card    | `report-card.tsx`    | One entry in a Reports listing (Architecture §26)                                                        |
-| Empty State    | `empty-state.tsx`    | The one "nothing here yet" pattern (§8)                                                                  |
-| Query Boundary | `query-boundary.tsx` | Standard loading/error/success wrapper for a TanStack Query result — Skeleton on loading, Alert on error |
+| Component         | File                    | Notes                                                                                                                                   |
+| ----------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Stat Card         | `stat-card.tsx`         | A single dashboard metric with optional trend — presentational only, no data fetching                                                   |
+| Timeline Item     | `timeline-item.tsx`     | One Company Timeline row (Architecture §27) — plain language, signed amount, `tabular-nums`                                             |
+| Report Card       | `report-card.tsx`       | One entry in a Reports listing (Architecture §26)                                                                                       |
+| Empty State       | `empty-state.tsx`       | The one "nothing here yet" pattern (§8)                                                                                                 |
+| Query Boundary    | `query-boundary.tsx`    | Standard loading/error/success wrapper for a TanStack Query result — Skeleton on loading, Alert on error                                |
+| Cursor Pagination | `cursor-pagination.tsx` | Previous/Next controls for any cursor-paginated list; the caller keeps the visited-cursor stack (the backend returns only `nextCursor`) |
 
 **Adding a new component:** add it here (with its file path and variant list) in the same commit
 that adds the code. A component that exists in the codebase but not in this table is a process
@@ -229,3 +232,4 @@ When the accountant export pack and report PDFs are built:
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2026-07-16 | Initial version. Brand-derived color palette, system-ui typography, lucide-react icon rules, and the first 14 components (10 primitives + 4 composites) documented against the actual codebase. |
 | 2026-07-18 | Phase 1E Frontend Foundation: added Toast (primitive) and Query Boundary (composite) — 11 primitives + 5 composites.                                                                            |
+| 2026-07-18 | Journal Workspace (Phase 2 Module 2): added Select and Textarea (primitives) and Cursor Pagination (composite) — 13 primitives + 6 composites.                                                  |
