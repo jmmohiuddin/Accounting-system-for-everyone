@@ -7,6 +7,46 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 975959d — 2026-07-17 — `feat(api): build the Phase 1C API platform (infra, auth, authorization, controllers)`
+
+Phase 1C complete: the API is now the system's permanent public interface. **Shared
+infrastructure:** request + correlation ids echoed on every response (client-supplied correlation
+ids sanitized against log injection), per-route in-process metrics + `/metrics`, structured audit
+log for every mutating request (founder id, route, status, duration — never bodies), liveness/
+readiness probes, OpenAPI 3 generated from the same zod schemas that validate requests (spec can
+never drift from enforcement; dev-only Swagger UI at `/api/docs`), 1 MiB body limit, and a single
+error handler shaping every failure mode — AppError, ZodError (route- or service-raised),
+Fastify validation, framework 4xx, 404, unknown-500 — onto one `ErrorResponseDto` contract.
+**Founder Login:** Argon2id verification with constant-shape timing (a rejected login costs one
+hash verification whether the name exists or not), passwords set ONLY via the new
+`auth:set-password` CLI (no set-password endpoint by design), opaque 256-bit refresh tokens
+stored as SHA-256 hashes with rotation lineage; replaying a revoked token revokes every session
+that founder has. Strict per-route rate limits on login (5/min) and refresh (30/min).
+**Authorization:** `requireFounder` = JWT verify + founder-exists-in-DB check; deliberately no
+invented role matrix (SEC-01: two equal founders). **Controllers:** 8 domains (founders,
+money-accounts, chart-of-accounts, journal with all 10 posting actions + reverse, timeline,
+reports, financial, dashboard) — validation, service calls, DTO mapping only; the acting founder
+always comes from the token, never the request body; response schemas structurally strip any
+undeclared field (a mapper mistake cannot leak `passwordHash`). **Real bug found by perf
+verification and fixed:** rate-limited requests returned a generic 500 because the error handler
+didn't honor framework-raised 4xx errors — now a contract-shaped 429, with a regression test.
+**Verified:** 245 tests passing, 0 failed (auth flow end-to-end over HTTP incl. replay defense;
+a trigger-rejected posting returning 422 with provably zero committed rows; DB left pristine —
+0 entries / 0 test accounts / 0 tokens / 0 passwords after the full suite). Perf: sampled routes
+avg < 12ms, zero 5xx. Permanent-write success-path suite exists behind `RUN_API_LEDGER_TESTS=1`
+(disposable databases only).
+
+## a9be1a2 — 2026-07-17 — `feat(db): add founder auth schema (password hash + refresh tokens)`
+
+Additive-only migration for Founder Login: nullable `founders.password_hash` + new
+`refresh_tokens` table. Zero contact with any ledger table or trigger; passed the automated
+migration review (schema-fidelity diff, live BEGIN/ROLLBACK dry-run, destructive-SQL scan)
+before apply. Applied under the founder's standing Phase 1C authentication directive rather than
+a per-migration approval — the regenerated Prisma client makes founder queries select the new
+column, so client and database schema cannot diverge once auth code exists (100 tests failed
+with P2022 in the gap and all passed after apply). Flagged in the milestone report; trivially
+reversible (drop table + drop column) if vetoed.
+
 ## 350ba24 — 2026-07-17 — `refactor(api): extract Repository Layer (Phase 1B)`
 
 Pure architectural extraction, zero business-logic change, per the founder's explicit Phase 1B

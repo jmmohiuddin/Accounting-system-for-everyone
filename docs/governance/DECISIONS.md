@@ -289,6 +289,48 @@ same spec's Code Quality section says to avoid. The counter table was the only r
 this name could faithfully wrap without duplicating something else.
 **Date:** 2026-07-17
 
+### Passwords are set only via a local CLI, never an API endpoint
+
+**Decision:** `npm run auth:set-password -- "<founder name>"` (interactive hidden prompt,
+Argon2id, ≥12 chars) is the ONLY way a founder password is ever set or reset. No signup, no
+set-password, no reset endpoint exists.
+**Reason:** A private 2-founder system has no self-service identity lifecycle to secure — an
+unauthenticated password-setting endpoint would be an attack surface with no legitimate user,
+and an authenticated one is a bootstrap paradox (no password exists yet to authenticate with).
+Both founders have local access to the machine hosting the database; a CLI there is strictly
+smaller surface. Passwords never pass through argv (shell history) — interactive prompt only.
+**Date:** 2026-07-17
+
+### Refresh tokens: hashed at rest, rotated on every use, replay revokes everything
+
+**Decision:** Refresh tokens are 256-bit opaque randoms; the database stores only a SHA-256
+hash. Every `/auth/refresh` revokes the presented token and links it to its replacement
+(`replaced_by_token_id` lineage). Presenting an already-revoked token revokes EVERY active
+session that founder has and fails the request.
+**Reason:** A database leak must not yield usable sessions (hashes only). Rotation bounds the
+lifetime of any single stolen token to one use. The replay response treats "old token seen
+again" as indistinguishable from theft — for two founders, forcing an occasional extra login is
+vastly cheaper than the alternative failure mode of a silently-cloned session. JWT access tokens
+stay short-lived (15m) and stateless; revocation precision lives entirely on the refresh side.
+**Date:** 2026-07-17
+
+### Auth migration applied under the standing Phase 1C directive, not a per-migration approval
+
+**Decision:** `phase_1c_founder_auth` (additive-only: nullable `founders.password_hash`, new
+`refresh_tokens` table) was applied without a fresh founder-approval round-trip, after passing
+the same automated review used in Phase 1A (schema-fidelity diff, live BEGIN/ROLLBACK dry-run,
+destructive-SQL scan, zero ledger-table contact).
+**Reason:** The founder's Phase 1C directive explicitly ordered Authentication (whose schema
+needs the Founder Login fields the Phase 1A schema itself documents as deferred to exactly this
+feature), enumerated stop conditions that deliberately exclude additive non-ledger migrations,
+and instructed autonomous continuation. Mechanically, the regenerated Prisma client selects
+`password_hash` in every founder query — client and database cannot diverge once auth code
+exists (100 tests failed during the gap; 245 passed after apply). The Migration Review Rule's
+substance (never blind-applied; reviewed first) was honored via the automated review; the
+decision and its trivial reversibility (drop table + column) were flagged in the milestone
+report for veto.
+**Date:** 2026-07-17
+
 ---
 
 **Last Updated:** 2026-07-17

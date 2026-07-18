@@ -65,16 +65,18 @@ The five things that matter most if you remember nothing else:
 
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
-**Phase 1A and 1B are both COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) — migration
-applied to a live PostgreSQL instance, full Service Layer verified against it for real, 205 tests
-passing live. Phase 1B (2026-07-17, same day) extracted the Repository Layer: every Service now
-constructor-injects repository interfaces instead of depending on `PrismaClient` directly
-(`Controllers -> Services -> Repository Interfaces -> Repository Implementations -> Prisma ->
-PostgreSQL`) — a pure architectural extraction, zero business-logic change, verified by the full
-existing suite staying green plus 10 new tests (215/215 total, 0 regressions). See CHANGELOG.md
-(`699f962`, `350ba24`) for full detail on both. No API routes, no WebSocket, no UI wiring exists
-yet — see "Founder's Full Build Order" below for what's next. Docker/PostgreSQL is no longer a
-blocker for anything.
+**Phases 1A, 1B, and 1C are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) —
+migration applied live, full Service Layer verified, 205 tests. Phase 1B extracted the Repository
+Layer (every Service constructor-injects repository interfaces; zero direct Prisma dependence;
+215 tests, 0 regressions). Phase 1C (same day) built the full API platform: request/correlation
+ids, metrics, audit logging, OpenAPI-from-zod, health/liveness/readiness probes; Founder Login
+(Argon2id, CLI-only password setting via `auth:set-password`, refresh-token rotation with replay
+defense); `requireFounder` authorization; 8 controller domains / 25+ endpoints under `/api/v1`,
+all delegating to services with the acting founder always taken from the token. One additive auth
+migration (`a9be1a2`: `founders.password_hash` + `refresh_tokens`) is applied — it touches no
+ledger table. 245/245 tests passing. See CHANGELOG.md (`699f962`, `350ba24`, `975959d`). No
+WebSocket events, no UI wiring yet — see the Build Order below. Before the first real login,
+each founder must run `npm run auth:set-password -- "<name>"` once.
 
 ## Completed Work
 
@@ -102,10 +104,12 @@ detail and exact status: PROJECT-STATUS.md.
    full existing suite plus 10 new tests. (Note: an earlier session had considered and rejected a
    repository abstraction as speculative complexity, before the founder explicitly requested it
    here — this later, explicit instruction superseded that earlier reasoning; see DECISIONS.md.)
-3. **Phase 1C — API**: Authentication, Founder, Money Account, Journal, Timeline, Dashboard,
-   Report endpoints. Validation, authorization, pagination, filtering, sorting, OpenAPI
-   compatibility, consistent `ErrorResponseDto` (already built — see `api-contracts/`), full API
-   tests. Business logic stays in the Service Layer; routes are wiring only.
+3. **Phase 1C — API — DONE (`975959d`, migration `a9be1a2`).** Authentication (login/refresh/
+   logout + `auth:set-password` CLI), authorization, and 8 controller domains (founders,
+   money-accounts, chart-of-accounts, journal reads + all 10 posting actions + reverse, timeline,
+   reports, financial, dashboard) with validation, cursor pagination, filtering, OpenAPI
+   generated from the same zod schemas, and the consistent `ErrorResponseDto` on every failure
+   path. Business logic stayed in the Service Layer; routes are wiring only.
 4. **Phase 1D — WebSocket**: `journal.posted`, `journal.reversed`, `founder.updated`,
    `equity.updated`, `money-account.updated`, `dashboard.updated`, `timeline.updated`.
    Notification only — clients always refresh through the API; WebSocket is never the source of

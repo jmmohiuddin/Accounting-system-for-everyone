@@ -33,59 +33,49 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      350ba24 (HEAD) — working tree CLEAN
+Current Git Commit      975959d (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 1 ("Ledger Foundation, Security
                         Shell & Correct Founder Equity")
-Current Step            Phase 1B COMPLETE. Repository Layer extracted:
-                        Controllers -> Services -> Repository
-                        Interfaces -> Repository Implementations ->
-                        Prisma -> PostgreSQL. 9 repository interfaces
-                        (Founder, Account, MoneyAccount, Journal,
-                        JournalLine, FiscalPeriod, Policy,
-                        ReferenceNumber, Report), one Prisma
-                        implementation each. All 12 services rewired
-                        to constructor-inject repositories — zero
-                        Service depends on PrismaClient directly
-                        anymore. JournalPostingService's own
-                        transaction (post/reverse composition, BR-26)
-                        now runs through a JournalUnitOfWork
-                        abstraction, same SERIALIZABLE guarantee,
-                        proven by a real-transaction rollback test.
-                        Pure extraction — business logic unchanged,
-                        verified by the full existing suite staying
-                        green plus 10 new tests.
-Last Completed Task     Phase 1B Repository Layer extraction
-                        (`350ba24`). Self-review (treated as a PR
-                        review) caught and fixed one real layering
-                        violation: the Journal repository initially
-                        imported a type from the Service Layer
-                        (backwards) — moved the type's canonical
-                        definition into the repository instead. Added
-                        10 new tests: contract tests for the two
-                        dormant repositories (FiscalPeriod, Policy)
-                        plus ReferenceNumberRepository, a dependency-
-                        injection test proving two services work with
-                        hand-written in-memory repositories and no
-                        database at all, and a Unit of Work
-                        rollback-atomicity test using a real,
-                        uncontained transaction. See CHANGELOG.md
-                        (`350ba24`) for full detail.
-Next Planned Task       Phase 1C — API (wire the prepared
-                        api-contracts/ into Fastify routes, including
-                        authentication endpoints, over the now
-                        repository-backed Service Layer) -> 1D
-                        (WebSocket) -> 1E (Web).
-Current Blockers        None.
-Test Status             215 passing live (205 Phase 1A baseline + 10
-                        new Phase 1B tests, 0 regressions) / 3 stress
-                        tests pass separately under RUN_STRESS_TESTS=1
-                        (100/1,000/10,000 entries, zero drift) / 0
+Current Step            Phase 1C COMPLETE. Full API platform live:
+                        Client -> Middleware (request/correlation ids,
+                        security, metrics, audit log) -> Validation
+                        (zod, one schema source for validation AND
+                        OpenAPI) -> Authentication (JWT) ->
+                        Authorization (founder-exists) -> Controllers
+                        (8 domains, 25+ endpoints) -> Services ->
+                        Repositories -> Prisma -> PostgreSQL.
+                        Founder Login shipped: Argon2id passwords
+                        (CLI-set only), refresh-token rotation with
+                        replay defense, logout. One additive auth
+                        migration (password_hash + refresh_tokens)
+                        applied — zero contact with ledger tables.
+Last Completed Task     Phase 1C API platform (`975959d`, migration
+                        `a9be1a2`). Perf verification found and fixed
+                        a real bug: rate-limited requests returned a
+                        500 instead of a contract-shaped 429 (error
+                        handler didn't honor framework 4xx errors).
+                        End-to-end auth flow (login -> refresh ->
+                        replay -> logout) verified live over HTTP;
+                        trigger-rejected posting verified to return
+                        422 with zero committed rows. See
+                        CHANGELOG.md for full detail.
+Next Planned Task       Phase 1D — WebSocket (notification-only
+                        domain events: journal.posted,
+                        equity.updated, etc.) -> 1E (Web).
+Current Blockers        None. (One operational prerequisite, not a
+                        blocker: founders must run auth:set-password
+                        once each before first real login.)
+Test Status             245 passing live (215 baseline + 30 new API
+                        tests, 0 regressions) / 3 stress tests under
+                        RUN_STRESS_TESTS=1 / 1 permanent-write API
+                        suite under RUN_API_LEDGER_TESTS=1 / 0
                         failing. Typecheck clean across apps/api +
                         apps/web, including test/. Lint clean.
                         audit:db / verify:ledger: 6 passed, 1 expected
                         benign warning (no money accounts in the
-                        committed seed by design), 0 failed.
+                        committed seed by design), 0 failed. Perf:
+                        sampled routes avg < 12ms, zero 5xx.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -205,17 +195,19 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 1C (API) — not yet started, next task.
+- Phase 1D (WebSocket) — not yet started, next task.
 
 ## Blocked
 
-- None.
+- None. One operational prerequisite before first real login: each founder runs
+  `npm run auth:set-password -- "<name>"` once (passwords are never set via the API).
 
 ## Next Task (in order)
 
-1. Phase 1C — API (wire the already-prepared `api-contracts/` into Fastify routes, including
-   authentication endpoints, over the now repository-backed Service Layer).
-2. Phase 1D — WebSocket (notification-only events). Phase 1E — Web (existing Design System only).
+1. Phase 1D — WebSocket (notification-only domain events: journal.posted, journal.reversed,
+   founder.updated, equity.updated, money-account.updated, dashboard.updated, timeline.updated —
+   clients always refresh through the API; WebSocket is never the source of truth).
+2. Phase 1E — Web (existing Design System only, no financial calculations in React).
 
 ## Known Issues
 
@@ -234,12 +226,14 @@ that's actually informative:
 | Governance / docs / branding / design system / infra  | Complete                                |
 | Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`  |
 | Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
-| Phase 1C (API)                                        | Not started — next task                 |
-| Phase 1D-1E, Phase 2-6                                | Not started (0%)                        |
+| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions |
+| Phase 1D (WebSocket)                                  | Not started — next task                 |
+| Phase 1E, Phase 2-6                                   | Not started (0%)                        |
 
 ---
 
-**Last Updated:** 2026-07-17 (this session — Phase 1B Repository Layer extracted: 9 repository
-interfaces, all 12 services rewired to constructor-injected repositories, JournalUnitOfWork
-preserving the exact atomicity guarantee, one layering violation caught and fixed in self-review,
-215/215 tests passing with 0 regressions)
+**Last Updated:** 2026-07-17 (this session — Phase 1C API platform built and verified: shared
+infra (correlation ids, metrics, audit log, OpenAPI-from-zod, probes), Founder Login (Argon2id +
+refresh rotation + replay defense, CLI-only password setting), authorization, 8 controller
+domains / 25+ endpoints, one additive auth migration applied, 30 new API tests, one real bug
+(429-as-500) found by perf verification and fixed; 245/245 passing)
