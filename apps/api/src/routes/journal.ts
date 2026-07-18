@@ -2,7 +2,7 @@ import { JournalEntryType } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { toJournalEntryDto } from '../api-contracts/journal.js';
+import { toJournalEntryDto, toReversalResultDto } from '../api-contracts/journal.js';
 import { journalPostingService } from '../services/journal-posting/journal-posting.service.js';
 import { journalQueryService } from '../services/journal-query-service/journal-query.service.js';
 import { transactionEngine } from '../services/transaction-engine/transaction-engine.service.js';
@@ -217,12 +217,7 @@ export default async function journalRoutes(app: FastifyInstance) {
         createdByFounderId: request.user.founderId,
         reason: request.body?.reason,
       });
-      return reply.status(201).send({
-        reversalOfOriginal: toJournalEntryDto(result.reversalOfOriginal),
-        reversalOfAllocation: result.reversalOfAllocation
-          ? toJournalEntryDto(result.reversalOfAllocation)
-          : null,
-      });
+      return reply.status(201).send(toReversalResultDto(result));
     },
   );
 }

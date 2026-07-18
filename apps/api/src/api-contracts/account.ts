@@ -1,16 +1,8 @@
-import type { AccountType, EquitySubtype } from '@prisma/client';
+import type { AccountSummaryDto } from '@nfos/shared';
 import type { AccountSummary } from '../services/chart-of-accounts-service/types.js';
 import { toIsoString } from './common.js';
 
-export interface AccountSummaryDto {
-  id: string;
-  code: string;
-  name: string;
-  type: AccountType;
-  equitySubtype: EquitySubtype | null;
-  founderId: string | null;
-  archivedAt: string | null;
-}
+export type { AccountSummaryDto };
 
 export function toAccountSummaryDto(account: AccountSummary): AccountSummaryDto {
   return {

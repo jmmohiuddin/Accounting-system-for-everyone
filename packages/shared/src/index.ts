@@ -1,11 +1,21 @@
 /**
- * Placeholder for shared API contract types (request/response shapes,
- * possibly Zod schemas) consumed by both apps/api and apps/web — and, once
- * built, the Android client's own tooling.
- *
- * Intentionally empty during infrastructure setup. Phase 1 introduces the
- * first real contracts here as the ledger API takes shape, so both sides of
- * the API-first boundary (Development Specification §2.3) stay in sync from
- * a single source instead of drifting.
+ * Shared TypeScript contracts between apps/api and apps/web (and, later,
+ * the Android client's TS-based tooling if any). Types only — no business
+ * logic, no Prisma dependency, no framework dependency. Every DTO shape
+ * an API response can have is defined exactly once here; apps/api's
+ * `api-contracts/` re-exports these for its mapper functions, and
+ * apps/web's SDK imports them directly. Never duplicate a shape by hand
+ * on either side — extend it here first.
  */
-export const SHARED_PACKAGE_READY = true;
+
+export * from './common.js';
+export * from './enums.js';
+export * from './events.js';
+export * from './dto/founder.js';
+export * from './dto/money-account.js';
+export * from './dto/account.js';
+export * from './dto/journal.js';
+export * from './dto/timeline.js';
+export * from './dto/report.js';
+export * from './dto/financial-calculation.js';
+export * from './dto/auth.js';

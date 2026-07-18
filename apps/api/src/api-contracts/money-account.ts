@@ -1,14 +1,8 @@
-import type { MoneyAccountType } from '@prisma/client';
+import type { MoneyAccountDto } from '@nfos/shared';
 import type { MoneyAccountWithBalance } from '../services/money-account-service/types.js';
 import { toIsoString, toMoneyString } from './common.js';
 
-export interface MoneyAccountDto {
-  id: string;
-  type: MoneyAccountType;
-  name: string;
-  balance: string;
-  archivedAt: string | null;
-}
+export type { MoneyAccountDto };
 
 export function toMoneyAccountDto(account: MoneyAccountWithBalance): MoneyAccountDto {
   return {

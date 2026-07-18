@@ -1,4 +1,9 @@
-import type { AccountType, JournalEntryType } from '@prisma/client';
+import type {
+  FounderEquityStatementDto,
+  FounderEquityStatementLineDto,
+  TrialBalanceDto,
+  TrialBalanceLineDto,
+} from '@nfos/shared';
 import type {
   FounderEquityStatement,
   FounderEquityStatementLine,
@@ -7,38 +12,12 @@ import type {
 } from '../services/report-service/types.js';
 import { toIsoString, toMoneyString } from './common.js';
 
-export interface TrialBalanceLineDto {
-  accountCode: string;
-  accountName: string;
-  type: AccountType;
-  debitBalance: string;
-  creditBalance: string;
-}
-
-export interface TrialBalanceDto {
-  asOf: string;
-  lines: TrialBalanceLineDto[];
-  totalDebit: string;
-  totalCredit: string;
-  balanced: boolean;
-}
-
-export interface FounderEquityStatementLineDto {
-  date: string;
-  referenceNumber: string;
-  entryType: JournalEntryType;
-  amount: string;
-  runningBalance: string;
-}
-
-export interface FounderEquityStatementDto {
-  founderId: string;
-  founderName: string;
-  capitalEntries: FounderEquityStatementLineDto[];
-  profitShareEntries: FounderEquityStatementLineDto[];
-  closingCapital: string;
-  closingProfitShare: string;
-}
+export type {
+  FounderEquityStatementDto,
+  FounderEquityStatementLineDto,
+  TrialBalanceDto,
+  TrialBalanceLineDto,
+};
 
 function toTrialBalanceLineDto(line: TrialBalanceLine): TrialBalanceLineDto {
   return {

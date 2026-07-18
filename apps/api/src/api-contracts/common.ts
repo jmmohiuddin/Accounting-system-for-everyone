@@ -1,43 +1,23 @@
 import { Prisma } from '@prisma/client';
+import type {
+  ErrorResponseDto,
+  PaginatedResponseDto,
+  PaginationParamsDto,
+  SortOrder,
+} from '@nfos/shared';
 
 /**
- * Shared response/request contracts for the API layer (Phase 4). Written
- * now, ahead of the API itself, so Phase 4 is mostly wiring these
- * contracts into Fastify routes rather than inventing shapes under time
- * pressure. Every contract here is deliberately plain data (no class
- * instances, no Prisma types) — the one boundary where internal domain
- * shapes (Prisma.Decimal, Date objects) become JSON-safe, framework-
- * agnostic values that a web or future Android client can consume
- * identically (Development Specification §2.3).
+ * Response/request contracts for the API layer. The wire-format TYPES
+ * (`ErrorResponseDto`, pagination shapes, `SortOrder`) live in
+ * `@nfos/shared` — the single definition apps/web's SDK also imports
+ * directly — and are re-exported here unchanged so every existing import
+ * of `from '../api-contracts/common.js'` in this codebase keeps working.
+ * What stays local to apps/api: the mapper functions below, which convert
+ * internal domain shapes (`Prisma.Decimal`, `Date`) into the JSON-safe
+ * wire format `@nfos/shared`'s types describe — that conversion is
+ * backend-only logic, never something the frontend needs to duplicate.
  */
-
-/**
- * Matches the shape already established in
- * apps/api/src/plugins/error-handler.ts (the single, consistent JSON error
- * contract every response uses) — defined here so it's a shared, testable
- * contract rather than a private inline interface duplicated wherever an
- * error response needs describing.
- */
-export interface ErrorResponseDto {
-  error: {
-    code: string;
-    message: string;
-    details?: unknown;
-    requestId: string;
-  };
-}
-
-export type SortOrder = 'asc' | 'desc';
-
-export interface PaginationParamsDto {
-  limit?: number;
-  cursor?: string;
-}
-
-export interface PaginatedResponseDto<T> {
-  items: T[];
-  nextCursor: string | null;
-}
+export type { ErrorResponseDto, PaginatedResponseDto, PaginationParamsDto, SortOrder };
 
 /**
  * Every monetary value crossing the API boundary is a fixed 2-decimal-place

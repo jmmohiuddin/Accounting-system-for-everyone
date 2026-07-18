@@ -1,28 +1,8 @@
-import type { JournalEntryType } from '@prisma/client';
-import type { JournalEntryWithLines } from '../services/journal-posting/types.js';
+import type { JournalEntryDto, JournalLineDto, ReversalResultDto } from '@nfos/shared';
+import type { JournalEntryWithLines, ReversalResult } from '../services/journal-posting/types.js';
 import { toIsoString, toMoneyString } from './common.js';
 
-export interface JournalLineDto {
-  id: string;
-  accountId: string;
-  debit: string;
-  credit: string;
-  moneyAccountId: string | null;
-  founderId: string | null;
-}
-
-export interface JournalEntryDto {
-  id: string;
-  referenceNumber: string;
-  entryType: JournalEntryType;
-  entryDate: string;
-  serverCreatedAt: string;
-  createdByFounderId: string;
-  reason: string | null;
-  reversalOfEntryId: string | null;
-  sourceEntryId: string | null;
-  lines: JournalLineDto[];
-}
+export type { JournalEntryDto, JournalLineDto, ReversalResultDto };
 
 export function toJournalLineDto(line: JournalEntryWithLines['lines'][number]): JournalLineDto {
   return {
@@ -47,5 +27,14 @@ export function toJournalEntryDto(entry: JournalEntryWithLines): JournalEntryDto
     reversalOfEntryId: entry.reversalOfEntryId,
     sourceEntryId: entry.sourceEntryId,
     lines: entry.lines.map(toJournalLineDto),
+  };
+}
+
+export function toReversalResultDto(result: ReversalResult): ReversalResultDto {
+  return {
+    reversalOfOriginal: toJournalEntryDto(result.reversalOfOriginal),
+    reversalOfAllocation: result.reversalOfAllocation
+      ? toJournalEntryDto(result.reversalOfAllocation)
+      : null,
   };
 }
