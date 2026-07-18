@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookText, Plus } from 'lucide-react';
 import { useJournalEntries } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
@@ -25,7 +25,14 @@ function JournalListSkeleton() {
 
 export function JournalPage() {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState<JournalFilterValues>({});
+  const [searchParams] = useSearchParams();
+  // A deep link from Money Accounts ("View in Journal") pre-filters to
+  // that account -- read once on mount, same as any other initial state;
+  // the filter UI itself owns all subsequent changes.
+  const [filters, setFilters] = useState<JournalFilterValues>(() => {
+    const moneyAccountId = searchParams.get('moneyAccountId');
+    return moneyAccountId ? { moneyAccountId } : {};
+  });
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
 

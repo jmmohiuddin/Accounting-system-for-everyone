@@ -19,3 +19,9 @@ export function createMoneyAccount(input: {
 export function archiveMoneyAccount(id: string): Promise<void> {
   return request<void>(`/money-accounts/${id}/archive`, { method: 'POST' });
 }
+
+/** Metadata-only rename -- id, type, archivedAt, and journal history are
+ * untouched. See apps/api/src/services/money-account-service. */
+export function renameMoneyAccount(id: string, name: string): Promise<MoneyAccountDto> {
+  return request<MoneyAccountDto>(`/money-accounts/${id}`, { method: 'PATCH', body: { name } });
+}

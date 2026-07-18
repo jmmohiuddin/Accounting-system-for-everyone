@@ -29,6 +29,29 @@ export function useCreateMoneyAccount() {
   });
 }
 
+export function useRenameMoneyAccount() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      moneyAccountsApi.renameMoneyAccount(id, name),
+    onSuccess: (_data, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: ['money-accounts'] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.moneyAccounts.detail(id) });
+    },
+  });
+}
+
+/** Both `queryKeys.moneyAccounts.list(...)` and `.detail(id)` share the
+ * `'money-accounts'` prefix, so a plain `{queryKey: ['money-accounts']}`
+ * filter matches BOTH -- but only the list entries hold an array; the
+ * detail entry holds a single `MoneyAccountDto`. Filtering on the cached
+ * data's actual shape (not just the key prefix) is what keeps the two
+ * from being confused for each other below. */
+const isMoneyAccountListQuery = (query: {
+  queryKey: readonly unknown[];
+  state: { data: unknown };
+}) => query.queryKey[0] === 'money-accounts' && Array.isArray(query.state.data);
+
 /**
  * The platform's one worked optimistic-update example (Phase 1E spec:
  * "optimistic updates where appropriate"). Archiving is a good fit — it's
@@ -48,15 +71,17 @@ export function useArchiveMoneyAccount() {
       await queryClient.cancelQueries({ queryKey: ['money-accounts'] });
 
       const previousLists = queryClient.getQueriesData<MoneyAccountDto[]>({
-        queryKey: ['money-accounts'],
+        predicate: isMoneyAccountListQuery,
       });
       const previousDetail = queryClient.getQueryData<MoneyAccountDto>(
         queryKeys.moneyAccounts.detail(id),
       );
 
       const archivedAt = new Date().toISOString();
-      queryClient.setQueriesData<MoneyAccountDto[]>({ queryKey: ['money-accounts'] }, (accounts) =>
-        accounts?.map((account) => (account.id === id ? { ...account, archivedAt } : account)),
+      queryClient.setQueriesData<MoneyAccountDto[]>(
+        { predicate: isMoneyAccountListQuery },
+        (accounts) =>
+          accounts?.map((account) => (account.id === id ? { ...account, archivedAt } : account)),
       );
       queryClient.setQueryData<MoneyAccountDto>(queryKeys.moneyAccounts.detail(id), (account) =>
         account ? { ...account, archivedAt } : account,

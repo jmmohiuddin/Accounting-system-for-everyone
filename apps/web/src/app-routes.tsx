@@ -8,6 +8,7 @@ import { JournalDetailPage } from '@/pages/journal-detail-page.js';
 import { JournalNewEntryPage } from '@/pages/journal-new-entry-page.js';
 import { LoginPage } from '@/pages/login-page.js';
 import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
+import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
 import { ReportsPage } from '@/pages/reports-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
@@ -34,6 +35,7 @@ export function AppRoutes() {
           <Route path="timeline" element={<TimelinePage />} />
           <Route path="founders" element={<FoundersPage />} />
           <Route path="money-accounts" element={<MoneyAccountsPage />} />
+          <Route path="money-accounts/:id" element={<MoneyAccountDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
         </Route>
       </Route>

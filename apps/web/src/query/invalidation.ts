@@ -38,6 +38,7 @@ const EVENT_INVALIDATION_MAP: Record<EventType, string[]> = {
   ],
   'money-account.created': ['money-accounts', 'dashboard'],
   'money-account.archived': ['money-accounts', 'dashboard'],
+  'money-account.renamed': ['money-accounts', 'dashboard'],
   'founder.updated': ['founders'],
   'equity.changed': ['founders', 'reports', 'dashboard'],
   'reference-number.assigned': ['journal'],

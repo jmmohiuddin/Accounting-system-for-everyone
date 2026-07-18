@@ -41,11 +41,11 @@ function page(
   return { items, nextCursor };
 }
 
-function renderPage() {
+function renderPage(initialEntries: string[] = ['/journal']) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/journal']}>
+      <MemoryRouter initialEntries={initialEntries}>
         <Routes>
           <Route path="/journal" element={<JournalPage />} />
           <Route path="/journal/new" element={<div>New Entry Page</div>} />
@@ -90,5 +90,19 @@ describe('JournalPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText("Couldn't load this")).toBeInTheDocument());
+  });
+
+  it('a moneyAccountId in the URL (Money Accounts "View in Journal" deep link) pre-filters the list', async () => {
+    listMoneyAccountsMock.mockResolvedValue([
+      { id: 'ma1', type: 'BANK', name: 'Main Bank', balance: '0.00', archivedAt: null },
+    ]);
+    listJournalEntriesMock.mockResolvedValue(page([entry()]));
+    renderPage(['/journal?moneyAccountId=ma1']);
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+    expect(listJournalEntriesMock).toHaveBeenCalledWith(
+      expect.objectContaining({ moneyAccountId: 'ma1' }),
+    );
+    await waitFor(() => expect(screen.getByLabelText('Money Location')).toHaveValue('ma1'));
   });
 });

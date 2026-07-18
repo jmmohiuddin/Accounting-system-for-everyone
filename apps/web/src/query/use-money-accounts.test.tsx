@@ -3,17 +3,26 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { MoneyAccountDto } from '@nfos/shared';
-import { useArchiveMoneyAccount, useMoneyAccounts } from './hooks/use-money-accounts.js';
+import {
+  useArchiveMoneyAccount,
+  useMoneyAccounts,
+  useRenameMoneyAccount,
+} from './hooks/use-money-accounts.js';
 
-const { listMock, archiveMock } = vi.hoisted(() => ({
+const { listMock, archiveMock, renameMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
   archiveMock: vi.fn(),
+  renameMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    moneyAccountsApi: { listMoneyAccounts: listMock, archiveMoneyAccount: archiveMock },
+    moneyAccountsApi: {
+      listMoneyAccounts: listMock,
+      archiveMoneyAccount: archiveMock,
+      renameMoneyAccount: renameMock,
+    },
   };
 });
 
@@ -98,5 +107,64 @@ describe('useArchiveMoneyAccount (optimistic update)', () => {
       { includeArchived: false },
     ]);
     expect(cached?.[0]?.archivedAt).toBeNull();
+  });
+
+  it('regression: still archives correctly when a detail-shaped cache entry (single object, not an array) coexists with the list', async () => {
+    // ['money-accounts', 'ma1'] (detail, single object) shares the
+    // 'money-accounts' key prefix with ['money-accounts', {includeArchived}]
+    // (list, array) -- a naive `{queryKey: ['money-accounts']}` filter
+    // matches both and calling `.map()` on the detail entry's single
+    // object throws, silently aborting onMutate before the real API call
+    // ever fires. This is exactly the shape Money Account Detail page
+    // produces (useMoneyAccount(id) populates the detail entry) while the
+    // Archive button is visible, so it's a real, previously-latent bug.
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['money-accounts', { includeArchived: false }], [account()]);
+    queryClient.setQueryData(['money-accounts', 'ma1'], account());
+    archiveMock.mockResolvedValueOnce(undefined);
+
+    const { result } = renderHook(() => useArchiveMoneyAccount(), {
+      wrapper: wrapper(queryClient),
+    });
+
+    result.current.mutate('ma1');
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(archiveMock).toHaveBeenCalledWith('ma1');
+    expect(
+      queryClient.getQueryData<MoneyAccountDto>(['money-accounts', 'ma1'])?.archivedAt,
+    ).not.toBeNull();
+  });
+});
+
+describe('useRenameMoneyAccount', () => {
+  it('calls the SDK with id and name, then invalidates the list and detail caches', async () => {
+    renameMock.mockResolvedValue(account({ name: 'New Name' }));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    const { result } = renderHook(() => useRenameMoneyAccount(), {
+      wrapper: wrapper(queryClient),
+    });
+
+    result.current.mutate({ id: 'ma1', name: 'New Name' });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(renameMock).toHaveBeenCalledWith('ma1', 'New Name');
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['money-accounts'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['money-accounts', 'ma1'] });
+  });
+
+  it('surfaces the backend rejection on failure', async () => {
+    renameMock.mockRejectedValue(new Error('nope'));
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const { result } = renderHook(() => useRenameMoneyAccount(), {
+      wrapper: wrapper(queryClient),
+    });
+
+    result.current.mutate({ id: 'ma1', name: 'New Name' });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
   });
 });
