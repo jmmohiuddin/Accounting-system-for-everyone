@@ -24,8 +24,8 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex items-center justify-between border-b border-border px-6 py-3">
-        <nav className="flex items-center gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-y-2 border-b border-border px-6 py-3">
+        <nav className="flex items-center gap-4 overflow-x-auto">
           {NAV_LINKS.map((link) => (
             <NavLink
               key={link.to}
@@ -33,7 +33,7 @@ export function AppShell() {
               end={link.end}
               className={({ isActive }) =>
                 cn(
-                  'text-sm font-medium text-muted-foreground hover:text-foreground',
+                  'whitespace-nowrap text-sm font-medium text-muted-foreground hover:text-foreground',
                   isActive && 'text-foreground',
                 )
               }
@@ -43,7 +43,9 @@ export function AppShell() {
           ))}
         </nav>
         <div className="flex items-center gap-3">
-          {founder && <span className="text-sm text-muted-foreground">{founder.name}</span>}
+          {founder && (
+            <span className="hidden text-sm text-muted-foreground sm:inline">{founder.name}</span>
+          )}
           <Button
             variant="ghost"
             size="icon"
