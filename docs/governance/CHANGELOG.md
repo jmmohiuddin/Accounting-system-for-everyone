@@ -7,6 +7,84 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 366857d — 2026-07-18 — `feat(web): build the Money Accounts module — Phase 2 Module 3`
+
+The third Phase 2 module — the operational interface for cash, bank, and mobile-banking locations.
+Built strictly on the existing platform, plus one scoped, founder-approved backend addition
+(`f41f4cd`, previous entry below).
+
+**List** (`money-accounts-page.tsx`): search (by name), type filter, status filter (Active/
+Archived/All — defaults to Active), live balance per row. Entirely client-side: the backend's list
+endpoint has only an `includeArchived` flag, and with a handful of Money Locations per company
+there's nothing to paginate around — the Design System's own stated bar for when a heavier pattern
+is warranted isn't met here, so this deliberately doesn't build one.
+
+**Create / Rename / Archive**: `CreateMoneyAccountDialog` and `RenameMoneyAccountDialog` are thin
+field-collectors (type + name; name only) built on the existing `Dialog` primitive — a rejected
+create or rename renders the backend's exact message, never a fabricated one. Archive routes
+through the existing `ConfirmDialog`, explaining DL-01 soft-delete semantics in plain language
+before the founder confirms.
+
+**Detail page** (`money-account-detail-page.tsx`): live balance (`StatCard`), status badge, a
+`MoneyAccountActivity` panel — real Timeline data via `GET /timeline?moneyAccountId=...` (TL-08
+sweep suppression already applied server-side, same pattern as the Dashboard's Recent Activity
+widget) — and a "View in Journal" link.
+
+**Reference links, both directions**: `journal-page.tsx` now reads a `moneyAccountId` search param
+on mount to seed its filter state, so the Money Account detail page's "View in Journal" link
+actually pre-filters instead of landing on an unfiltered list. The Dashboard's `MoneySnapshotWidget`
+(Module 1) now links each money location to its detail page, and its empty state's action button
+navigates into this module.
+
+**Real bug found and fixed**: `useArchiveMoneyAccount` (Phase 1E/Dashboard module, the platform's
+one worked optimistic-update example) filtered its optimistic-write cache updates by
+`{queryKey: ['money-accounts']}` — a prefix match that also caught the Money Account Detail page's
+own `['money-accounts', id]` entry, which holds a single object rather than an array. Archiving
+from the detail page (a flow that didn't exist before this module) called `.map()` on that single
+object inside `onMutate`, which threw and silently aborted the whole mutation before the real
+`archiveMoneyAccount` API call ever fired — no error surfaced, the account was never actually
+archived. Root-caused by adding console instrumentation to the mutation lifecycle and confirming
+`mutationFn` was never reached; fixed by discriminating list vs. detail cache entries by their
+actual data shape (`Array.isArray`) instead of key prefix alone. A regression test
+(`use-money-accounts.test.tsx`) was verified to fail against the pre-fix code and pass against the
+fix before being kept in the suite.
+
+**Verified:** 61 new frontend tests — every dialog, the filters, the table, the activity panel, both
+pages, the archive regression test, plus updated coverage for the Dashboard widget and the Journal
+page's new deep-link support — **157/157 frontend tests passing**, backend untouched by the frontend
+commit. Live-verified in a real authenticated browser session (session restored via a refresh token
+minted directly through `AuthServiceImpl`, never a password, per policy) against the real backend:
+created two real accounts, searched and filtered them, renamed one, archived the other (exercising
+the exact flow the bug above affected — confirmed working), confirmed both reference-link directions
+resolve correctly. Responsive verified clean at 375/768/1280px. Keyboard verified: Tab order through
+the Create dialog with no traps, visible focus rings throughout. Zero journal entries were posted
+during this round's verification — a deliberate change from the Journal Workspace round (see that
+entry below for why), confirmed by `audit:db` and the full backend suite staying green with zero
+pollution.
+
+## f41f4cd — 2026-07-18 — `feat(api): add Money Account rename endpoint (PATCH /money-accounts/:id)`
+
+A scoped, founder-approved backend addition, requested and confirmed before any Money Accounts
+module UI work began (the Money Account service previously supported create/list/get/archive only —
+no way to correct a name). Explicitly metadata-only: `id`, `type`, `balance`, and `archivedAt` are
+all untouched, and every existing `journal_lines` row keeps referencing the exact same account row —
+nothing about ledger identity or history changes.
+
+Same layering as every other write path in this codebase: `repository.rename()` (new) ->
+`RenameMoneyAccountSchema` (name only, 1-200 chars, matching `create`'s own validation) ->
+`service.rename()` (`NotFoundError` for an unknown id; publishes a new `money-account.renamed`
+event) -> `PATCH /money-accounts/:id` route. The new event is wired into the existing derived-events
+fan-out (the same `dashboard.changed`/`timeline.changed` signals `money-account.created`/`.archived`
+already trigger) and mirrored in `packages/shared`'s event catalog so the frontend's realtime layer
+type-checks against it.
+
+**Verified:** 4 new tests — service-level rename success, an empty-name rejection, a `NotFoundError`
+for an unknown id, and a live-database proof that renaming never touches balances or existing
+journal history (posts a real entry via the Transaction/Journal Posting/Equity Engines, renames the
+account, confirms the balance and the entry's `moneyAccountId` are unchanged). The existing HTTP
+integration test's money-account lifecycle now covers create -> read -> rename -> archive end to
+end, including both rejection paths. **267/267 backend tests passing** (4 new), 0 regressions.
+
 ## d371e90 — 2026-07-18 — `feat(web): build the Journal Workspace — Phase 2 Module 2`
 
 The second Phase 2 module and the system's primary accounting workflow, built strictly on the
