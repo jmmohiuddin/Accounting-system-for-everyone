@@ -87,20 +87,23 @@ Last Completed Task     Documentation reconciliation (docs-only commit
                         VERSION-1-FEATURE-COVERAGE.md (new). Zero
                         source code changed. Zero test suite impact
                         (nothing to run against docs-only changes).
-Next Planned Task       Awaiting the founder's decision on
-                        VERSION-1-FEATURE-COVERAGE.md §5: either (a)
-                        continue building the Architecture's remaining
-                        V1 scope (Asset Register, Client/Vendor Due,
-                        Bank Reconciliation, Subscriptions/Budgets/
-                        Goals, Financial Health/AI Insights, Documents
-                        Vault, Tax, Tags, MFA, remaining Reports/
-                        widgets, per PROJECT-ROADMAP.md's Phase 2
-                        remainder through Phase 6), or (b) formally
-                        ratify a narrower V1 cut the way the
-                        Bangladesh-only/single-entity/single-currency
-                        cut was ratified on 2026-07-15. Not this
-                        agent's call to make unilaterally -- awaiting
-                        explicit direction before RC1.
+Next Planned Task       V1-IMPLEMENTATION-ROADMAP.md (new, docs-only,
+                        no code) now gives an 18-item, dependency-
+                        ordered plan (Tier 1/2/3, with backend/
+                        frontend scope, complexity, dependencies,
+                        risks per item) covering everything
+                        VERSION-1-FEATURE-COVERAGE.md marked DEFERRED
+                        or PARTIAL. Recommended sequence starts:
+                        Rollback Verification Test -> Tags -> MFA ->
+                        Audit Trail hash-chain -> Bank Reconciliation
+                        -> Client Due -> Vendor Due -> Asset Register
+                        (closes Tier 1), then P&L/Subscriptions/
+                        Budgets/Tax/Documents Vault/Backup/Export
+                        (Tier 2), then Goals/Financial Health Score/AI
+                        Insights (Tier 3, hard-dependent on Tier 2).
+                        Awaiting the founder's explicit build
+                        directive to begin -- no implementation work
+                        has started.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this

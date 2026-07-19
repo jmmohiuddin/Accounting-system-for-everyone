@@ -1,0 +1,385 @@
+# NIMIKH FOS — VERSION 1 IMPLEMENTATION ROADMAP
+
+**Produced by founder directive (2026-07-19), immediately after the V1 documentation
+reconciliation.** This is a planning document only — **no code was written or changed to produce
+it.** It takes every DEFERRED / PARTIAL-remainder item from
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) §3 and turns it into an ordered,
+scoped implementation plan.
+
+**Grouping note:** each remaining Architecture module is listed once as a single feature entry.
+Its own Dashboard widget(s) and report(s) are folded into that entry's Frontend/Backend work rather
+than listed separately, since they have no independent existence — per DW-02, "no widget
+introduces new data." The two genuine exceptions are **Financial Health Score** and **AI Insights**,
+which are rollups that consume several other modules' data and therefore cannot be folded into any
+single parent feature.
+
+---
+
+## Tier 1 — Critical for V1
+
+Closes the two remaining Phase-1-scope gaps (MFA, audit integrity) and finishes the Dev Spec's
+actual Phase 2 (Client Due, Vendor Due, Asset Register — Money In/Out and Timeline are already
+done), plus the reconciliation engine a live financial system needs to be trustworthy. Tags is
+included here, not because it is independently critical, but because §13.5 makes it a direct
+dependency of Asset Register's full spec.
+
+### 1. Tags (Architecture §20, cross-cutting)
+
+- **Backend:** `tags` + `entity_tags` tables and migration (polymorphic join — already
+  acknowledged in `KNOWN-ISSUES.md` as permanently without a DB-level FK, an accepted tradeoff, not
+  a new decision to make); generic tag CRUD service; a reusable "attach/detach tag to entity"
+  service method other modules call into, never duplicate.
+- **Frontend:** tag management UI (create/rename/recolor/delete), a reusable tag-picker component,
+  tag filter chips wherever lists already have filters (Timeline, Journal, and later Asset
+  Register).
+- **Complexity:** Low.
+- **Dependencies:** None — can start immediately.
+- **Risks:** Low. The one known tradeoff (no DB-level FK on `entity_tags`) is already documented
+  and accepted, not a new risk surfacing here.
+- **Suggested order:** First. Nothing below needs it urgently except Asset Register, but it is
+  cheap enough that doing it first removes it as a blocker later rather than retrofitting it.
+
+### 2. MFA / TOTP (Architecture §24, SEC-02)
+
+- **Backend:** add TOTP secret + enabled-flag storage to `Founder` (or a small companion table),
+  enrollment/verify/disable endpoints, recovery codes, and a change to the login flow so a token
+  issued after password auth is provisional until a second factor is verified (`mfaVerified` stops
+  being permanently `false`). Must define a recovery path (recovery codes, or a CLI-only
+  break-glass reset mirroring the existing `auth:set-password` pattern) before this ships — a
+  two-founder system with no support desk cannot allow a lockout with no way back in.
+- **Frontend:** enrollment flow (QR code + secret + confirmation code), a login-flow addition
+  (TOTP prompt after password), and a management surface in the already-built Founder Settings
+  page (view/regenerate/disable).
+- **Complexity:** Medium — small in surface area, but security-sensitive and must not regress the
+  existing refresh-token rotation/replay-defense flow.
+- **Dependencies:** None functionally. Touches only the Auth Service, so it can run in parallel
+  with Tags (disjoint code paths).
+- **Risks:** Medium. The main risk is a founder locking themselves out; mitigated by the recovery
+  path designed in from the start, not bolted on after. Recommend the founder explicitly review the
+  recovery-path design before backend work starts, since getting locked out of the system holding
+  the ledger has real operational cost.
+- **Suggested order:** Second, in parallel with Tags.
+
+### 3. Full Audit Trail hash-chain + Trace UI (Architecture §22, AT-02 / AT-05)
+
+- **Backend:** replace/extend the current server-log-only `audit-log.ts` plugin with a persisted
+  `audit_events` table (already named in the Dev Spec's schema list, never built), each row storing
+  a hash of its own content plus the previous row's hash (tamper-evident chain); a query endpoint
+  (none exists today — the current audit log is genuinely unqueryable via API); explicit,
+  documented handling for "where the chain starts" (existing historical log entries are not
+  retroactively chained — the chain begins at cutover, and that boundary is recorded, not hidden).
+- **Frontend:** a "Trace" affordance on Journal entries and Timeline events (AT-05) linking to that
+  entry's audit trail, plus a simple audit-log viewer page.
+- **Complexity:** Medium-High. Retrofitting integrity infrastructure onto a system that already has
+  live write paths (Journal posting, Money Accounts, Founder Settings reads) needs care: every
+  existing mutation site needs to route through the new chained-hash write, and the hashing itself
+  adds per-write overhead that needs to be measured, not assumed cheap.
+- **Dependencies:** None blocking, but it only gains value from the day it's turned on — every
+  write that happens before it exists is permanently outside the chain.
+- **Risks:** Medium. Performance overhead on every mutation; a subtle chain-computation bug would
+  silently defeat the entire point (tamper-evidence) without being obviously broken, so this needs
+  its own dedicated verification suite, matching the Per-Trigger Test Suite Rule's spirit even
+  though it isn't a DB trigger.
+- **Suggested order:** Third — before Bank Reconciliation and Client/Vendor Due add many more
+  write paths that would otherwise start life outside the chain.
+
+### 4. Bank Reconciliation Engine (Architecture §12)
+
+- **Backend:** four new tables (`statement_imports`, `statement_lines`, `reconciliation_matches`,
+  `reconciliation_reports`) and migration; a statement parser (CSV at minimum; OFX/QIF optional,
+  founder to confirm which formats their actual banks/MFS providers export); a matching algorithm
+  (exact match by date+amount+reference first, fuzzy/tolerance match second, always leaving a
+  manual-match path for anything the algorithm can't resolve confidently); reconciliation report
+  generation (backend-computed, same "never derive in React" discipline as the existing Reports
+  module).
+- **Frontend:** statement import UI, a matching workspace (ledger lines vs. statement lines,
+  side-by-side, click-to-match), a reconciliation report view, and the Reconciliation Status
+  dashboard widget.
+- **Complexity:** High — the single most complex remaining item. Matching-algorithm correctness is
+  itself a financial-correctness concern, not just a UX concern: a wrong auto-match can hide a real
+  discrepancy just as easily as a missed one.
+- **Dependencies:** Money Accounts (done). Benefits from the Audit Trail (item 3) already existing,
+  since every match/unmatch action is exactly the kind of event that trail exists to record.
+- **Risks:** High. Recommend a dedicated worked-example test suite (mirroring how AR-09 rounding
+  and the Two-Check Rule were each proven against an Architecture worked example) before this is
+  considered done, not just unit tests of the matching function in isolation.
+- **Suggested order:** Fourth — the largest single item, tackled once the smaller foundational
+  pieces (Tags, MFA, Audit Trail) are out of the way.
+
+### 5. Client Due (Architecture §14.1)
+
+- **Backend:** `clients` + `invoices` tables and migration; invoice creation posts Revenue through
+  the _existing_ `recordIncome` path in the Transaction Engine, wrapped with due-tracking metadata
+  — the same "thin Business-Layer wrapper, zero duplicated posting logic" pattern already
+  established for Subscription/Vendor/Client Payment. Aging (30/60/90+) is computed live from
+  invoice + payment data, never stored, matching the Architecture's "no stored balance columns"
+  principle.
+- **Frontend:** Client list/detail, Invoice creation/list, an aging view, and the Client Due
+  dashboard widget.
+- **Complexity:** High (first of the pair — establishes the pattern).
+- **Dependencies:** None blocking; benefits from Tags (item 1) for client categorization/search.
+- **Risks:** Medium. The explicit risk to guard against is duplicating financial logic — invoice
+  posting must call into the existing Transaction Engine, never reimplement posting.
+- **Suggested order:** Fifth.
+
+### 6. Vendor Due (Architecture §14.2)
+
+- **Backend:** `vendors` + `bills` tables, mirroring Client Due almost exactly on the expense side
+  (`recordExpense` wrapper + the same aging computation, ideally extracted into one shared
+  Due-Tracking service both Client Due and Vendor Due call, rather than two parallel
+  implementations).
+- **Frontend:** mirrors Client Due's UI (Vendor list/detail, Bill creation/list, aging view, Vendor
+  Due widget).
+- **Complexity:** Medium — meaningfully cheaper than Client Due _if_ built immediately after it,
+  since the Due-Tracking abstraction and UI patterns are already proven and reusable.
+- **Dependencies:** Client Due (item 5) should land first so its aging/Due-tracking abstraction can
+  be shared rather than re-invented.
+- **Risks:** Medium, same duplication risk as Client Due — mitigated by sharing the extracted
+  Due-Tracking service rather than writing a second implementation.
+- **Suggested order:** Sixth, immediately after Client Due.
+
+### 7. Company Asset Register (Architecture §13)
+
+- **Backend:** `asset_register` + `asset_depreciation_schedules` tables; category-driven
+  classification (§13.2); optional simple depreciation (§13.4, explicitly scoped as optional and
+  simple — safe to trim further if it threatens the timeline). Likely reuses the Transaction
+  Engine's existing Asset Conversion posting workflow (already built and live since Phase 1A) —
+  this item mainly adds the register/tracking layer on top of a posting path that already exists,
+  which is why it is lower-complexity than Client/Vendor Due despite being named alongside them in
+  the original Phase 2 scope.
+- **Frontend:** Asset Register list/detail, searchable by tag (§13.5 — needs item 1), a
+  depreciation schedule display if built, and the "Company Assets: ৳x" figure on the Money
+  Snapshot widget.
+- **Complexity:** Medium.
+- **Dependencies:** Tags (item 1) for the spec'd tag-based search; the already-existing Asset
+  Conversion posting workflow.
+- **Risks:** Low-Medium. Depreciation math needs correctness care but can be descoped to "no
+  depreciation, just a register" without violating the Architecture, since §13.4 marks it optional.
+- **Suggested order:** Seventh — closes Tier 1 on a comparatively easier win after the two hardest
+  items (Bank Reconciliation, Client/Vendor Due).
+
+---
+
+## Tier 2 — Important
+
+Rounds out the financial picture (P&L, Tax, Budgets) and closes real operational risk (Backup)
+without which the system works but is thinner or less safe than it should be.
+
+### 8. Profit & Loss Report (Architecture §26)
+
+- **Backend:** one new Report Service method — Revenue accounts minus Expense accounts over a
+  period — following the exact pattern already proven by Trial Balance and the Founder Equity
+  Statement. No new tables.
+- **Frontend:** one new report page, reusing the Reports module's existing CSV export and print
+  scaffolding.
+- **Complexity:** Low. This is a genuine quick win and does not need to wait for anything else in
+  this roadmap — flagged for pulling forward.
+- **Dependencies:** None.
+- **Risks:** Low.
+- **Suggested order:** Eighth by strict tier grouping, but the founder may reasonably choose to
+  pull this earlier — it could run in parallel with almost anything in Tier 1 with no conflict,
+  since it touches only the read-only Report Service.
+
+### 9. Subscriptions & Renewals Register (Architecture §15)
+
+- **Backend:** `recurring_items` table, renewal-date tracking, "due soon" query. Reuses the
+  existing Subscription Payment wrapper for the actual posting — this item only adds the register
+  and renewal-date awareness on top.
+- **Frontend:** Subscriptions list/detail, the Renewals Due dashboard widget.
+- **Complexity:** Medium.
+- **Dependencies:** None blocking.
+- **Risks:** Low.
+- **Suggested order:** Ninth.
+
+### 10. Budgets (Architecture §16)
+
+- **Backend:** `budgets` table; budget-vs-actual is a read-only aggregation over existing Chart of
+  Accounts categories and Journal data — no new posting workflow, no new mutation risk.
+- **Frontend:** Budget creation/edit, the Budget Status widget, a Budget vs. Actual report.
+- **Complexity:** Medium.
+- **Dependencies:** Chart of Accounts (done).
+- **Risks:** Low — pure aggregation, not a new financial-mutation surface.
+- **Suggested order:** Tenth. Its category-based aggregation pattern is directly reusable by Goals
+  and Financial Health Score later, so building it before those two is not just tier-ordering, it's
+  a real dependency for doing them well.
+
+### 11. Tax / VAT Tracking (Architecture, M14, simple domestic)
+
+- **Backend:** VAT computation on applicable transactions (category-driven classification, same
+  shape as Asset classification), a tax-provision tracker.
+- **Frontend:** VAT summary report, tax provision tracker report.
+- **Complexity:** Medium.
+- **Dependencies:** Benefits from Client/Vendor Due (items 5-6) existing, since VAT typically
+  attaches to invoices/bills rather than raw ledger postings.
+- **Risks:** Medium — tax correctness has real compliance consequences beyond this codebase.
+  **Recommend an explicit founder/accountant confirmation of the actual computation rules before
+  any implementation starts** — this is a genuine stop-condition candidate ("a financial rule is
+  incorrect or unconfirmed"), not something to infer from the Architecture text alone.
+- **Suggested order:** Eleventh, after Client/Vendor Due, gated on the confirmation above.
+
+### 12. Documents Vault (Architecture §23)
+
+- **Backend:** `documents` table; a file-storage strategy decision (local disk vs. an
+  S3-compatible object store) — this is a new infrastructure dependency that doesn't exist
+  anywhere in the stack today and needs an explicit founder decision, not an assumed default;
+  linking documents to journal entries, assets, clients, and vendors.
+- **Frontend:** upload UI, a document browser, attachment affordances on the entities above.
+- **Complexity:** Medium-High — the storage-infrastructure decision is the real source of
+  complexity here, more than the CRUD/linking work itself.
+- **Dependencies:** Benefits from Asset Register (item 7) and Client/Vendor Due (items 5-6)
+  existing, since §29's BK-05 explicitly couples the vault to Asset Register documents, and
+  invoices/bills are natural attachment targets.
+- **Risks:** Medium, concentrated entirely in the new storage dependency (data durability, backup
+  coverage of that storage, access control).
+- **Suggested order:** Twelfth.
+
+### 13. Backup Engine (Architecture §29)
+
+- **Backend:** automated `pg_dump` scheduling, a retention policy, and a restore-drill verification
+  (mirroring the still-open Rollback Verification gap's spirit — an untested backup is not a real
+  backup). Minimal or no frontend beyond a status indicator.
+- **Complexity:** Low-Medium — mostly operational/DevOps work, not application logic.
+- **Dependencies:** Should follow Documents Vault (item 12) if backups are meant to cover vault
+  files per BK-05; otherwise independent of everything else in this roadmap.
+- **Risks:** **Low technical complexity, but this protects real two-founder financial data with
+  zero automated backup coverage today.** Flagged explicitly: the founder may want to pull this
+  earlier than its tier placement suggests — its low complexity is not a reason to leave it last,
+  since the cost of skipping it is asymmetric (irreversible data loss) compared to every other item
+  in this roadmap.
+- **Suggested order:** Thirteenth by dependency ordering, but a strong candidate to move up.
+
+### 14. Export / Accountant Pack (Architecture §25, XP-01)
+
+- **Backend:** bundles already-existing backend-verbatim reports (Trial Balance, Founder Equity
+  Statement, P&L, Asset Register, reconciliation archive) into one branded package; likely needs a
+  PDF generation library decision (a new dependency, evaluated then, not now).
+- **Frontend:** an "Export Accountant Pack" trigger with a report-selection UI.
+- **Complexity:** Medium — mostly integration; carries no new financial-computation risk since it
+  only bundles reports that already compute their own numbers.
+- **Dependencies:** P&L (item 8), Asset Register (item 7), and ideally Bank Reconciliation (item 4)
+  should exist first, or the "pack" is thin.
+- **Risks:** Low.
+- **Suggested order:** Fourteenth, once enough underlying reports exist for the pack to be worth
+  building.
+
+### 15. Rollback Verification Test (Phase 1A technical debt, `PHASE-1A-RELEASE.md`)
+
+- **Backend only:** formalize the apply → rollback → reapply drill against a disposable database
+  as a repeatable, documented test/script. No frontend.
+- **Complexity:** Low.
+- **Dependencies:** None.
+- **Risks:** None to the product — pure verification. Leaving it open is itself the risk (an
+  un-drilled rollback path for a live financial database).
+- **Suggested order:** Cheap enough to slot in anywhere; recommend doing it early (see the overall
+  sequence below) since every migration in Tiers 1-2 above benefits from a rollback path that's
+  actually been exercised, not just assumed to work.
+
+---
+
+## Tier 3 — Nice to Have
+
+Genuine V1 scope per the locked Architecture, but each item here is a rollup or enhancement over
+data that Tier 1/2 produce — building any of them earlier would mean shipping against incomplete
+inputs.
+
+### 16. Goals (Architecture §17)
+
+- **Backend:** `goals` + `goal_progress_snapshots` tables; progress computed against relevant
+  ledger figures, reusing Budgets' (item 10) aggregation pattern.
+- **Frontend:** Goals creation/tracking UI, the Goals Progress widget, a goal-attainment-history
+  report.
+- **Complexity:** Medium.
+- **Dependencies:** Benefits from Budgets (item 10) existing for its aggregation pattern.
+- **Risks:** Low.
+- **Suggested order:** Fifteenth, first in Tier 3.
+
+### 17. Financial Health Score (Architecture §18)
+
+- **Backend:** a weighted scoring service combining Runway (existing), Budget adherence, Goal
+  progress, Reconciliation status, and Client/Vendor Due aging (per §18.2's "what feeds it"),
+  founder-adjustable weights, and the scoring bands from §18.3.
+- **Frontend:** the Financial Health Score widget and a Financial Health trend report.
+- **Complexity:** Medium-High — not because any one input is hard, but because it is a genuine
+  rollup with a hard dependency on nearly everything above.
+- **Dependencies:** **Hard dependency** on Bank Reconciliation (4), Client/Vendor Due (5-6),
+  Budgets (10), and Goals (16) all existing first. Building it earlier means shipping a score
+  computed from partial inputs, which undermines the entire point of the feature.
+- **Risks:** Medium. A "financial health score" carries implicit authority a founder will trust at
+  face value — it must be transparent about which inputs feed it and how they're weighted (DW-02:
+  "no widget introduces new data") so it doesn't become an opaque number nobody can audit.
+- **Suggested order:** Sixteenth — only after its full input set exists.
+
+### 18. AI Insights Engine (Architecture §19)
+
+- **Backend:** rule-based insight generation (§19.2's own "honest scope" explicitly rules out
+  ML/AI in the literal sense for V1 — it is a pattern-rule engine over Budget/Goal/Reconciliation/
+  Health Score data) producing plain-language observations.
+- **Frontend:** the AI Insights Feed widget.
+- **Complexity:** Medium — genuinely simpler than the name suggests, since it's rule-based, but the
+  rule set itself needs real design work to be useful rather than noisy.
+- **Dependencies:** **Hard dependency** on Financial Health Score (17), Budgets (10), and Goals
+  (16) — it generates insights from their data, so it is architecturally required to be last.
+- **Risks:** Low-Medium. The main risk is generating generic or unhelpful insights; recommend
+  founder input on which specific patterns are actually worth surfacing before building the rule
+  set, rather than guessing.
+- **Suggested order:** Eighteenth — last, by both dependency and design necessity.
+
+---
+
+## Recommended Optimal Sequence
+
+Combining tier priority with the dependency notes above (a founder-adjustable starting point, not
+a rigid mandate):
+
+```
+ 1. Rollback Verification Test        (Tier 2, item 15 — pulled forward: cheap,
+                                        de-risks every migration below it)
+ 2. Tags                              (Tier 1, item 1)
+ 3. MFA / TOTP                        (Tier 1, item 2 — can run in parallel with #2)
+ 4. Audit Trail hash-chain + Trace    (Tier 1, item 3)
+ 5. Bank Reconciliation Engine        (Tier 1, item 4)
+ 6. Client Due                        (Tier 1, item 5)
+ 7. Vendor Due                        (Tier 1, item 6)
+ 8. Company Asset Register            (Tier 1, item 7)
+ 9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
+                                        could also run as early as step 2 if preferred)
+10. Subscriptions & Renewals Register (Tier 2, item 9)
+11. Budgets                           (Tier 2, item 10)
+12. Tax / VAT Tracking                (Tier 2, item 11 — gated on founder/accountant
+                                        confirmation of the actual computation rules)
+13. Documents Vault                   (Tier 2, item 12)
+14. Backup Engine                     (Tier 2, item 13 — flagged: consider moving earlier;
+                                        low complexity but protects irreplaceable live data)
+15. Export / Accountant Pack          (Tier 2, item 14)
+16. Goals                             (Tier 3, item 16)
+17. Financial Health Score            (Tier 3, item 17)
+18. AI Insights Engine                (Tier 3, item 18)
+```
+
+**Two explicit deviations from strict tier order, both flagged inline above and repeated here for
+visibility:**
+
+- **Profit & Loss Report (step 9)** has zero dependencies and reuses an already-proven pattern — it
+  could move as early as step 2 with no conflict, purely a matter of founder preference for when to
+  see it land.
+- **Backup Engine (step 14)** is technically simple but protects real financial data with no
+  automated backup today. Its low complexity is not a reason to leave it near the end — recommend
+  the founder consider pulling it forward, potentially right after Rollback Verification (step 1),
+  since both are the same kind of work: verifying the system can recover from a bad day, before
+  building more that would need recovering.
+
+**One explicit checkpoint, not a step:** Tax / VAT Tracking (step 12) should not begin
+implementation until the founder (and, if applicable, an accountant) has confirmed the actual VAT
+and provision-tracking rules Nimikh needs. The Architecture describes the feature's shape but not
+Bangladesh-specific computation rules in enough detail to implement blind.
+
+---
+
+**This document does not authorize any implementation.** Per the founder's instruction, no code has
+been written. The next step, when the founder is ready, is to pick a starting point from the
+sequence above (or reorder it) and issue an explicit build directive — the same pattern used for
+every module built so far this session.
+
+---
+
+**Last Updated:** 2026-07-19
