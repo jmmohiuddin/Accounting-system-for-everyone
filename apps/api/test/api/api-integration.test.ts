@@ -23,6 +23,7 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
   let app: FastifyInstance;
   let token: string;
   const createdMoneyAccountIds: string[] = [];
+  const createdTagIds: string[] = [];
 
   beforeAll(async () => {
     app = await buildApp();
@@ -33,6 +34,14 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
   afterAll(async () => {
     if (createdMoneyAccountIds.length > 0) {
       await prisma.moneyAccount.deleteMany({ where: { id: { in: createdMoneyAccountIds } } });
+    }
+    if (createdTagIds.length > 0) {
+      // entity_tags rows are removed by the ON DELETE behavior of neither
+      // side (no cascade -- polymorphic, no FK at all, see schema.prisma) --
+      // deleted explicitly first so a leftover attachment never survives a
+      // tag's own deletion.
+      await prisma.entityTag.deleteMany({ where: { tagId: { in: createdTagIds } } });
+      await prisma.tag.deleteMany({ where: { id: { in: createdTagIds } } });
     }
     await app.close();
   });
@@ -208,5 +217,109 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     const res = await app.inject({ url: '/api/v1/reports/trial-balance', headers: auth() });
     expect(res.statusCode).toBe(200);
     expect(res.json().balanced).toBe(true);
+  });
+
+  it('tag lifecycle: create -> read -> rename -> duplicate rejected -> archive', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tags',
+      headers: auth(),
+      payload: { name: 'API Integration Test Tag' },
+    });
+    expect(created.statusCode).toBe(201);
+    const tag = created.json();
+    createdTagIds.push(tag.id);
+    expect(tag.archivedAt).toBeNull();
+
+    const duplicate = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tags',
+      headers: auth(),
+      payload: { name: 'API Integration Test Tag' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const renamed = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/tags/${tag.id}`,
+      headers: auth(),
+      payload: { name: 'API Integration Test Tag (renamed)' },
+    });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().name).toBe('API Integration Test Tag (renamed)');
+
+    const archived = await app.inject({
+      method: 'POST',
+      url: `/api/v1/tags/${tag.id}/archive`,
+      headers: auth(),
+    });
+    expect(archived.statusCode).toBe(204);
+
+    const listActiveOnly = await app.inject({ url: '/api/v1/tags', headers: auth() });
+    expect(listActiveOnly.json().find((t: { id: string }) => t.id === tag.id)).toBeUndefined();
+
+    const listWithArchived = await app.inject({
+      url: '/api/v1/tags?includeArchived=true',
+      headers: auth(),
+    });
+    expect(
+      listWithArchived.json().find((t: { id: string }) => t.id === tag.id)?.archivedAt,
+    ).not.toBeNull();
+  });
+
+  it('generic entity attachment: attach -> list -> detach, entityType is not a fixed enum', async () => {
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tags',
+      headers: auth(),
+      payload: { name: 'API Integration Attach Tag' },
+    });
+    const tag = created.json();
+    createdTagIds.push(tag.id);
+
+    // A deliberately made-up entityType, proving the endpoint enforces no
+    // fixed enum of "real" entity types -- exactly the genericity the
+    // Tags infrastructure exists for.
+    const entityType = 'synthetic-integration-test-entity';
+    const entityId = '00000000-0000-7000-8000-00000000ab12';
+
+    const attached = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tags/entities',
+      headers: auth(),
+      payload: { tagId: tag.id, entityType, entityId },
+    });
+    expect(attached.statusCode).toBe(201);
+    const attachment = attached.json();
+    expect(attachment.tag.name).toBe('API Integration Attach Tag');
+
+    const duplicateAttach = await app.inject({
+      method: 'POST',
+      url: '/api/v1/tags/entities',
+      headers: auth(),
+      payload: { tagId: tag.id, entityType, entityId },
+    });
+    expect(duplicateAttach.statusCode).toBe(409);
+
+    const listed = await app.inject({
+      url: `/api/v1/tags/entities/${entityType}/${entityId}`,
+      headers: auth(),
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toHaveLength(1);
+    expect(listed.json()[0].id).toBe(attachment.id);
+
+    const detached = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/tags/entities/${attachment.id}`,
+      headers: auth(),
+    });
+    expect(detached.statusCode).toBe(204);
+
+    const afterDetach = await app.inject({
+      url: `/api/v1/tags/entities/${entityType}/${entityId}`,
+      headers: auth(),
+    });
+    expect(afterDetach.json()).toHaveLength(0);
   });
 });

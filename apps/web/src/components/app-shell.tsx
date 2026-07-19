@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { to: '/money-accounts', label: 'Money Accounts' },
   { to: '/chart-of-accounts', label: 'Chart of Accounts' },
   { to: '/reports', label: 'Reports' },
+  { to: '/tags', label: 'Tags' },
 ];
 
 /**

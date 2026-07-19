@@ -74,6 +74,19 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
 
 const FOUNDER_NAMES = ['Abul Bashar Maruf', 'Mohiuddin R'] as const;
 
+/** TAG-02's own suggested starter set — editable, not mandatory; founders
+ * can rename or archive any of these, and add their own. */
+const STARTER_TAGS = [
+  'Marketing',
+  'Office',
+  'Urgent',
+  'Tax',
+  'Recurring',
+  'Subscription',
+  'Client',
+  'Internal',
+] as const;
+
 /** 3100/3200 Capital and 3110/3210 Profit Share, one pair per founder. */
 function founderAccountSeeds(
   founderName: string,
@@ -181,10 +194,17 @@ async function main() {
   }
   console.log(`  ✓ ${Object.keys(policies).length} policies`);
 
+  console.log('Seeding starter tags (Architecture TAG-02)...');
+  for (const name of STARTER_TAGS) {
+    await prisma.tag.upsert({ where: { name }, update: {}, create: { id: generateId(), name } });
+  }
+  console.log(`  ✓ ${STARTER_TAGS.length} tags`);
+
   await verifySeed({
     expectedFounders: FOUNDER_NAMES.length,
     expectedAccounts: allAccounts.length,
     expectedPolicies: Object.keys(policies).length,
+    expectedTags: STARTER_TAGS.length,
     fiscalPeriodStart: periodStart,
     fiscalPeriodEnd: periodEnd,
   });
@@ -203,6 +223,7 @@ async function verifySeed(expected: {
   expectedFounders: number;
   expectedAccounts: number;
   expectedPolicies: number;
+  expectedTags: number;
   fiscalPeriodStart: Date;
   fiscalPeriodEnd: Date;
 }) {
@@ -217,6 +238,16 @@ async function verifySeed(expected: {
 
   const policyCount = await prisma.policy.count();
   logCheck('Policies', policyCount, expected.expectedPolicies, failures);
+
+  // >= not ===: founders may have already created their own tags beyond
+  // the starter set by the time this seed is re-run (it's idempotent, not
+  // exclusive) — only the starter set itself is what this seed guarantees.
+  const tagCount = await prisma.tag.count();
+  const tagsOk = tagCount >= expected.expectedTags;
+  console.log(
+    `  ${tagsOk ? '✓' : '✗'} Tags: ${tagCount}${tagsOk ? '' : ` (expected at least ${expected.expectedTags})`}`,
+  );
+  if (!tagsOk) failures.push('Tags');
 
   const fiscalPeriod = await prisma.fiscalPeriod.findUnique({
     where: {

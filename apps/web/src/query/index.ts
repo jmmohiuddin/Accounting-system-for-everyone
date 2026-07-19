@@ -9,3 +9,4 @@ export * from './hooks/use-timeline.js';
 export * from './hooks/use-reports.js';
 export * from './hooks/use-financial.js';
 export * from './hooks/use-dashboard.js';
+export * from './hooks/use-tags.js';

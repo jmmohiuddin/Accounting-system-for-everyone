@@ -38,4 +38,10 @@ export const queryKeys = {
     runway: (trailingMonths?: number) => ['financial', 'runway', { trailingMonths }] as const,
   },
   dashboard: ['dashboard'] as const,
+  tags: {
+    list: (includeArchived = false) => ['tags', { includeArchived }] as const,
+    detail: (id: string) => ['tags', id] as const,
+    forEntity: (entityType: string, entityId: string) =>
+      ['tags', 'entity', entityType, entityId] as const,
+  },
 };

@@ -22,6 +22,7 @@ import healthRoutes from './routes/health.js';
 import journalRoutes from './routes/journal.js';
 import moneyAccountRoutes from './routes/money-accounts.js';
 import reportRoutes from './routes/reports.js';
+import tagRoutes from './routes/tags.js';
 import timelineRoutes from './routes/timeline.js';
 import wsRoutes from './routes/ws.js';
 
@@ -73,6 +74,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(reportRoutes, { prefix: '/api/v1' });
   await app.register(financialRoutes, { prefix: '/api/v1' });
   await app.register(dashboardRoutes, { prefix: '/api/v1' });
+  await app.register(tagRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

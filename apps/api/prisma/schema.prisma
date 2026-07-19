@@ -401,3 +401,56 @@ model JournalLine {
   @@index([founderId])
   @@map("journal_lines")
 }
+
+// ─────────────────────────────────────────────────────────────
+// Tags (Architecture §20) — free-form, founder-defined, many-per-record,
+// distinct from the mandatory accounting Category (TAG-01). Generic,
+// reusable infrastructure: `entityType` is a plain string, not a closed
+// enum, specifically so future modules (Company Asset Register, Documents
+// Vault, Client/Vendor Due, etc. -- none of which exist yet) can tag their
+// own records without ever touching this schema again. The Development
+// Specification's own schema list keeps this deliberately terse --
+// `tags (id, name, archived_at)` / `entity_tags (tag_id, entity_type,
+// entity_id)` -- extended here only with a surrogate UUID `id` on
+// EntityTag too, matching implementation rule 1 (every table gets one),
+// not a deviation from the spec's intent.
+//
+// `entity_tags` carries no DB-level foreign key from (entityType,
+// entityId) to whatever table entityId actually lives in -- a polymorphic
+// reference can't have one. This is an already-documented, accepted
+// tradeoff (KNOWN-ISSUES.md, Architecture Audit finding F28), not a new
+// decision made here.
+// ─────────────────────────────────────────────────────────────
+
+model Tag {
+  id   String @id @db.Uuid
+  name String @unique
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  entityTags EntityTag[]
+
+  @@map("tags")
+}
+
+model EntityTag {
+  id    String @id @db.Uuid
+  tagId String @map("tag_id") @db.Uuid
+  tag   Tag    @relation(fields: [tagId], references: [id])
+
+  /// Free-form discriminator (e.g. "money-account", future: "asset",
+  /// "document", "client", "vendor") -- deliberately NOT a Prisma enum, so
+  /// a brand-new entity type never requires a migration here.
+  entityType String @map("entity_type")
+
+  /// The tagged record's own UUID v7 primary key, in whatever table
+  /// `entityType` names. No FK (see model-block comment above).
+  entityId String @db.Uuid @map("entity_id")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([tagId, entityType, entityId])
+  @@index([entityType, entityId])
+  @@map("entity_tags")
+}

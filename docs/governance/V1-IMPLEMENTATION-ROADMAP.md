@@ -23,7 +23,7 @@ done), plus the reconciliation engine a live financial system needs to be trustw
 included here, not because it is independently critical, but because §13.5 makes it a direct
 dependency of Asset Register's full spec.
 
-### 1. Tags (Architecture §20, cross-cutting)
+### 1. Tags (Architecture §20, cross-cutting) — ✅ DONE (2026-07-19)
 
 - **Backend:** `tags` + `entity_tags` tables and migration (polymorphic join — already
   acknowledged in `KNOWN-ISSUES.md` as permanently without a DB-level FK, an accepted tradeoff, not
@@ -38,6 +38,19 @@ dependency of Asset Register's full spec.
   and accepted, not a new risk surfacing here.
 - **Suggested order:** First. Nothing below needs it urgently except Asset Register, but it is
   cheap enough that doing it first removes it as a blocker later rather than retrofitting it.
+- **Outcome:** Built exactly to spec, with two deliberate scope decisions. (1) **No color field** —
+  the Dev Spec's own schema list (`tags (id, name, archived_at)`) has no color, so none was added;
+  the "recolor" word in this roadmap's own original entry above was speculative and turned out not
+  to match the locked spec. (2) **No attachment UI on any existing entity** — the founder's
+  directive for this item was explicit that Tags is infrastructure for future modules (Asset
+  Register, Documents Vault, Client/Vendor Due), none of which exist yet; forcing tag-picker UI
+  onto an existing, never-specified-as-taggable entity (Money Accounts, Journal, Timeline) would
+  have been exactly the kind of invented scope the directive warned against. What shipped: a full
+  Tag vocabulary management page (`/tags` — create/rename/archive, TAG-02's 8-tag starter set
+  seeded), the generic `entity_tags` attach/detach API (proven with a synthetic entity type in both
+  backend and frontend tests, never a real one), and a reusable `EntityTagPicker` component ready
+  for the first real consumer to import. 6 new backend endpoints, 5 new events, 20 new backend
+  tests, 18 new frontend tests, 0 regressions (286 backend / 253 frontend total).
 
 ### 2. MFA / TOTP (Architecture §24, SEC-02)
 
@@ -344,8 +357,8 @@ a rigid mandate):
 ```
  1. Rollback Verification Test        (Tier 2, item 15 — pulled forward: cheap,
                                         de-risks every migration below it) — ✅ DONE 2026-07-19
- 2. Tags                              (Tier 1, item 1) — next up, awaiting founder directive
- 3. MFA / TOTP                        (Tier 1, item 2 — can run in parallel with #2)
+ 2. Tags                              (Tier 1, item 1) — ✅ DONE 2026-07-19
+ 3. MFA / TOTP                        (Tier 1, item 2) — next up, awaiting founder directive
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3)
  5. Bank Reconciliation Engine        (Tier 1, item 4)
  6. Client Due                        (Tier 1, item 5)

@@ -45,6 +45,11 @@ const EVENT_INVALIDATION_MAP: Record<EventType, string[]> = {
   'dashboard.changed': ['dashboard'],
   'timeline.changed': ['timeline'],
   'report.generated': ['reports'],
+  'tag.created': ['tags'],
+  'tag.renamed': ['tags'],
+  'tag.archived': ['tags'],
+  'tag.attached': ['tags'],
+  'tag.detached': ['tags'],
 };
 
 /**

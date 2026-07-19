@@ -50,6 +50,7 @@ describe('AppShell', () => {
       ['Money Accounts', '/money-accounts'],
       ['Chart of Accounts', '/chart-of-accounts'],
       ['Reports', '/reports'],
+      ['Tags', '/tags'],
     ];
     for (const [label, href] of expected) {
       expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', href);

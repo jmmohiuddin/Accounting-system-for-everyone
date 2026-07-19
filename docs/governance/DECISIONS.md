@@ -422,6 +422,37 @@ verified to work correctly across two full apply → rollback → reapply cycles
 scratch database.
 **Date:** 2026-07-19
 
+### Tags: no color field, no attachment UI on any existing entity
+
+**Decision:** The `Tag` model has exactly the fields the Development Specification's schema list
+names — `id`, `name`, `archived_at` — no color. And no page in the app (Money Accounts, Journal,
+Timeline, Chart of Accounts) gained a tag-attachment UI; the generic `entity_tags` attach/detach
+API and the reusable `EntityTagPicker` component were built and tested against a synthetic entity
+type, never wired into a real one.
+**Reason:** The founder's directive for this item was explicit: "reusable tagging system that can
+serve as shared infrastructure for future modules... Avoid entity-specific shortcuts," naming
+Company Asset Register, Documents Vault, and Client/Vendor Due as the intended future consumers —
+none of which exist yet. A color field wasn't in the locked spec's schema, so adding one would have
+been inventing scope. Wiring the picker into an existing entity that was never specified as
+taggable would have been the opposite mistake: an entity-specific shortcut dressed up as an
+integration. Both were left out on purpose, not overlooked.
+**Date:** 2026-07-19
+
+### EntityTagDto redesigned mid-build to nest the tag, not just reference it
+
+**Decision:** `GET /tags/entities/:entityType/:entityId` returns `EntityTagDto[]` — each with the
+attachment's own `id` (needed to detach) AND the full nested `tag: TagDto` (needed to render a
+chip's name/status) — rather than the originally-drafted flat shape (just `id`/`tagId`/
+`entityType`/`entityId`, tag details fetched separately). The repository method was renamed
+`listTagsForEntity` → `listAttachmentsForEntity` to match.
+**Reason:** Caught while building `EntityTagPicker`: a flat `EntityTagDto` would force the picker
+component into a second lookup (join attachments against the separately-fetched tag list
+client-side) just to render a chip with a name and a working detach button — exactly the kind of
+derived-data assembly the "React performs zero calculations, REST is the only source of truth"
+rule (Financial Reports module) extends to structural data as much as financial figures. Fixed
+before any consumer existed to depend on the wrong shape.
+**Date:** 2026-07-19
+
 ---
 
 **Last Updated:** 2026-07-19

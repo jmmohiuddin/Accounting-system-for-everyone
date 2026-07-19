@@ -74,6 +74,36 @@ export interface ReportGeneratedPayload {
   reportType: 'trial-balance' | 'founder-equity-statement';
 }
 
+export interface TagCreatedPayload {
+  tagId: string;
+  name: string;
+}
+
+export interface TagRenamedPayload {
+  tagId: string;
+  name: string;
+}
+
+export interface TagArchivedPayload {
+  tagId: string;
+}
+
+/** Generic — fires for any entityType/entityId a future module tags,
+ * never a per-module event. */
+export interface TagAttachedPayload {
+  entityTagId: string;
+  tagId: string;
+  entityType: string;
+  entityId: string;
+}
+
+export interface TagDetachedPayload {
+  entityTagId: string;
+  tagId: string;
+  entityType: string;
+  entityId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -86,6 +116,11 @@ export interface EventPayloadMap {
   'dashboard.changed': DashboardChangedPayload;
   'timeline.changed': TimelineChangedPayload;
   'report.generated': ReportGeneratedPayload;
+  'tag.created': TagCreatedPayload;
+  'tag.renamed': TagRenamedPayload;
+  'tag.archived': TagArchivedPayload;
+  'tag.attached': TagAttachedPayload;
+  'tag.detached': TagDetachedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

@@ -136,6 +136,20 @@ export const RunwayDtoSchema = z.object({
   runwayMonths: z.string().nullable(),
 });
 
+export const TagDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  archivedAt: IsoDateString.nullable(),
+});
+
+export const EntityTagDtoSchema = z.object({
+  id: UuidString,
+  tagId: UuidString,
+  entityType: z.string(),
+  entityId: UuidString,
+  tag: TagDtoSchema,
+});
+
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */
 export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });

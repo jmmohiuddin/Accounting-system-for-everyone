@@ -33,102 +33,132 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      add0b1f (HEAD) — working tree CLEAN
+Current Git Commit      9f4f793 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 1 of 18, Rollback Verification Test,
+                        item 2 of 18, Tags (Architecture §20),
                         COMPLETE. Per explicit founder directive:
                         "Follow the roadmap exactly."
-Current Step            Rollback Verification Test COMPLETE (the
-                        Phase 1A technical debt item, open since
-                        2026-07-17). Researched first, per instruction:
-                        confirmed current migration strategy (Prisma
-                        `migrate deploy`, hand-written trigger SQL
-                        merged into migration.sql), the 2 existing
-                        migrations (`20260717200419_phase_1a_core_ledger`
-                        -- 9 tables/5 enums/6 trigger functions/7
-                        trigger objects, NOT purely additive;
-                        `20260717234517_phase_1c_founder_auth` -- 1
-                        ALTER + 1 CREATE TABLE, purely additive), and
-                        that no rollback script existed for either
-                        (confirmed via direct file read, not assumed).
-                        Added `rollback.sql` next to each migration and
-                        a new CLI drill, `npm run verify:rollback`
-                        (`apps/api/src/cli/verify-rollback.ts`): creates
-                        a disposable scratch database (never the real
-                        one), applies both migrations, snapshots
-                        schema/triggers/functions, runs a functional
-                        smoke check (balanced entry posts with a
-                        correctly-formatted reference number,
-                        unbalanced entry rejected BR-01, UPDATE on
-                        journal_lines rejected BR-02), rolls both
-                        migrations back in reverse order, confirms via
-                        `prisma migrate diff --to-empty` that only
-                        Prisma's own bookkeeping table remains,
-                        re-applies both migrations, and asserts the
-                        post-reapply schema/trigger set and functional
-                        behavior are identical to the first apply. Ran
-                        twice for repeatability -- PASS both times.
-                        Discovered `prisma migrate resolve
-                        --rolled-back` only works on a migration that
-                        failed mid-apply (error P3012) -- it has no
-                        mode for an intentional rollback of a healthy
-                        one; worked around via a direct
-                        `_prisma_migrations` row delete (documented in
-                        DECISIONS.md). No financial logic, business
-                        rule, API, or frontend code touched -- exactly
-                        as scoped.
-Last Completed Task     Rollback Verification Test. New files:
-                        `apps/api/prisma/migrations/*/rollback.sql`
-                        (x2), `apps/api/src/cli/verify-rollback.ts`,
-                        one new `package.json` script
-                        (`verify:rollback`). Governance updates:
-                        KNOWN-ISSUES.md (new Resolved entry),
-                        DECISIONS.md (new entry on the
-                        `_prisma_migrations` workaround),
-                        PROJECT-ROADMAP.md (Rollback Verification
-                        marked DONE in the 1A detail block and
-                        Milestones table), V1-IMPLEMENTATION-ROADMAP.md
-                        (item 15 and sequence step 1 marked DONE). Full
-                        verification: typecheck clean, lint clean,
-                        267/267 backend tests passing, 237/237 frontend
-                        tests passing (504/504 total, 0 regressions).
-                        Real database confirmed untouched by
-                        `audit:db` before and after (0 journal entries,
-                        33 accounts, 2 founders, same benign warning
-                        both times).
-Next Planned Task       Roadmap item 2: Tags (Architecture §20).
-                        Awaiting the founder's next directive per the
-                        "Do NOT begin any other feature" instruction
-                        that scoped this round to Rollback Verification
-                        only.
+Current Step            Tags COMPLETE: a generic, entity-agnostic
+                        tagging system, built as shared infrastructure
+                        for future modules (Company Asset Register,
+                        Documents Vault, Client/Vendor Due -- none of
+                        which exist yet), per explicit founder
+                        instruction to avoid entity-specific
+                        shortcuts. Researched first: confirmed no
+                        tagging backend existed anywhere (schema,
+                        repositories, services, routes, DTOs, event
+                        catalog, frontend SDK/query layer all checked
+                        directly, not assumed). Backend: `Tag` +
+                        `EntityTag` Prisma models (entityType is a
+                        plain string, not an enum -- new taggable
+                        modules never need a migration here), one new
+                        migration (reviewed before apply, purely
+                        additive), a hand-written rollback.sql
+                        (verify:rollback drill extended to cover it,
+                        still PASS), TagRepository +
+                        EntityTagRepository, TagService (create/list/
+                        rename/archive the vocabulary; attach/detach/
+                        listAttachmentsForEntity generically), 6 new
+                        routes, 5 new events, TAG-02's 8-tag starter
+                        set seeded idempotently. Frontend: SDK
+                        endpoints, query hooks, a `/tags` management
+                        page (list/create/rename/archive -- reuses
+                        Table/Dialog/ConfirmDialog/Badge, no new
+                        Design System primitives), and a generic
+                        `EntityTagPicker` component ready for the
+                        first real consumer -- deliberately NOT wired
+                        into any existing entity (Money Accounts,
+                        Journal, Timeline), since none of them were
+                        ever specified as taggable and doing so would
+                        have been exactly the entity-specific shortcut
+                        the directive warned against. Two scope
+                        decisions recorded in DECISIONS.md: no color
+                        field (not in the Dev Spec's schema), and the
+                        no-premature-UI-integration choice above. One
+                        mid-build redesign: EntityTagDto nests the
+                        full tag (name, status), not just tagId, so a
+                        picker never needs a second lookup to render a
+                        chip -- caught before any consumer depended on
+                        the wrong shape.
+Last Completed Task     Tags module. New: `apps/api/prisma/migrations/
+                        20260719225149_phase2_tags/` (+ rollback.sql),
+                        `apps/api/src/repositories/{tag,entity-tag}-
+                        repository/`, `apps/api/src/services/tag-
+                        service/`, `apps/api/src/api-contracts/tag.ts`,
+                        `apps/api/src/routes/tags.ts`,
+                        `packages/shared/src/dto/tag.ts`,
+                        `apps/web/src/api/endpoints/tags.ts`,
+                        `apps/web/src/query/hooks/use-tags.ts`,
+                        `apps/web/src/pages/tags-page.tsx`,
+                        `apps/web/src/components/tags/` (table, create
+                        dialog, rename dialog, EntityTagPicker). 20 new
+                        backend tests (3 mapper, 15 service, 2 API
+                        integration -- one proving genericity with a
+                        synthetic entityType), 18 new frontend tests.
+                        504 baseline + 20 backend + 16 frontend (2 of
+                        the 18 are the pre-existing app-shell test file
+                        extended, not new files) = 286 backend / 253
+                        frontend, 0 regressions. Live-verified in a
+                        real authenticated browser session: create,
+                        rename, archive, and duplicate-name rejection
+                        (409, correct message) all confirmed via real
+                        network requests and resulting DOM/DB state.
+                        Docker Desktop went unresponsive for roughly 40
+                        minutes mid-round (same "Inference manager"-
+                        class symptom as the earlier documented
+                        incident) -- flagged to the founder, no
+                        recovery action taken, all DB-independent work
+                        continued in the meantime, DB-dependent work
+                        resumed once it recovered on its own; real
+                        database confirmed untouched throughout
+                        (`audit:db` before and after, identical). A
+                        real bug was found and fixed during test
+                        writing: several service-test fixtures reused
+                        TAG-02's own starter tag names (Tax, Client,
+                        etc.), which collided with the newly-enforced
+                        uniqueness constraint against the seeded rows
+                        -- renamed to non-colliding fixture names. One
+                        environment limitation: this session's Browser
+                        pane developed a stuck-animation/stale-context
+                        issue (screenshot timeouts, one dialog's exit
+                        transition never completing, `activeElement`
+                        reads returning stale results) independent of
+                        anything in this module's code -- confirmed
+                        via DOM/network inspection that every actual
+                        state change worked correctly regardless, and
+                        a fresh navigation always cleared it. Live
+                        keyboard-focus walkthrough could not be
+                        completed as a result; keyboard correctness
+                        instead rests on 100% reuse of already
+                        keyboard-verified Design System components
+                        (no custom focus/tabIndex code anywhere in
+                        this module) plus the accessibility tree
+                        confirming correct semantic roles throughout.
+Next Planned Task       Roadmap item 3: MFA / TOTP (Architecture §24
+                        SEC-02). Awaiting the founder's next directive.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
                         agent does not perform that step, by policy.)
-Test Status             504 passing live (267 backend + 237 frontend,
-                        0 regressions to either suite) / 3 backend
-                        stress tests under RUN_STRESS_TESTS=1 / 1
-                        permanent-write API suite under
+Test Status             286 backend + 253 frontend passing live (539
+                        total, 0 regressions to either suite) / 3
+                        backend stress tests under RUN_STRESS_TESTS=1 /
+                        1 permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
-                        shared, including test/. Lint clean. Plus, new
-                        this round: `npm run verify:rollback` PASS
-                        (run twice). DB untouched by any of this
-                        round's work -- still the pristine state from
-                        the Financial Reports round: 0 journal
-                        entries, 33 accounts, 2 founders, 0 money
-                        accounts, 0 active refresh tokens.
-Documentation Status    Current. KNOWN-ISSUES.md, DECISIONS.md,
-                        PROJECT-ROADMAP.md, and
-                        V1-IMPLEMENTATION-ROADMAP.md all updated this
-                        round to reflect the Rollback Verification Test
-                        closing. PHASE-1A-RELEASE.md intentionally NOT
-                        edited (frozen snapshot, per its own header) --
-                        its original "not performed" note is still
-                        historically accurate for that point in time;
-                        KNOWN-ISSUES.md is the durable record of the
-                        resolution.
+                        shared, including test/. Lint clean.
+                        `npm run verify:rollback` PASS, now covering
+                        all 3 migrations. DB confirmed untouched by
+                        verification work: 0 journal entries, 33
+                        accounts, 2 founders, 8 tags (the TAG-02
+                        starter set, seeded), 0 money accounts, 0
+                        active refresh tokens (this round's tokens
+                        revoked after use).
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 1
+                        marked DONE with outcome notes) and
+                        DECISIONS.md (2 new entries) updated this
+                        round.
 Last Updated Timestamp  2026-07-19
 ==================================================
 ```
@@ -350,15 +380,31 @@ scope.
   documented, verified alternative — see DECISIONS.md. No financial logic, business rule, API, or
   frontend code touched. 504/504 existing tests still passing, 0 regressions.
 
+- ✔ **Tags (2026-07-19, roadmap item 2 of 18, Tier 1)** — a generic, entity-agnostic tagging system
+  (Architecture §20), built explicitly as shared infrastructure for future modules (Company Asset
+  Register, Documents Vault, Client/Vendor Due) rather than wired into any existing entity. Backend:
+  `Tag`/`EntityTag` models (entityType a free-form string, never an enum), one migration + hand-
+  written rollback.sql (verify:rollback drill extended to cover it), TagRepository/
+  EntityTagRepository, TagService (vocabulary CRUD + generic attach/detach/listAttachmentsForEntity),
+  6 routes, 5 events, TAG-02's 8-tag starter set seeded. Frontend: SDK, query hooks, a `/tags`
+  management page, and a reusable `EntityTagPicker` component — deliberately not consumed by any
+  page yet, since no real taggable entity exists. Two scope decisions recorded (no color field; no
+  premature UI integration) and one mid-build redesign (EntityTagDto nests the tag, not just its id)
+  — see DECISIONS.md. 20 new backend tests, 18 new frontend tests, 0 regressions (286 backend / 253
+  frontend). Live-verified: create, rename, archive, and duplicate-name rejection all confirmed
+  against the real backend. Docker Desktop went unresponsive for ~40 minutes mid-round (same
+  "Inference manager"-class symptom as the earlier documented incident) — flagged, not
+  force-recovered, DB-independent work continued meanwhile, real database confirmed untouched
+  throughout.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- None. Rollback Verification Test (roadmap item 1) is complete. Awaiting the founder's next
-  directive per "Do NOT begin any other feature" — roadmap item 2 (Tags) is next in sequence but not
-  started.
+- None. Tags (roadmap item 2) is complete. Awaiting the founder's next directive — roadmap item 3
+  (MFA/TOTP) is next in sequence but not started.
 
 ## Blocked
 
@@ -368,10 +414,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Roadmap item 2: Tags (Architecture §20) — per V1-IMPLEMENTATION-ROADMAP.md's recommended
-   sequence, next up after Rollback Verification. Not started; awaiting the founder's explicit
-   directive to begin (this round was explicitly scoped to Rollback Verification only — "Do NOT
-   begin any other feature").
+1. Roadmap item 3: MFA / TOTP (Architecture §24 SEC-02) — per V1-IMPLEMENTATION-ROADMAP.md's
+   recommended sequence, next up after Tags. Not started; awaiting the founder's explicit directive
+   to begin.
 
 ## Known Issues
 
@@ -385,22 +430,23 @@ same-money-location concurrent-withdrawal race, not directly tested).
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                 | Status                                               |
-| ----------------------------------------------------- | ---------------------------------------------------- |
-| Governance / docs / branding / design system / infra  | Complete                                             |
-| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`               |
-| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions              |
-| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions              |
-| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions              |
-| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions              |
-| Phase 2 Module 1 (Dashboard)                          | Complete — 332/332 tests, 0 regressions              |
-| Phase 2 Module 2 (Journal Workspace)                  | Complete — 385/385 tests, 0 regressions              |
-| Phase 2 Module 3 (Money Accounts)                     | Complete — 424/424 tests, 0 regressions              |
-| Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions              |
-| Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions              |
-| Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions              |
-| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions              |
-| V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2 |
+| Scope                                                 | Status                                                     |
+| ----------------------------------------------------- | ---------------------------------------------------------- |
+| Governance / docs / branding / design system / infra  | Complete                                                   |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`                     |
+| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions                    |
+| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions                    |
+| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions                    |
+| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions                    |
+| Phase 2 Module 1 (Dashboard)                          | Complete — 332/332 tests, 0 regressions                    |
+| Phase 2 Module 2 (Journal Workspace)                  | Complete — 385/385 tests, 0 regressions                    |
+| Phase 2 Module 3 (Money Accounts)                     | Complete — 424/424 tests, 0 regressions                    |
+| Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions                    |
+| Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions                    |
+| Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions                    |
+| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions                    |
+| V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2       |
+| V1 Roadmap item 2 (Tags)                              | Complete — 286 backend / 253 frontend tests, 0 regressions |
 
 ---
 
@@ -431,12 +477,13 @@ through nav → theme toggle → header Sign out → page Sign out, no traps. Ze
 **Phase 2 Module 1-7 (Dashboard, Journal Workspace, Money Accounts, Chart of Accounts, Timeline,
 Financial Reports, Founder Settings) is complete, tested, and live-verified — 504/504 tests
 passing. A full documentation reconciliation ran 2026-07-19, before RC1, producing
-[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) (Feature Coverage Matrix + Version
-1 Feature Checklist) and [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (an 18-item,
-tiered, dependency-ordered plan for everything still DEFERRED/PARTIAL). The founder approved the
-roadmap and directed: "Follow the roadmap exactly." Item 1, the Rollback Verification Test (Phase
-1A technical debt open since 2026-07-17), is now complete — `npm run verify:rollback` proves every
-migration applies, rolls back, and re-applies cleanly against a disposable scratch database, never
-the real one. 17 roadmap items remain, starting with Tags. The project is still NOT YET Feature
-Complete against the Architecture's full locked V1 scope — that is expected and being worked
-through the roadmap, one founder-directed item at a time, not a gap requiring immediate alarm.**
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) and
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (an 18-item, tiered,
+dependency-ordered plan for everything still DEFERRED/PARTIAL). The founder approved the roadmap
+and directed: "Follow the roadmap exactly." Item 1, the Rollback Verification Test, and item 2,
+Tags (Architecture §20 — generic entity-tagging infrastructure for future modules), are both now
+complete: 286 backend / 253 frontend tests passing, 0 regressions, `npm run verify:rollback`
+covering all 3 migrations. 16 roadmap items remain, next up MFA/TOTP. The project is still NOT YET
+Feature Complete against the Architecture's full locked V1 scope — that is expected and being
+worked through the roadmap, one founder-directed item at a time, not a gap requiring immediate
+alarm.**

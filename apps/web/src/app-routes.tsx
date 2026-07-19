@@ -14,6 +14,7 @@ import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
 import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
 import { ReportsPage } from '@/pages/reports-page.js';
+import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
 import { TrialBalanceReportPage } from '@/pages/trial-balance-report-page.js';
 import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
@@ -42,6 +43,7 @@ export function AppRoutes() {
           <Route path="chart-of-accounts" element={<ChartOfAccountsPage />} />
           <Route path="chart-of-accounts/:code" element={<AccountDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="tags" element={<TagsPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>
