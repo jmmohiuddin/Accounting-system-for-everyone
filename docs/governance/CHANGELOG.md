@@ -7,6 +7,87 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## da00bd7 — 2026-07-19 — `feat(api): build the Rollback Verification Test — V1 roadmap item 1`
+
+Founder directive, following approval of the V1 Implementation Roadmap: "Follow the roadmap
+exactly. Start with the first remaining roadmap item: Rollback Verification Test. Do NOT begin any
+other feature." Closes the Phase 1A technical debt item open since `PHASE-1A-RELEASE.md`'s freeze
+(2026-07-17): the Development Specification's Rollback Test Requirement ("Apply → Rollback → Apply
+Again") had never been proven for either applied migration, and no hand-written rollback script
+existed for either.
+
+**Research first, per instruction — nothing assumed:**
+
+- Migration strategy: Prisma `migrate deploy`/`migrate dev --create-only`, hand-written trigger SQL
+  (`prisma/triggers.sql`) merged directly into the generated `migration.sql` at review time (the
+  Migration Review Rule), not applied as a separate step.
+- Migration history: exactly 2 applied migrations. `20260717200419_phase_1a_core_ledger` creates 9
+  tables, 5 enums, 6 trigger functions, and 7 trigger objects — explicitly named in the Rollback
+  Test Requirement's own text as the motivating "isn't purely additive" example. `20260717234517_phase_1c_founder_auth`
+  adds one nullable column (`founders.password_hash`) and one table (`refresh_tokens`) — genuinely
+  purely additive, confirmed by reading its `migration.sql` line by line.
+- Existing verification tooling: `audit:db` and `verify:ledger` (both built on the shared Ledger
+  Verification Engine) confirm live-database integrity but neither touches migration reversibility;
+  `test/helpers/db-test.ts` confirmed the existing trigger-test suite runs against whatever
+  `DATABASE_URL` the environment provides — deliberately NOT reused for this drill's functional
+  checks, to avoid any ambiguity about `.env`-loading order accidentally pointing a destructive test
+  run at the real database.
+- Confirmed via direct file read: no rollback/down script existed anywhere in `apps/api/prisma/`.
+
+**Implementation, kept minimal exactly as instructed** (no financial logic, no business rule, no
+API, no frontend changed):
+
+- `apps/api/prisma/migrations/20260717200419_phase_1a_core_ledger/rollback.sql` (new) — drops, in
+  exact reverse dependency order, all 7 trigger objects, their 6 backing functions, the 9 tables,
+  and the 5 enum types.
+- `apps/api/prisma/migrations/20260717234517_phase_1c_founder_auth/rollback.sql` (new) — drops
+  `refresh_tokens`, drops `founders.password_hash`. Not strictly required by the Rollback Test
+  Requirement (purely additive migrations are exempt), provided anyway so the drill exercises both
+  migrations end-to-end, in the correct dependency order.
+- `apps/api/src/cli/verify-rollback.ts` (new), wired as `npm run verify:rollback`: creates a
+  disposable scratch database on the same Postgres server (never the real `nfos` database — a
+  runtime guard refuses to proceed if the derived scratch name ever collided with the real one),
+  applies both migrations via the real `prisma migrate deploy`, snapshots the schema (tables,
+  triggers, functions, `founders` columns), runs a functional smoke check (a balanced entry posts
+  and receives a correctly-formatted `JE-YYYY-NNNNNN` reference number; an unbalanced entry is
+  rejected with BR-01; a direct `UPDATE` on `journal_lines` is rejected with BR-02 — proving the
+  triggers still enforce the rules, not merely that they exist by name), rolls both migrations back
+  in reverse order via their `rollback.sql`, confirms via `prisma migrate diff --from-url ... --to-empty`
+  that only Prisma's own `_prisma_migrations` bookkeeping table remains, re-applies both migrations,
+  and asserts the post-reapply schema snapshot and functional behavior are identical to the first
+  apply. Always tears down the scratch database in a `finally` block, even on failure.
+
+**Genuine tooling finding, not a stop condition:** `prisma migrate resolve --rolled-back <name>`
+was tried first and rejected with error `P3012` ("cannot be rolled back because it is not in a
+failed state") — that command exists only to recover from a migration that failed mid-apply, not to
+record an intentional rollback of a healthy one, and Prisma has no first-class command for the
+latter at all (precisely why the Rollback Test Requirement mandates a hand-written script in the
+first place). Worked around with the documented-equivalent alternative — deleting the migration's
+row from `_prisma_migrations` directly — verified correct across two full drill runs. Recorded in
+DECISIONS.md.
+
+**Two Windows-specific fixes found during real execution** (not assumed, discovered by running the
+script and reading the actual errors): `execFileSync('npx', ...)` fails with `ENOENT`/`EINVAL` on
+Windows for `.cmd`-wrapped binaries; fixed by resolving and invoking the local Prisma CLI's own
+`build/index.js` entry point directly via `node`, which also removes any shell-argument-escaping
+risk for connection strings. A raw parameterized `INSERT ... VALUES ($1, ...)` against a `uuid`
+column needs an explicit `$1::uuid` cast — `$executeRawUnsafe` does not infer it.
+
+**Verification:** typecheck clean, lint clean, backend suite 267/267 passing, frontend suite
+237/237 passing (504/504 total, 0 regressions). `npm run verify:rollback` run twice for
+repeatability — PASS both times. `npm run audit:db` run before and after — identical result both
+times (0 journal entries, 33 accounts, 2 founders, the same benign "no Money Accounts configured"
+warning), confirming the real database was never touched by any part of this work.
+
+**Governance:** `KNOWN-ISSUES.md` gained a new Resolved entry (with an explicit note that
+`PHASE-1A-RELEASE.md` is intentionally left unedited — it's a frozen snapshot, so this entry is the
+durable record of the resolution instead). `DECISIONS.md` gained one new entry (the
+`_prisma_migrations` workaround). `PROJECT-ROADMAP.md`'s Phase 1A detail block and Milestones table
+now show Rollback Verification as DONE. `V1-IMPLEMENTATION-ROADMAP.md` item 15 and sequence step 1
+marked DONE. `PROJECT-STATUS.md` synced in full per the binding update policy.
+
+---
+
 ## 796c499 — 2026-07-19 — `docs(governance): produce V1 implementation roadmap for remaining Architecture scope`
 
 Founder directive, issued immediately after the documentation reconciliation was approved:
