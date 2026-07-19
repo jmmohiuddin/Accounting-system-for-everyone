@@ -7,6 +7,53 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 796c499 — 2026-07-19 — `docs(governance): produce V1 implementation roadmap for remaining Architecture scope`
+
+Founder directive, issued immediately after the documentation reconciliation was approved:
+"prepare an implementation roadmap for the remaining Architecture V1 scope," grouped into Tier 1
+(Critical) / Tier 2 (Important) / Tier 3 (Nice to have), each with Backend work, Frontend work,
+Complexity, Dependencies, Risks, and a suggested implementation order, plus a recommended optimal
+sequence. Explicit constraint: **"Do not write any code. Only produce the implementation
+roadmap."**
+
+**New governance document:** `docs/governance/V1-IMPLEMENTATION-ROADMAP.md`. Every DEFERRED or
+PARTIAL-remainder line from `VERSION-1-FEATURE-COVERAGE.md` §3 became one roadmap entry — 18
+features total. Dashboard widgets and reports were folded into their parent module's entry rather
+than listed separately (a widget/report has no independent existence — DW-02: "no widget
+introduces new data"), except Financial Health Score and AI Insights, which are genuine
+cross-module rollups.
+
+**Tier 1 (7 items, closes the Dev Spec's actual Phase 2 plus the two remaining Phase-1-scope
+security/integrity gaps):** Tags → MFA/TOTP → Audit Trail hash-chain + Trace UI → Bank
+Reconciliation Engine → Client Due → Vendor Due → Company Asset Register. Tags leads despite modest
+standalone importance because Asset Register's own spec (§13.5) requires tag-based search. Bank
+Reconciliation is flagged as the single highest-complexity, highest-risk item in the entire
+roadmap — a wrong auto-match is a financial-correctness bug, not just a UX one.
+
+**Tier 2 (8 items):** Profit & Loss Report (flagged as a pullable-forward quick win — reuses the
+existing Report Service pattern, zero new tables) → Subscriptions & Renewals Register → Budgets →
+Tax/VAT Tracking (explicitly gated on a founder/accountant confirmation of the actual computation
+rules before any implementation — flagged as a stop-condition candidate, not something to infer
+from the Architecture text alone) → Documents Vault → Backup Engine → Export/Accountant Pack →
+Rollback Verification Test (the still-open Phase 1A technical debt item, pulled to the very front
+of the overall sequence since it's cheap and de-risks every migration listed above it).
+
+**Tier 3 (3 items, hard-dependent on Tier 2 by design, not just by convention):** Goals → Financial
+Health Score (needs Bank Reconciliation, Client/Vendor Due, Budgets, and Goals all live first, or
+it computes against partial inputs) → AI Insights Engine (rule-based per the Architecture's own
+"honest scope," §19.2 — consumes Financial Health Score's output, so it is architecturally required
+to be last).
+
+**Two explicit sequencing deviations called out for founder judgment:** P&L could move as early as
+position 2 (no dependencies, proven pattern); Backup Engine's low technical complexity is
+explicitly flagged as not a reason to leave it near the end, since it protects real, currently
+unbacked-up two-founder financial data — an asymmetric risk compared to every other item.
+
+No source code was written or changed. No new backend contracts, no new tables, no new endpoints —
+this document describes future work, it does not perform any.
+
+---
+
 ## 37df490 — 2026-07-19 — `docs(governance): reconcile V1 documentation ahead of RC1`
 
 Founder directive, issued immediately after approving Phase 2 Module 1-7 as complete: before
