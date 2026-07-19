@@ -7,6 +7,77 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 37df490 — 2026-07-19 — `docs(governance): reconcile V1 documentation ahead of RC1`
+
+Founder directive, issued immediately after approving Phase 2 Module 1-7 as complete: before
+starting Release Candidate (RC1), perform a full documentation reconciliation — compare
+PROJECT-ROADMAP.md, PROJECT-STATUS.md, CHANGELOG.md, DECISIONS.md against current implementation;
+identify outdated roadmap items, completed milestones still marked pending, features removed from
+scope, deferred features, and documentation inconsistencies; produce a Feature Coverage Matrix and
+a Version 1 Feature Checklist. Explicit constraint: **documentation only, no source code changes,
+no new feature development.**
+
+**Method:** read all governance/architecture documents in full (`NIMIKH-FOS-ARCHITECTURE.md`,
+`NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md`, PROJECT-ROADMAP.md, DECISIONS.md, HANDOVER.md,
+KNOWN-ISSUES.md, PHASE-1A-RELEASE.md, PROJECT-STATUS.md), then verified every claim about "what's
+actually built" against current source directly — `apps/api/prisma/schema.prisma`'s full model
+list, `apps/api/src/services/`, `apps/api/src/routes/`, `apps/web/src/pages/` — rather than relying
+on memory of what earlier rounds this session had built.
+
+**Central finding:** two different, never-reconciled definitions of "Phase 2" exist across
+governance docs. `NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md` §4 / `PROJECT-ROADMAP.md` define Phase 2
+as "Money In/Out + Asset Register + Client/Vendor Due + Timeline." `PROJECT-STATUS.md`/CHANGELOG.md
+use "Phase 2 Module 1-7" for the seven business screens built 2026-07-18/19 (Dashboard, Journal
+Workspace, Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder Settings) — a
+set that is almost exactly what PROJECT-ROADMAP.md's own Phase 1E line names, and which Phase 1E's
+actual delivery had deliberately deferred. The two "Phase 2"s overlap on exactly two components
+(Money In/Out, Timeline — both genuinely done); the Dev Spec's Phase 2 still needs Asset Register
+and Client/Vendor Due, for which zero backend implementation exists (confirmed: no
+`asset_register`/`clients`/`vendors`/`invoices`/`bills` tables in `schema.prisma`, no corresponding
+service or route).
+
+**Stale items found and fixed in PROJECT-ROADMAP.md** (last updated 2026-07-17, one day before
+HANDOVER.md's own last update and 10+ commits before this reconciliation):
+
+- Phase 1 sub-phases 1C/1D/1E shown `[----------] 0% NOT STARTED` despite being complete since
+  2026-07-17/18 — corrected to 100% with commit references.
+- Phase 2 shown `[----------] 0% NOT STARTED` despite Money In/Out and Timeline being done —
+  corrected to reflect the actual 2-of-4-component split.
+- Milestones table: "Phase 1C (API) started — Pending", "Phase 1 Exit Test passed — Pending" — both
+  actually happened; corrected with dates/commits. Phase 1's Exit Test needed live API reachability
+  and WebSocket delivery, both satisfied once 1C/1D landed 2026-07-17.
+
+**HANDOVER.md** (last updated 2026-07-18, predating this session's entire Phase 2 Module 1-7 body of
+work) got an explicit "Update (2026-07-19)" note at the top bridging to current state, plus a new
+Founder's Build Order entry (#6) for Phase 2 Module 1-7, without rewriting its existing narrative.
+
+**New governance document:** `docs/governance/VERSION-1-FEATURE-COVERAGE.md` — a Feature Coverage
+Matrix classifying every Architecture §3 module (M1-M14) and cross-cutting concern
+(COMPLETE/PARTIAL/DEFERRED/REMOVED/OUT OF SCOPE) against actual code, plus a Version 1 Feature
+Checklist (what V1 contains / what's deferred / what's reserved for V1.1+ vs. a future major
+version). One previously undocumented gap surfaced during verification: **MFA (Architecture §24
+SEC-02) was never implemented** — `apps/api/src/routes/auth.ts` hardcodes `mfaVerified: false`
+permanently in every issued token, and no TOTP code exists anywhere in the codebase. Logged as
+DEFERRED, not fixed (no source changes this round, per the founder's explicit constraint).
+
+**DECISIONS.md** gained 2 new entries: recording the Phase-2-naming-divergence resolution (kept
+both names rather than rewriting history CHANGELOG.md already recorded), and recording the MFA gap
+as a confirmed, now-tracked finding rather than a silent omission.
+
+**Verdict (VERSION-1-FEATURE-COVERAGE.md §5):** the project is **not yet Feature Complete against
+the Architecture's full locked V1 scope.** Bank Reconciliation, Asset Register, Client/Vendor Due,
+Subscriptions & Renewals (beyond a thin payment label), Budgets, Goals, Financial Health Score, AI
+Insights, Documents Vault, Tax, Tags, MFA, and 8 of the 10 named Dashboard widgets remain unbuilt.
+What has shipped — the core ledger engine plus the seven business screens — is a complete, correct,
+tested (504/504 passing) **subset** of V1, not all of it. Whether to continue building the remaining
+scope or formally ratify a narrower V1 cut is left as an explicit founder decision, not made
+unilaterally here.
+
+No source code was touched. No tests were run (nothing to verify against documentation-only
+changes); the existing 504/504 test count is unaffected.
+
+---
+
 ## b705bc3 — 2026-07-19 — `feat(web): build the Founder Settings module — Phase 2 Module 7`
 
 The seventh and final Phase 2 module, closing out the founder's stated implementation order
