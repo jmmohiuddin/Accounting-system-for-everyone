@@ -7,6 +7,80 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## b705bc3 — 2026-07-19 — `feat(web): build the Founder Settings module — Phase 2 Module 7`
+
+The seventh and final Phase 2 module, closing out the founder's stated implementation order
+(Dashboard → Journal Workspace → Money Accounts → Chart of Accounts → Timeline → Financial Reports
+→ Founder Settings). Built to an explicit founder instruction: research the existing backend
+surface first — Founder Service, Founder Repository, routes, DTOs, Auth Service — and do not assume
+update functionality exists; stop and report if a required contract is missing rather than
+inventing one.
+
+**Backend surface confirmed before writing any code:**
+
+- `GET /founders`, `GET /founders/:id`, `GET /founders/:id/profile` all exist and are already
+  wired into the frontend (`useFounders`, `useFounder`, `useFounderProfile`).
+- No founder update/edit endpoint — `FounderService`'s own type-level doc comment: "Read-only.
+  Founder identity itself has no create/update/archive path in Phase 1A ... exactly two rows
+  exist, seeded once."
+- No password-change API endpoint — passwords are set only via a local CLI
+  (`auth:set-password`), by a deliberate, already-documented decision (DECISIONS.md, "Passwords
+  are set only via a local CLI, never an API endpoint": "no signup, no set-password, no reset
+  endpoint exists").
+- No company-information endpoint, no session-list endpoint, no audit-log query endpoint (the
+  audit log is server-side structured logging only — `plugins/audit-log.ts` — never exposed via
+  any route).
+- `founder.updated` is declared in the event catalog's type union but never actually published by
+  any service (`createEvent('founder.updated', ...)` appears nowhere) — a dormant type, not a real
+  capability.
+
+None of this triggered a stop condition: every feature actually built is backed by an existing,
+already-wired contract, so the module was scoped down to match reality rather than paused.
+
+**The module** (`founder-settings-page.tsx`, replacing the `/founders` placeholder with `/settings`):
+a personal profile/account page for the _currently signed-in_ founder only (via `useAuth()`), never
+a directory of both founders — the Dashboard's Founder Equity widget already covers that
+side-by-side comparison, and building a second one here would have been "the FOUNDER SETTINGS
+module... an admin panel" exactly what the founder said this must not be. Three sections:
+
+- **Profile** — the signed-in founder's name.
+- **Equity Summary** — My Capital / My Profit / What I Actually Own, the _exact same_ plain-language
+  labels and `useFounderProfile()` data source as `FounderEquityWidget` on the Dashboard, so this
+  is a new presentation of existing backend-computed data, never a second calculation.
+- **Account & Security** — an honest `Alert` explaining that password changes happen outside the
+  app (CLI-only), plus a Sign Out button reusing the existing `useAuth().logout()`.
+
+No profile editing, no password-change form, no company settings, no session list, no audit log —
+each of those was deliberately left out because no backend contract supports it, not because it was
+overlooked.
+
+**No new realtime wiring**: the page's one query (`useFounderProfile`) already benefits from the
+existing `equity.changed`/`journal.posted`/`journal.reversed` invalidation, which already includes
+the `'founders'` prefix — nothing to add.
+
+**Cleanup**: deleted `placeholder-page.tsx` and the old `founders-page.tsx`. `founders-page.tsx`
+was the placeholder's last remaining consumer, so both were dead code once replaced — the last
+Phase 1E platform stub anywhere in the app is now gone; every protected route renders a real
+business screen.
+
+**Verified:** 7 new frontend tests (the page's profile/equity/CLI-only-note/sign-out/error-state
+behavior, plus a small `app-shell.test.tsx` confirming the nav's "Settings" link resolves to
+`/settings` and the old "Founders" label is gone) — **237/237 frontend tests passing** (230
+pre-existing + 7 new), backend untouched, **267/267 backend tests passing**, 0 regressions to
+either suite. Live-verified in a real authenticated browser session against the real backend: the
+settings page renders the signed-in founder's real name and real (zero-balance, pristine-ledger)
+equity figures, the old `/founders` URL now correctly 404s, and the nav's "Settings" link resolves
+to `/settings`. Responsive verified clean at 375px. Keyboard verified: real Tab order through
+nav → theme toggle → header Sign out → page Sign out, no traps, no custom widgets. Zero DB writes
+this round — a purely read-only module — so no dev-DB reset was needed this time.
+
+**Phase 2 is now complete.** All 7 modules (Dashboard, Journal Workspace, Money Accounts, Chart of
+Accounts, Timeline, Financial Reports, Founder Settings) are built, tested, and live-verified
+against the real backend. `PROJECT-ROADMAP.md`'s Phase 3+ definitions (Bank Reconciliation,
+Engagements/Subscriptions/Budgets, Financial Health/AI Insights, Automation & Hardening) predate
+this session's actual Phase 2 Module 1-7 implementation order and are not assumed to apply without
+the founder's explicit confirmation.
+
 ## bd88884 — 2026-07-19 — `feat(web): build the Financial Reports module — Phase 2 Module 6`
 
 The sixth Phase 2 module, built to an explicit, strongly-worded founder constraint: "Financial

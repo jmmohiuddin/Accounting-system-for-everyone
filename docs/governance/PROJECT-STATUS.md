@@ -33,102 +33,90 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      bd88884 (HEAD) — working tree CLEAN
+Current Git Commit      b705bc3 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 2 ("Build the actual N-FOS product") —
                         implementation order: Dashboard -> Journal
                         Workspace -> Money Accounts -> Chart of
                         Accounts -> Timeline -> Financial Reports ->
-                        Founder Settings.
-Current Step            Module 6 (Financial Reports) COMPLETE — two
-                        read-only reports over the existing Report
-                        Service, built to an explicit founder
-                        constraint: React performs zero financial
-                        calculations, frontend is render/filter/
-                        export/print only. Trial Balance: every
-                        account's live debit/credit balance, a
-                        Balanced/Not Balanced badge and totals row
-                        both taken verbatim from the backend, search/
-                        type filtering that never touches the totals
-                        row (proven live -- a filtered subset still
-                        shows the full report's real totals). Founder
-                        Equity Statement: Capital + Profit Share entry
-                        tables with running balances and closing-
-                        balance StatCards, one page per founder, no
-                        entry-level filtering (a running-balance
-                        ledger is inherently sequential -- narrowing
-                        rows would fragment a number that depends on
-                        every row before it). Export is a new
-                        presentation-only CSV utility (Blob + anchor
-                        download, zero arithmetic); Print uses
-                        window.print() with Tailwind's print: variant
-                        hiding nav/filters/buttons. No backend
-                        changes -- both report endpoints already
-                        existed and needed no new params. A real bug
-                        was found and fixed during live verification:
-                        the Trial Balance page originally showed "No
-                        accounts match these filters" even when zero
-                        filters were active and the backend
-                        genuinely had zero lines to show (every
-                        account at a zero balance) -- now
-                        distinguishes "no activity yet" from "filters
-                        hid everything" with two different empty
-                        states.
-Last Completed Task     Financial Reports module (`bd88884`, frontend
-                        only). 21 new frontend tests (230/230
-                        frontend total), backend untouched (267/267
-                        backend total). Live-verified in a real
-                        authenticated browser session against the
-                        real backend: created one Money Account and
-                        posted one Capital Investment to populate both
-                        reports with real data, confirmed the Trial
-                        Balance's type filter narrows visible rows
-                        while the Total row keeps showing the
-                        backend's real totals (not a recomputed sum),
-                        confirmed both founders' Equity Statement pages
-                        route correctly (one with real entries, one
-                        genuinely empty), confirmed Export CSV
-                        actually creates a blob: URL and downloads
-                        with the correct filename (verified via a
-                        temporary click-interceptor, not just that no
-                        error occurred), confirmed Print calls
-                        window.print() and that nav/filter/button
-                        elements carry the print:hidden class.
-                        Responsive verified clean at 375px on both
-                        report pages. Keyboard verified: real Tab
-                        order between action buttons, no traps. Reset
-                        the dev DB afterward (founder-approved) since
-                        the live-posted Capital Investment broke 10
-                        pristine-ledger-assuming backend tests across
-                        7 files (a larger amount than prior rounds, so
-                        more assertions tripped) -- confirmed 267/267
-                        backend green and the DB genuinely pristine
-                        afterward. See CHANGELOG.md for full detail.
-Next Planned Task       Module 7 — Founder Settings: the seventh and
-                        final Phase 2 module in the founder's stated
-                        implementation order. Not yet researched this
-                        session -- next session should start by
-                        confirming what backend surface already exists
-                        for founder profile/settings management before
-                        assuming scope.
+                        Founder Settings. **All 7 modules now
+                        complete.**
+Current Step            Module 7 (Founder Settings) COMPLETE — the
+                        final Phase 2 module. Researched the Founder
+                        Service/Repository/routes/DTOs/Auth Service
+                        first, per explicit founder instruction not to
+                        assume update functionality exists. Confirmed:
+                        no founder update/edit endpoint (seeded once,
+                        no create/update/archive path), no password-
+                        change API endpoint (CLI-only by a locked,
+                        documented decision), no company-information
+                        endpoint, no session-list endpoint, no audit-
+                        log query endpoint, and `founder.updated` is a
+                        dormant event type never actually published.
+                        None of this blocked the module -- every
+                        feature built is backed by an existing
+                        contract. Replaced the `/founders` placeholder
+                        with `/settings`: a personal profile/account
+                        page for the CURRENTLY signed-in founder (via
+                        useAuth()), not a directory of both founders
+                        (Dashboard's Founder Equity widget already
+                        covers that comparison). Three sections:
+                        Profile (name), Equity Summary (the exact same
+                        labels and useFounderProfile() source as the
+                        Dashboard widget), Account & Security (an
+                        honest note that password changes are CLI-
+                        only, plus Sign Out). No profile editing, no
+                        password form, no company settings, no session
+                        list, no audit log -- none of it is backed by
+                        a real endpoint, so none of it was built.
+                        Deleted placeholder-page.tsx and the old
+                        founders-page.tsx -- the last Phase 1E platform
+                        stub in the app; every protected route now
+                        renders a real business screen.
+Last Completed Task     Founder Settings module (`b705bc3`, frontend
+                        only, zero backend changes). 7 new frontend
+                        tests (237/237 frontend total), backend
+                        untouched (267/267 backend total). Live-
+                        verified in a real authenticated browser
+                        session against the real backend: the settings
+                        page renders the signed-in founder's real name
+                        and real equity figures, the old /founders
+                        path now correctly 404s, the nav's "Settings"
+                        link resolves to /settings. Responsive verified
+                        clean at 375px. Keyboard verified: real Tab
+                        order through nav -> theme toggle -> header
+                        Sign out -> page Sign out, no traps. Zero DB
+                        writes this round (a purely read-only module) --
+                        no reset needed. See CHANGELOG.md for full
+                        detail.
+Next Planned Task       **Phase 2 is complete.** PROJECT-ROADMAP.md's
+                        Phase 3+ definitions (Bank Reconciliation,
+                        Engagements/Subscriptions/Budgets, Financial
+                        Health/AI Insights, Automation & Hardening)
+                        predate this session's actual Phase 2 Module
+                        1-7 implementation order and should NOT be
+                        assumed to apply without the founder's
+                        explicit confirmation -- awaiting the
+                        founder's next directive rather than guessing
+                        what comes next.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
                         agent does not perform that step, by policy.)
-Test Status             497 passing live (267 backend + 230 frontend,
+Test Status             504 passing live (267 backend + 237 frontend,
                         0 regressions to either suite) / 3 backend
                         stress tests under RUN_STRESS_TESTS=1 / 1
                         permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
-                        shared, including test/. Lint clean.
-                        audit:db: 6 passed, 1 expected benign warning
-                        ("no Money Accounts configured" -- correct for
-                        a freshly-reset dev DB, which seeds 0 Money
-                        Accounts by design), 0 failed. DB confirmed
-                        genuinely pristine after this round's reset: 0
-                        journal entries, 33 accounts, 2 founders, 0
-                        money accounts, 0 active refresh tokens.
+                        shared, including test/. Lint clean. DB
+                        untouched this round (module made zero writes) --
+                        still the pristine state confirmed at the end
+                        of the Financial Reports round: 0 journal
+                        entries, 33 accounts, 2 founders, 0 money
+                        accounts, 0 active refresh tokens (this
+                        round's own 2 verification tokens revoked
+                        after use).
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -137,13 +125,11 @@ Documentation Status    Current. Per founder directive, only
                         something concrete happens (a bug found, a
                         decision made), not on a schedule.
                         DESIGN-SYSTEM.md not touched this round — the
-                        csv-export.ts utility and report pages are
-                        page-specific, not new reusable Design System
-                        primitives; the print: variant usage follows
-                        the Design System's existing §12 principles
-                        rather than introducing a new one; no backend/
-                        API change this round means no OpenAPI
-                        surface changed either.
+                        Settings page composes only existing Card/
+                        Alert/Button primitives, no new reusable
+                        Design System component; no backend/API
+                        change this round means no OpenAPI surface
+                        changed either.
 Last Updated Timestamp  2026-07-19
 ==================================================
 ```
@@ -312,6 +298,21 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   Trial Balance page conflated "backend genuinely has zero lines" with "filters hid everything,"
   showing a misleading empty-state message — now two distinct states. 21 new tests, 497/497 total
   (267 backend + 230 frontend), 0 regressions.
+- ✔ **Phase 2 Module 7 — Founder Settings (`b705bc3`, frontend only)** — the final Phase 2 module.
+  Researched the Founder Service/Repository/routes/DTOs/Auth Service before writing code, per
+  explicit founder instruction not to assume update functionality exists. Confirmed no founder
+  update/edit endpoint, no password-change API endpoint (CLI-only by a locked, documented decision),
+  no company-information endpoint, no session-list endpoint, no audit-log query endpoint, and
+  `founder.updated` is a dormant event type never published — none of it blocked the module since
+  nothing planned required an unsupported feature. Replaced the `/founders` placeholder with
+  `/settings`: a personal profile/account page for the currently signed-in founder (`useAuth()`),
+  not a directory of both founders (Dashboard's Founder Equity widget already covers that
+  comparison). Three sections: Profile (name), Equity Summary (same labels/source as the Dashboard
+  widget), Account & Security (an honest CLI-only password note, plus Sign Out). Deleted
+  placeholder-page.tsx and the old founders-page.tsx — the last Phase 1E platform stub in the app.
+  7 new tests, 504/504 total (267 backend + 237 frontend), 0 regressions.
+
+**Phase 2 is now complete — all 7 modules built, tested, and live-verified.**
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -319,10 +320,7 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 2 Module 7 — Founder Settings, the final module in the founder's stated implementation
-  order (Dashboard -> Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline ->
-  Financial Reports -> Founder Settings). Not yet started; not yet researched what backend surface
-  exists for it.
+- None. Phase 2 (all 7 modules) is complete. Awaiting the founder's next directive.
 
 ## Blocked
 
@@ -332,9 +330,10 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Founder Settings (Phase 2 Module 7) — the final Phase 2 module. Start by confirming what backend
-   surface already exists (Founder Service currently offers only read-only profile queries per
-   HANDOVER.md) before assuming what's in scope; no financial calculations in React regardless.
+1. Awaiting the founder's next directive. PROJECT-ROADMAP.md's Phase 3+ definitions (Bank
+   Reconciliation, Engagements/Subscriptions/Budgets, Financial Health/AI Insights, Automation &
+   Hardening) predate this session's actual Phase 2 Module 1-7 implementation order — do not assume
+   they apply without explicit confirmation.
 
 ## Known Issues
 
@@ -362,31 +361,35 @@ that's actually informative:
 | Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions |
 | Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions |
 | Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions |
-| Phase 2 Module 7 (Founder Settings)                   | Not started                             |
+| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions |
 
 ---
 
-**Last Updated:** 2026-07-19 (this session — Phase 2 Module 6, Financial Reports, built and
-verified: Trial Balance (every account's debit/credit balance, backend-verbatim totals and Balanced
-verdict, search/type filtering) and Founder Equity Statement (Capital + Profit Share entries with
-running balances, closing-balance StatCards, per founder, deliberately no entry-level filtering) —
-built to an explicit founder constraint that React performs zero financial calculations, frontend is
-render/filter/export/print only. Export is a new presentation-only CSV utility; Print uses
-window.print() with Tailwind's print: variant. No backend contract changes — both report endpoints
-already existed and needed no new params. 21 new frontend tests, 497/497 total passing (267 backend
+**Last Updated:** 2026-07-19 (this session — Phase 2 Module 7, Founder Settings, built and
+verified: the final Phase 2 module. Researched the Founder Service, Founder Repository, routes,
+DTOs, and Auth Service before writing any code, per explicit founder instruction not to assume
+update functionality exists. Confirmed no founder update/edit endpoint, no password-change API
+endpoint (CLI-only by a locked, documented decision — DECISIONS.md), no company-information
+endpoint, no session-list endpoint, no audit-log query endpoint, and `founder.updated` is a dormant
+event type declared but never published — none of this blocked the module, since every feature
+built is backed by an existing contract. Replaced the `/founders` placeholder with `/settings`: a
+personal profile/account page for the currently signed-in founder (via `useAuth()`), not a
+directory of both founders (Dashboard's Founder Equity widget already covers that side-by-side
+comparison). Three sections: Profile (name), Equity Summary (the exact same plain-language labels
+and `useFounderProfile()` source as the Dashboard widget — nothing here computes a balance of its
+own), and Account & Security (an honest informational note that password changes are CLI-only, plus
+Sign Out). No profile editing, no password form, no company settings, no session list, no audit
+log — none of it is backed by a real endpoint, so none of it was built. Deleted
+`placeholder-page.tsx` and the old `founders-page.tsx` — the last Phase 1E platform stub in the
+app; every protected route now renders a real business screen. 7 new frontend tests, 504/504 total
+passing (267 backend + 237 frontend), 0 regressions. Live-verified in a real authenticated browser
+session against the real backend: the settings page renders the signed-in founder's real name and
+real equity figures, the old `/founders` path now correctly 404s, and the nav's "Settings" link
+resolves to `/settings`. Responsive verified clean at 375px. Keyboard verified: real Tab order
+through nav → theme toggle → header Sign out → page Sign out, no traps. Zero DB writes this round
+(a purely read-only module) — no reset needed.
 
-- 230 frontend), 0 regressions. Live-verified in a real authenticated browser session against the
-  real backend: created a Money Account and posted a Capital Investment to populate both reports,
-  confirmed the Trial Balance's type filter narrows rows while the Total row still shows the backend's
-  real totals (proving no client-side recomputation), confirmed both founders' Equity Statement pages
-  route correctly, confirmed Export CSV genuinely creates a blob: download with the correct filename
-  (verified via a click-interceptor, not just absence of errors), confirmed Print calls window.print()
-  and nav/filter/button elements carry print:hidden. Found and fixed a real bug during this
-  verification: the Trial Balance page showed a misleading "no accounts match these filters" message
-  even when zero filters were active and the backend genuinely had zero lines (every account at a
-  zero balance) — now two distinct empty states. Responsive verified at 375px on both report pages;
-  keyboard Tab order verified with no traps. The live-posted Capital Investment broke 10
-  pristine-ledger-assuming backend tests across 7 files (a larger amount than prior rounds tripped
-  more assertions); founder approved a `prisma migrate reset`, confirmed 267/267 backend green and the
-  DB genuinely pristine afterward — 0 journal entries, 33 accounts, 2 founders, 0 money accounts, 0
-  active refresh tokens)
+**Phase 2 is now complete — all 7 modules (Dashboard, Journal Workspace, Money Accounts, Chart of
+Accounts, Timeline, Financial Reports, Founder Settings) built, tested, and live-verified. Awaiting
+the founder's next directive; PROJECT-ROADMAP.md's Phase 3+ definitions predate this session's
+actual implementation order and should not be assumed to apply without explicit confirmation.**
