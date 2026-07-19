@@ -48,6 +48,23 @@ None currently.
 
 ## Resolved
 
+### Docker Desktop crashed on startup ("Inference manager" socket error)
+
+- **Status:** Resolved (2026-07-19)
+- **Priority (when open):** Medium (blocking local dev DB access, not a code defect)
+- **First identified:** 2026-07-19, mid-session during Chart of Accounts live browser
+  verification — Docker Desktop had stopped running (cause unrelated to this project) and
+  relaunching it hit `starting services: initializing Inference manager: listening on
+unix://C:/Users/.../Docker/run/dockerInference: remove ...: The file cannot be accessed by the
+system`, throwing a blocking error dialog offering only "Quit" or "Reset to factory defaults."
+- **Root cause:** A stale/locked runtime socket file left over from Docker Desktop's previous
+  shutdown; unrelated to this project's code, containers, or `docker-compose.yml`.
+- **Fix:** Founder relaunched Docker Desktop; the underlying container (`nfos-postgres`) came back
+  healthy with all data intact once the engine recovered — no volume reset, no data loss.
+  Explicitly did **not** use "Reset to factory defaults" (would have wiped local containers/
+  volumes) — this agent flagged the error and waited rather than taking a destructive recovery
+  action unilaterally.
+
 ### Docker Desktop not installed
 
 - **Status:** Resolved (2026-07-17)

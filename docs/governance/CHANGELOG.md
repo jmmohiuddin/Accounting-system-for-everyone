@@ -7,6 +7,70 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 74fed76 — 2026-07-19 — `feat(web): build the Chart of Accounts module — Phase 2 Module 4`
+
+The fourth Phase 2 module — a read-only master-data screen for the ledger's Chart of Accounts.
+Confirmed during research that the backend service (`chartOfAccountsService`) is entirely
+read-only and flat (no parent/child relationship exists anywhere in the schema), so per the
+founder's explicit instruction ("if the backend already supports hierarchy, represent it; if not,
+do not invent one") this deliberately stays a flat, filterable table — no tree widget was built.
+No backend changes were needed or made.
+
+**List** (`chart-of-accounts-page.tsx`): search (by name or code), type filter (Asset/Liability/
+Equity/Revenue/Expense/Other), status filter (Active/Archived/All — defaults to Active). Entirely
+client-side, same reasoning as the Money Accounts module: the backend's `/accounts` list only
+takes an optional `type` param, and the Chart of Accounts is a fixed ~33-row seed, not something
+that needs pagination.
+
+**Table/detail** (`account-table.tsx`, `account-detail-page.tsx`): code, name, a type badge, the
+equity subtype label where one exists (Capital / Profit Share), the resolved founder name for
+per-founder equity accounts (`useFounders()`, same resolution pattern as the Journal's line
+table), and a status badge. The detail page adds the backend's own Trial Balance report line for
+that account code (`useTrialBalance()`, debit/credit balance) as its one piece of "financial
+metadata" — this is the backend's number, looked up by `accountCode`, never summed or derived in
+React; an account with no ledger activity yet correctly shows ৳0.00 rather than fabricating
+anything.
+
+**Deep link**: `journal-page.tsx` now also reads an `accountId` search param on mount (alongside
+the existing `moneyAccountId` from the Money Accounts module), and `journal-filters.tsx` gained a
+new "Account" filter built on a generalized `AccountSelect` (now supports an optional `type`, a
+`valueField` of `'code'` or `'id'`, and an `allowEmpty` real "no filter" option — posting forms
+keep using `code`/required, the new filter uses `id`/optional). The Chart of Accounts detail page's
+"View in Journal" link uses this to pre-filter correctly, mirroring the Money Account detail page's
+existing pre-filtered link.
+
+**Deliberate non-integrations, documented rather than fabricated**: a Chart-of-Accounts GL account
+and a Money Account are different concepts (one categorizes, the other is a physical cash
+location) — no fake 1:1 link was invented between them. The Dashboard doesn't reference raw GL
+accounts either (it shows Money Accounts and derived Founder Equity figures), so no Dashboard
+widget was added for this module. The backend has no Chart-of-Accounts domain events (the account
+list is seed-fixed, never created/edited/archived through the API), so there is no new realtime
+wiring — a deliberate non-gap, not an oversight.
+
+**Verified:** 24 new frontend tests — the Chart of Accounts filters, table, and both pages
+(including a founder-resolution test, an equity-subtype-badge test, and an explicit "no tree/
+treegrid role is ever rendered" test), plus 1 new test on the existing Journal filters covering the
+new Account filter's `onChange` behavior — **181/181 frontend tests passing** (157 pre-existing +
+24 new), backend untouched, **267/267 backend tests passing**, 0 regressions to either suite. Live-verified
+in a real authenticated browser session against the real backend (session restored via a refresh
+token minted directly through `AuthServiceImpl`, revoked afterward): confirmed all 33 seeded
+accounts render with correct type/equity-subtype/founder/status, search and type filtering both
+work, the detail page for an EXPENSE account and an EQUITY account (with founder + Capital
+subtype) both render correctly, an unknown code shows the backend's own `NotFoundError` message
+verbatim, and the "View in Journal" deep link correctly pre-filters the Journal's new Account
+selector. Responsive verified clean at 375px (no horizontal overflow). Keyboard verified: Tab
+reaches every filter and every table row's code link in DOM order (real `<a href>` elements, no
+custom widget), Enter activates a focused row link and navigates. Zero journal entries were posted
+during verification — DB confirmed pristine (0 journal entries, 33 accounts, 2 founders) both
+before and after.
+
+**Operational note, not a code issue:** mid-session, Docker Desktop (already running from a prior
+session) stopped and, on relaunch, hit an unrelated startup crash (stale runtime socket file — see
+KNOWN-ISSUES.md). Flagged to the founder rather than resolving unilaterally ("Reset to factory
+defaults" was explicitly avoided as destructive); the founder relaunched it, the `nfos-postgres`
+container came back healthy with all data intact, and verification/cleanup (temporary refresh
+token revoked, DB re-confirmed pristine) completed normally afterward.
+
 ## 366857d — 2026-07-18 — `feat(web): build the Money Accounts module — Phase 2 Module 3`
 
 The third Phase 2 module — the operational interface for cash, bank, and mobile-banking locations.

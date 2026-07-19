@@ -33,60 +33,68 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      366857d (HEAD) — working tree CLEAN
+Current Git Commit      74fed76 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           Phase 2 ("Build the actual N-FOS product") —
                         implementation order: Dashboard -> Journal
                         Workspace -> Money Accounts -> Chart of
                         Accounts -> Timeline -> Financial Reports ->
                         Founder Settings.
-Current Step            Module 3 (Money Accounts) COMPLETE — the
-                        operational interface for cash, bank, and
-                        mobile-banking locations. List (search, type/
-                        status filters, live balance), create, rename
-                        (a new, founder-approved, metadata-only PATCH
-                        /money-accounts/:id endpoint -- id/type/balance/
-                        history all untouched), archive, and a detail
-                        page with a Recent Activity panel scoped to
-                        that account (real Timeline data) and a "View
-                        in Journal" deep link. Reference links now run
-                        both directions: Money Account detail ->
-                        Journal (pre-filtered via a URL param
-                        journal-page.tsx now reads on mount) and
-                        Dashboard's Money Snapshot -> Money Account
-                        detail. Found and fixed a real bug in the
-                        Phase 1E/Dashboard module's one optimistic-
-                        update example (useArchiveMoneyAccount) that
-                        this module's own Archive-from-detail flow
-                        newly exercised for the first time.
-Last Completed Task     Money Accounts module (backend `f41f4cd`,
-                        frontend `366857d`). 61 new frontend tests
-                        (157/157 frontend total) + 4 new backend tests
-                        (267/267 backend total). Live-verified in a
-                        real authenticated browser session against the
-                        real backend: created two real accounts,
-                        searched/filtered them, renamed one, archived
-                        the other (the exact flow the archive bug
-                        affected -- confirmed fixed), verified
-                        Dashboard and Journal reference links resolve
-                        correctly. Responsive verified clean at
-                        375/768/1280px. Keyboard verified: Tab order
-                        through the Create dialog with no traps,
-                        visible focus rings. Zero journal entries
-                        posted this round -- the ledger stayed
-                        genuinely pristine throughout verification.
-                        See CHANGELOG.md for full detail.
-Next Planned Task       Module 4 — Chart of Accounts: the fourth
-                        module in the founder's stated implementation
-                        order, built the same way (existing Design
-                        System + query hooks + SDK only, no backend
-                        contract changes unless the founder explicitly
-                        approves one, no financial math in React).
+Current Step            Module 4 (Chart of Accounts) COMPLETE — a
+                        read-only master-data screen for the ledger's
+                        Chart of Accounts. List (search by name/code,
+                        type filter, status filter), a detail page
+                        (code, name, type/equity-subtype badges,
+                        resolved founder name, status, and the
+                        backend's own Trial Balance debit/credit line
+                        for that account -- never computed in React),
+                        and a "View in Journal" deep link. Confirmed
+                        the backend is entirely flat (no hierarchy
+                        anywhere in the schema) so this deliberately
+                        stayed a flat table, per the founder's explicit
+                        "if not, do not invent one" instruction. No
+                        backend contract changes -- none were needed.
+                        Also extended the Journal Workspace with a new
+                        Account filter (deep-link support, mirroring
+                        the existing Money Location filter).
+Last Completed Task     Chart of Accounts module (`74fed76`, frontend
+                        only). 24 new frontend tests (181/181 frontend
+                        total), backend untouched (267/267 backend
+                        total). Live-verified in a real authenticated
+                        browser session against the real backend: all
+                        33 seeded accounts render correctly (type/
+                        equity-subtype/founder/status), search and
+                        type filters work, an EXPENSE and an EQUITY
+                        (with founder + Capital subtype) detail page
+                        both render correctly, an unknown code shows
+                        the backend's own NotFoundError message
+                        verbatim, "View in Journal" pre-filters
+                        correctly. Responsive verified clean at 375px.
+                        Keyboard verified: Tab reaches every filter and
+                        table row link in DOM order, Enter activates a
+                        focused link. Zero journal entries posted --
+                        DB confirmed pristine before and after. See
+                        CHANGELOG.md for full detail, including an
+                        operational (non-code) Docker Desktop crash
+                        mid-session -- see KNOWN-ISSUES.md.
+Next Planned Task       Module 5 — Timeline: the fifth module in the
+                        founder's stated implementation order, built
+                        the same way (existing Design System + query
+                        hooks + SDK only, no backend contract changes
+                        unless the founder explicitly approves one, no
+                        financial math in React). Note: a Timeline
+                        Service and `useTimeline()` hook already exist
+                        and are already used by both the Dashboard's
+                        Recent Activity widget and the Money Account
+                        detail page's activity panel -- Module 5 is a
+                        dedicated, full-featured Timeline page (likely
+                        filtering/pagination over the same feed), not
+                        new backend work.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
                         agent does not perform that step, by policy.)
-Test Status             424 passing live (267 backend + 157 frontend,
+Test Status             448 passing live (267 backend + 181 frontend,
                         0 regressions to either suite) / 3 backend
                         stress tests under RUN_STRESS_TESTS=1 / 1
                         permanent-write API suite under
@@ -94,18 +102,18 @@ Test Status             424 passing live (267 backend + 157 frontend,
                         clean across apps/api + apps/web + packages/
                         shared, including test/. Lint clean.
                         audit:db: 6 passed, 1 expected benign warning
-                        (no active Money Accounts -- both accounts
-                        created for this round's live verification
-                        were archived afterward per DL-01), 0 failed.
-                        DB confirmed genuinely pristine this round: 0
-                        journal entries were posted during
-                        verification (a deliberate change from the
-                        Journal Workspace round, which had left 3
-                        permanent entries that briefly broke two
-                        backend tests assuming zero ledger history --
-                        resolved that round via a full `prisma migrate
-                        reset`, and this round's verification was
-                        scoped specifically to avoid repeating it).
+                        ("no Money Accounts configured" -- the audit's
+                        balance-consistency check has nothing to
+                        verify against when there are zero journal
+                        lines, which is the correct/expected state for
+                        a genuinely pristine dev DB), 0 failed. DB
+                        confirmed genuinely pristine this round: 0
+                        journal entries, 33 accounts, 2 founders, 0
+                        active refresh tokens (the verification token
+                        was revoked after use) -- confirmed both
+                        before and after Docker Desktop's mid-session
+                        crash/recovery (see KNOWN-ISSUES.md), so the
+                        incident had zero effect on data integrity.
 Documentation Status    Current. Per founder directive, only
                         PROJECT-STATUS.md / CHANGELOG.md /
                         HANDOVER.md are the primary targets for
@@ -114,11 +122,13 @@ Documentation Status    Current. Per founder directive, only
                         something concrete happens (a bug found, a
                         decision made), not on a schedule.
                         DESIGN-SYSTEM.md not touched this round — the
-                        money-accounts/* components are page-specific
-                        composites, not new reusable Design System
-                        primitives; the rename endpoint is an API
-                        change with no UI-primitive surface.
-Last Updated Timestamp  2026-07-18
+                        chart-of-accounts/* components are page-
+                        specific composites, not new reusable Design
+                        System primitives; no backend/API change this
+                        round means no OpenAPI surface changed either.
+                        KNOWN-ISSUES.md got one new Resolved entry
+                        this round (the Docker Desktop startup crash).
+Last Updated Timestamp  2026-07-19
 ==================================================
 ```
 
@@ -258,6 +268,13 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   (`useArchiveMoneyAccount` confused list- and detail-shaped cache entries sharing a key prefix),
   proven via a regression test that fails against the old code. 65 new tests (61 frontend + 4
   backend), 424/424 total (267 backend + 157 frontend), 0 regressions.
+- ✔ **Phase 2 Module 4 — Chart of Accounts (`74fed76`, frontend only)** — a read-only master-data
+  screen: list (search, type/status filters), detail page (code/name/type/equity-subtype/founder/
+  status plus the backend's own Trial Balance debit/credit figures for that account), "View in
+  Journal" deep link. Confirmed the backend has no hierarchy anywhere in the schema, so this
+  deliberately stayed a flat table rather than inventing a tree. No backend contract changes.
+  Extended the Journal Workspace with a new Account filter (deep-link support). 24 new tests,
+  448/448 total (267 backend + 181 frontend), 0 regressions.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -265,9 +282,11 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- Phase 2 Module 4 — Chart of Accounts, next in the founder's stated implementation order
-  (Dashboard -> Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline -> Financial
-  Reports -> Founder Settings). Not yet started.
+- Phase 2 Module 5 — Timeline, next in the founder's stated implementation order (Dashboard ->
+  Journal Workspace -> Money Accounts -> Chart of Accounts -> Timeline -> Financial Reports ->
+  Founder Settings). Not yet started. A Timeline Service and `useTimeline()` hook already exist
+  (used by the Dashboard and Money Account detail page); Module 5 is a dedicated, full-featured
+  Timeline page over the same feed, not new backend work.
 
 ## Blocked
 
@@ -277,11 +296,11 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Chart of Accounts (Phase 2 Module 4) — built from the existing Design System and the query
-   hooks already wired in Phase 1E. No financial calculations in React; WebSocket events remain
-   only a signal to re-fetch through the REST API, never data itself.
-2. Timeline, Financial Reports, Founder Settings — same platform, same constraints, one module
-   completed and verified at a time.
+1. Timeline (Phase 2 Module 5) — built from the existing Design System and the query hooks already
+   wired in Phase 1E, over the Timeline Service that already exists. No financial calculations in
+   React; WebSocket events remain only a signal to re-fetch through the REST API, never data itself.
+2. Financial Reports, Founder Settings — same platform, same constraints, one module completed and
+   verified at a time.
 
 ## Known Issues
 
@@ -295,29 +314,34 @@ same-money-location concurrent-withdrawal race, not directly tested).
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                                                     | Status                                  |
-| ----------------------------------------------------------------------------------------- | --------------------------------------- |
-| Governance / docs / branding / design system / infra                                      | Complete                                |
-| Phase 1A (Schema, Migration, DB Tests, Service Layer)                                     | Complete — frozen as `v1.0.0-phase-1a`  |
-| Phase 1B (Repository Layer)                                                               | Complete — 215/215 tests, 0 regressions |
-| Phase 1C (API platform incl. Founder Login)                                               | Complete — 245/245 tests, 0 regressions |
-| Phase 1D (Event Platform incl. WebSocket transport)                                       | Complete — 263/263 tests, 0 regressions |
-| Phase 1E (Frontend Foundation)                                                            | Complete — 305/305 tests, 0 regressions |
-| Phase 2 Module 1 (Dashboard)                                                              | Complete — 332/332 tests, 0 regressions |
-| Phase 2 Module 2 (Journal Workspace)                                                      | Complete — 385/385 tests, 0 regressions |
-| Phase 2 Module 3 (Money Accounts)                                                         | Complete — 424/424 tests, 0 regressions |
-| Phase 2 Modules 4-7 (Chart of Accounts / Timeline / Financial Reports / Founder Settings) | Not started                             |
+| Scope                                                                 | Status                                  |
+| --------------------------------------------------------------------- | --------------------------------------- |
+| Governance / docs / branding / design system / infra                  | Complete                                |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer)                 | Complete — frozen as `v1.0.0-phase-1a`  |
+| Phase 1B (Repository Layer)                                           | Complete — 215/215 tests, 0 regressions |
+| Phase 1C (API platform incl. Founder Login)                           | Complete — 245/245 tests, 0 regressions |
+| Phase 1D (Event Platform incl. WebSocket transport)                   | Complete — 263/263 tests, 0 regressions |
+| Phase 1E (Frontend Foundation)                                        | Complete — 305/305 tests, 0 regressions |
+| Phase 2 Module 1 (Dashboard)                                          | Complete — 332/332 tests, 0 regressions |
+| Phase 2 Module 2 (Journal Workspace)                                  | Complete — 385/385 tests, 0 regressions |
+| Phase 2 Module 3 (Money Accounts)                                     | Complete — 424/424 tests, 0 regressions |
+| Phase 2 Module 4 (Chart of Accounts)                                  | Complete — 448/448 tests, 0 regressions |
+| Phase 2 Modules 5-7 (Timeline / Financial Reports / Founder Settings) | Not started                             |
 
 ---
 
-**Last Updated:** 2026-07-18 (this session — Phase 2 Module 3, Money Accounts, built and verified:
-list/create/rename/archive plus a detail page with a Timeline-backed activity panel, a new
-founder-approved PATCH /money-accounts/:id rename endpoint (metadata-only), and reference links in
-both directions with the Dashboard and Journal Workspace. Found and fixed a real latent bug in the
-Phase 1E archive optimistic-update hook, caught by a regression test proven to fail against the old
-code and pass against the fix. 61 new frontend tests + 4 new backend tests, 424/424 total passing
-(267 backend + 157 frontend), 0 regressions. Live-verified in a real authenticated browser session
-against the real backend — created, searched, filtered, renamed, and archived real accounts;
-responsive verified at 375/768/1280px; keyboard Tab order verified. Verification refresh token
-revoked afterward; both test accounts archived per DL-01. Zero journal entries posted this round —
-DB confirmed genuinely pristine by audit:db and the full backend suite)
+**Last Updated:** 2026-07-19 (this session — Phase 2 Module 4, Chart of Accounts, built and
+verified: a read-only list (search, type/status filters) and detail page (code/name/type/equity-
+subtype/founder/status plus the backend's own Trial Balance figures for that account), a "View in
+Journal" deep link, and a new Account filter on the Journal Workspace to support it. Confirmed the
+backend has no account hierarchy, so this stayed a flat table per the founder's explicit
+instruction not to invent one. No backend contract changes. 24 new frontend tests, 448/448 total
+passing (267 backend + 181 frontend), 0 regressions. Live-verified in a real authenticated browser
+session against the real backend — all 33 seeded accounts, search/filter, both an EXPENSE and an
+EQUITY detail page, the Journal deep link, and the backend's own 404 message all confirmed working;
+responsive verified at 375px; keyboard Tab/Enter verified. Verification refresh token revoked
+afterward. Zero journal entries posted this round — DB confirmed genuinely pristine by direct query
+and the full backend suite. Mid-session, Docker Desktop crashed on an unrelated startup error
+(stale runtime socket file) and was flagged to the founder rather than resolved unilaterally —
+founder relaunched it, Postgres came back healthy with all data intact, no destructive recovery
+action was taken; see KNOWN-ISSUES.md)
