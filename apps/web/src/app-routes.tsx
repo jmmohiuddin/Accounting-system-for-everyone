@@ -5,7 +5,7 @@ import { AccountDetailPage } from '@/pages/account-detail-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
 import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
-import { FoundersPage } from '@/pages/founders-page.js';
+import { FounderSettingsPage } from '@/pages/founder-settings-page.js';
 import { JournalPage } from '@/pages/journal-page.js';
 import { JournalDetailPage } from '@/pages/journal-detail-page.js';
 import { JournalNewEntryPage } from '@/pages/journal-new-entry-page.js';
@@ -21,8 +21,7 @@ import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
 /**
  * The full route tree — public (`/login`, `/unauthorized`), protected
  * (everything under `<AppShell>`, gated by `<ProtectedRoute>`), and a
- * catch-all 404. Every protected page here is a Phase 1E platform stub
- * (see placeholder-page.tsx) — real business screens are later work.
+ * catch-all 404.
  */
 export function AppRoutes() {
   return (
@@ -37,7 +36,7 @@ export function AppRoutes() {
           <Route path="journal/new" element={<JournalNewEntryPage />} />
           <Route path="journal/:id" element={<JournalDetailPage />} />
           <Route path="timeline" element={<TimelinePage />} />
-          <Route path="founders" element={<FoundersPage />} />
+          <Route path="settings" element={<FounderSettingsPage />} />
           <Route path="money-accounts" element={<MoneyAccountsPage />} />
           <Route path="money-accounts/:id" element={<MoneyAccountDetailPage />} />
           <Route path="chart-of-accounts" element={<ChartOfAccountsPage />} />

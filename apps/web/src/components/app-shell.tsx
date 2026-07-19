@@ -9,7 +9,7 @@ const NAV_LINKS = [
   { to: '/', label: 'Dashboard', end: true },
   { to: '/journal', label: 'Journal' },
   { to: '/timeline', label: 'Timeline' },
-  { to: '/founders', label: 'Founders' },
+  { to: '/settings', label: 'Settings' },
   { to: '/money-accounts', label: 'Money Accounts' },
   { to: '/chart-of-accounts', label: 'Chart of Accounts' },
   { to: '/reports', label: 'Reports' },
