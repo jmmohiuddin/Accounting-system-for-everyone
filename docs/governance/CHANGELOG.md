@@ -7,6 +7,69 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## bd88884 — 2026-07-19 — `feat(web): build the Financial Reports module — Phase 2 Module 6`
+
+The sixth Phase 2 module, built to an explicit, strongly-worded founder constraint: "Financial
+Reports are read-only. React performs ZERO financial calculations. Every report comes directly
+from backend services. Frontend only: render, filter, export, print. Never derive balances. Never
+derive equity. Never derive totals. Never derive trial balance." No backend changes — `GET
+/reports/trial-balance` and `GET /reports/founder-equity/:founderId` already existed and needed no
+new params.
+
+**Reports landing** (`reports-page.tsx`): a Trial Balance card plus one Equity Statement card per
+founder, generated from `useFounders()` rather than hardcoded — honest given the architecture's own
+"exactly two founders, ever" constraint doesn't need to leak into this component's logic.
+
+**Trial Balance** (`trial-balance-report-page.tsx`): every account's live debit/credit balance, a
+Balanced/Not Balanced badge from the backend's own `balanced` field, and a totals row using
+`totalDebit`/`totalCredit` verbatim. Search (name/code) and type filtering only narrow which
+already-fetched rows are visible — proven live that the totals row keeps showing the backend's real
+totals under a filter, never a recomputed sum over the filtered subset. A real bug was found and
+fixed during live verification: with a genuinely pristine ledger (every account at a zero balance,
+so the backend correctly returns zero lines), the page showed "No accounts match these filters" —
+misleading, since no filter was active and there was nothing to blame on filtering. Now
+distinguishes `report.lines.length === 0` ("No account activity yet," filter bar hidden entirely,
+since there's nothing to filter) from a filtered-to-zero subset of a non-empty report ("No accounts
+match these filters") — two different facts, now two different messages.
+
+**Founder Equity Statement** (`founder-equity-report-page.tsx`): Capital and Profit Share entry
+tables (date/reference/type/amount/running balance, every field straight off the backend DTO) plus
+closing-balance StatCards, one page per founder via the existing `useFounderEquityStatement`.
+Deliberately no entry-level filtering here, unlike Trial Balance — a running-balance ledger is
+inherently sequential, so hiding rows would fragment a number (the running balance) that only makes
+sense in the context of every row before it.
+
+**Export and Print**: `lib/csv-export.ts` (new) is a presentation-only reformat — it takes rows the
+caller already has and serializes them to CSV via `Blob` + a temporary anchor's `download`
+attribute; it performs no arithmetic and derives no new figure. Print uses the browser's native
+`window.print()`, with Tailwind's built-in `print:` variant (`print:hidden` on the AppShell header
+and each report's filter/action-button rows) suppressing interactive chrome per Design System §12.
+The Phase-5-scoped branded PDF export pack (Design System §11) stays explicitly out of scope for
+this module.
+
+**Verified:** 21 new frontend tests (CSV escaping/download, the landing page, and both report
+pages including the empty-state-distinction regression test) — **230/230 frontend tests passing**
+(209 pre-existing + 21 new), backend untouched, **267/267 backend tests passing**, 0 regressions to
+either suite. Live-verified in a real authenticated browser session against the real backend:
+created one Money Account and posted one Capital Investment (the minimum needed to populate both
+reports with real, non-zero data), confirmed the Trial Balance's type filter narrows visible rows
+while the Total row still shows ৳2,500.00/৳2,500.00 regardless of the filter, confirmed both
+founders' Equity Statement pages route correctly (one showing the real Capital entry and its
+correct closing balance, the other genuinely empty), confirmed Export CSV creates a real `blob:`
+URL and downloads with the correct computed filename (verified via a temporary
+`HTMLAnchorElement.prototype.click` interceptor, not merely the absence of a console error), and
+confirmed Print calls `window.print()` while nav and report controls carry `print:hidden`.
+Responsive verified clean at 375px on both report pages. Keyboard verified: real Tab order between
+action buttons (Export CSV → Print), no traps.
+
+**DB pollution, resolved (same class as prior rounds, larger this time):** the live-posted ৳2,500
+Capital Investment broke 10 tests across 7 files (`transaction-engine.service.test.ts`,
+`nimikh-scenarios.test.ts`, and others) that assume Abul Bashar Maruf's starting capital balance is
+exactly ৳100,000.00 — a bigger amount than prior rounds' verification entries, so more assertions
+tripped. Flagged to the founder rather than resolved unilaterally; founder approved `prisma migrate
+reset --force`. Confirmed **267/267 backend tests passing** afterward and the dev DB genuinely
+pristine (0 journal entries, 33 accounts, 2 founders, 0 money accounts, 0 active refresh tokens).
+
 ## b92abe0 — 2026-07-19 — `feat(web): build the Timeline module — Phase 2 Module 5`
 
 The fifth Phase 2 module, built to an explicit founder framing: "Timeline is an audit feature. It
