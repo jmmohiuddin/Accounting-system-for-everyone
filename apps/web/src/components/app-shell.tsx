@@ -11,6 +11,7 @@ const NAV_LINKS = [
   { to: '/timeline', label: 'Timeline' },
   { to: '/founders', label: 'Founders' },
   { to: '/money-accounts', label: 'Money Accounts' },
+  { to: '/chart-of-accounts', label: 'Chart of Accounts' },
   { to: '/reports', label: 'Reports' },
 ];
 

@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Button } from '@/components/ui/button.js';
 import { MoneyAccountSelect } from './money-account-select.js';
+import { AccountSelect } from './account-select.js';
 import { entryTypeLabel } from '@/lib/journal-entry-type.js';
 
 const ALL_ENTRY_TYPES: JournalEntryType[] = [
@@ -26,7 +27,7 @@ const ALL_ENTRY_TYPES: JournalEntryType[] = [
 
 export type JournalFilterValues = Pick<
   JournalListFilters,
-  'entryType' | 'moneyAccountId' | 'dateFrom' | 'dateTo'
+  'entryType' | 'accountId' | 'moneyAccountId' | 'dateFrom' | 'dateTo'
 >;
 
 export interface JournalFiltersProps {
@@ -40,7 +41,7 @@ export function JournalFilters({ value, onChange }: JournalFiltersProps) {
   const hasActiveFilters = Object.values(value).some((v) => v !== undefined && v !== '');
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
       <div className="space-y-1.5">
         <Label htmlFor="filter-entry-type">Type</Label>
         <Select
@@ -69,6 +70,18 @@ export function JournalFilters({ value, onChange }: JournalFiltersProps) {
           value={value.moneyAccountId ?? ''}
           onChange={(v) => onChange({ ...value, moneyAccountId: v || undefined })}
           placeholder="All locations"
+          allowEmpty
+        />
+      </div>
+
+      <div className="space-y-1.5">
+        <Label htmlFor="filter-account">Account</Label>
+        <AccountSelect
+          id="filter-account"
+          value={value.accountId ?? ''}
+          onChange={(v) => onChange({ ...value, accountId: v || undefined })}
+          placeholder="All accounts"
+          valueField="id"
           allowEmpty
         />
       </div>

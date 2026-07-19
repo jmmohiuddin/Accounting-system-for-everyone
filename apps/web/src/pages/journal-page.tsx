@@ -26,12 +26,17 @@ function JournalListSkeleton() {
 export function JournalPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  // A deep link from Money Accounts ("View in Journal") pre-filters to
-  // that account -- read once on mount, same as any other initial state;
-  // the filter UI itself owns all subsequent changes.
+  // A deep link from Money Accounts or Chart of Accounts ("View in
+  // Journal") pre-filters to that account -- read once on mount, same as
+  // any other initial state; the filter UI itself owns all subsequent
+  // changes.
   const [filters, setFilters] = useState<JournalFilterValues>(() => {
     const moneyAccountId = searchParams.get('moneyAccountId');
-    return moneyAccountId ? { moneyAccountId } : {};
+    const accountId = searchParams.get('accountId');
+    return {
+      ...(moneyAccountId ? { moneyAccountId } : {}),
+      ...(accountId ? { accountId } : {}),
+    };
   });
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);

@@ -1,20 +1,36 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
-import type { MoneyAccountDto } from '@nfos/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AccountSummaryDto, MoneyAccountDto } from '@nfos/shared';
 import { renderWithProviders } from '@/test/render.js';
 import { JournalFilters, type JournalFilterValues } from './journal-filters.js';
 
-const { listMoneyAccountsMock } = vi.hoisted(() => ({
+const { listMoneyAccountsMock, listAccountsMock } = vi.hoisted(() => ({
   listMoneyAccountsMock: vi.fn(),
+  listAccountsMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
-  return { ...actual, moneyAccountsApi: { listMoneyAccounts: listMoneyAccountsMock } };
+  return {
+    ...actual,
+    moneyAccountsApi: { listMoneyAccounts: listMoneyAccountsMock },
+    accountsApi: { listAccounts: listAccountsMock },
+  };
 });
 
 const ACCOUNTS: MoneyAccountDto[] = [
   { id: 'ma1', type: 'BANK', name: 'Main Bank', balance: '0.00', archivedAt: null },
+];
+const CHART_ACCOUNTS: AccountSummaryDto[] = [
+  {
+    id: 'a1',
+    code: '6200',
+    name: 'Tooling & Subscriptions',
+    type: 'EXPENSE',
+    equitySubtype: null,
+    founderId: null,
+    archivedAt: null,
+  },
 ];
 
 function Harness({ onChange }: { onChange: (v: JournalFilterValues) => void }) {
@@ -22,8 +38,12 @@ function Harness({ onChange }: { onChange: (v: JournalFilterValues) => void }) {
 }
 
 describe('JournalFilters', () => {
-  it('reports a type change to the caller', async () => {
+  beforeEach(() => {
     listMoneyAccountsMock.mockResolvedValue(ACCOUNTS);
+    listAccountsMock.mockResolvedValue(CHART_ACCOUNTS);
+  });
+
+  it('reports a type change to the caller', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderWithProviders(<Harness onChange={onChange} />);
@@ -33,8 +53,20 @@ describe('JournalFilters', () => {
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ entryType: 'EXPENSE' }));
   });
 
+  it('reports an account change to the caller (Chart of Accounts filter)', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    renderWithProviders(<Harness onChange={onChange} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('Tooling & Subscriptions (6200)')).toBeInTheDocument(),
+    );
+    await user.selectOptions(screen.getByLabelText('Account'), 'a1');
+
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'a1' }));
+  });
+
   it('reports a date-from change to the caller', async () => {
-    listMoneyAccountsMock.mockResolvedValue(ACCOUNTS);
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderWithProviders(<Harness onChange={onChange} />);
@@ -45,13 +77,11 @@ describe('JournalFilters', () => {
   });
 
   it('the Clear filters button is disabled with no active filters', () => {
-    listMoneyAccountsMock.mockResolvedValue(ACCOUNTS);
     renderWithProviders(<JournalFilters value={{}} onChange={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Clear filters' })).toBeDisabled();
   });
 
   it('Clear filters is enabled and calls onChange({}) when a filter is active', async () => {
-    listMoneyAccountsMock.mockResolvedValue(ACCOUNTS);
     const user = userEvent.setup();
     const onChange = vi.fn();
     renderWithProviders(<JournalFilters value={{ entryType: 'EXPENSE' }} onChange={onChange} />);
