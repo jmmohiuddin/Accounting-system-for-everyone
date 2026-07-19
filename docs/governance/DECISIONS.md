@@ -367,6 +367,42 @@ already-planned infrastructure, not a new architectural decision. The type-only 
 full 263-test backend suite staying green throughout).
 **Date:** 2026-07-18
 
+### Documentation reconciliation before RC1; "Phase 2" naming divergence recorded, not resolved by renaming
+
+**Decision:** Ahead of Release Candidate (RC1), a full documentation reconciliation was performed
+(`docs/governance/VERSION-1-FEATURE-COVERAGE.md`, new). It found that `PROJECT-STATUS.md`/
+`CHANGELOG.md`'s "Phase 2 Module 1-7" (the seven business screens: Dashboard, Journal, Money
+Accounts, Chart of Accounts, Timeline, Reports, Founder Settings) and `PROJECT-ROADMAP.md`'s
+"Phase 2" (Money In/Out + Asset Register + Client/Vendor Due + Timeline, per the Dev Spec) are
+different scopes that happen to overlap on two components (Money In/Out, Timeline). Rather than
+renaming either after the fact — which would rewrite history that CHANGELOG.md and prior milestone
+reports already recorded under the "Phase 2 Module 1-7" name — both terms are kept, and
+`PROJECT-ROADMAP.md`/`HANDOVER.md` were updated with explicit cross-references explaining the
+overlap. `PROJECT-ROADMAP.md`'s Phase 1 (1A-1E) is now marked 100% complete and its Phase 2 bar
+corrected from "0% NOT STARTED" to reflect the two completed components, since both were stale
+relative to reality by the time this reconciliation ran.
+**Reason:** The founder's directive was explicit: identify inconsistencies and reconcile
+documentation, not silently rewrite prior history under a new taxonomy. Renaming "Phase 2 Module
+1-7" retroactively would break every existing CHANGELOG.md entry and commit message that already
+uses that name. Keeping both names with an explicit cross-reference is more honest than picking one
+and hiding the other.
+**Date:** 2026-07-19
+
+### MFA (Architecture §24 SEC-02) confirmed never implemented — logged, not silently dropped
+
+**Decision:** The documentation reconciliation confirmed, by direct code inspection, that MFA/TOTP
+was never built: `apps/api/src/routes/auth.ts` hardcodes `mfaVerified: false` in every issued
+access token, and no TOTP enrollment/verification code exists anywhere in the codebase. This had
+never been flagged in any prior governance document despite SEC-02 being explicitly in V1's locked
+security scope. It is now recorded in `VERSION-1-FEATURE-COVERAGE.md` as a DEFERRED item, not
+silently left undocumented.
+**Reason:** Financial correctness and audit honesty require that gaps against the locked
+Architecture be visible, not just gaps against whatever was most recently reported as "complete."
+No source code was changed to address this — per the founder's explicit "documentation only, no
+new feature development" instruction for this task — it is logged for a future security-hardening
+phase to pick up.
+**Date:** 2026-07-19
+
 ---
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-19

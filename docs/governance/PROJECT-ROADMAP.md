@@ -5,16 +5,26 @@ Tracks every phase from [`NIMIKH-FOS-DEVELOPMENT-SPECIFICATION.md`](../../NIMIKH
 tracks progress and dependencies against that already-written plan. Update the bar whenever a
 phase's Acceptance Criteria checklist changes state.
 
+**Reconciled 2026-07-19** against actual implementation (this file had gone stale — see
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) for the full reconciliation,
+including why "Phase 2" is tracked two different ways across this project's governance docs).
+
 ---
 
 ## V1 Roadmap (Phases 1-6)
 
 ```
 Phase 1  Ledger Foundation, Security Shell & Correct Founder Equity
-         [####------] ~35-40%   IN PROGRESS (1A, 1B complete; 1C-1E remain)
+         [##########] 100%  COMPLETE (1A-1E all complete; MFA/SEC-02 is the one
+                             originally-scoped Phase 1 item not yet built — see
+                             VERSION-1-FEATURE-COVERAGE.md)
 
 Phase 2  Money In/Out + Asset Register + Client/Vendor Due + Timeline
-         [----------] 0%        NOT STARTED (depends on Phase 1)
+         [#####-----] ~50%  PARTIAL — Money In/Out and Timeline are complete
+                             (built as part of this session's "Phase 2 Module 1-7"
+                             business-screen buildout, see note below). Asset
+                             Register and Client/Vendor Due are NOT started: zero
+                             backend tables/services/routes exist for either.
 
 Phase 3  Bank Reconciliation Engine
          [----------] 0%        NOT STARTED (depends on Phase 2)
@@ -28,6 +38,15 @@ Phase 5  Goals, Financial Health, AI Insights & Founder-Grade Polish
 Phase 6  Automation & Hardening
          [----------] 0%        NOT STARTED (depends on all prior phases)
 ```
+
+**Note on "Phase 2 Module 1-7":** `PROJECT-STATUS.md`/`CHANGELOG.md` use "Phase 2 Module 1-7" to
+mean a different, founder-directed sequence — the seven frontend business screens (Dashboard,
+Journal Workspace, Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder
+Settings) that Phase 1E had deliberately deferred. That work is fully complete and is what unlocked
+this roadmap's Phase 1E bar. It happens to satisfy two of this roadmap's actual Phase 2 components
+(Money In/Out, Timeline) along the way, but it is not the same scope as this roadmap's Phase 2,
+which still needs Asset Register and Client/Vendor Due. See
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) §1 for the full reconciliation.
 
 Future Version work (Architecture §30 — multi-entity, FX/ERQ, USD payroll, international
 compliance, etc.) begins only after Phase 6, and only by explicit founder decision to open a new
@@ -74,20 +93,33 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
 
 1C  API (Authentication, Founder, Money Account, Journal, Timeline,
     Dashboard, Report endpoints)
-    [----------] 0%    NOT STARTED -- api-contracts/ (DTOs, mappers,
-                        pagination/error types) already built ahead of
-                        this, so it is mostly wiring once it starts.
-                        Gate condition (1B repository-backed Service
-                        Layer) is now satisfied; ready to begin.
+    [##########] 100%   COMPLETE (`975959d`, migration `a9be1a2`, 2026-07-17) --
+                        shared infra (correlation ids, metrics, audit log,
+                        OpenAPI-from-zod), Argon2id auth with refresh-token
+                        rotation and replay defense, `requireFounder`
+                        authorization, 8 controller domains / 25+ endpoints.
+                        245/245 tests, 0 regressions.
 
 1D  WebSocket (journal.posted, journal.reversed, founder.updated,
     equity.updated, money-account.updated, dashboard.updated,
     timeline.updated) -- notification only, never the source of truth
-    [----------] 0%    NOT STARTED
+    [##########] 100%   COMPLETE (`e7e2300`, 2026-07-17) -- transport-agnostic
+                        InMemoryEventBus, typed 10-event catalog, post-commit-
+                        only publishing, WebSocket as one bus subscriber.
+                        263/263 tests, 0 regressions.
 
 1E  Web (Dashboard, Journal, Timeline, Founder, Money Accounts, Reports --
     existing Design System only, no financial calculations in React)
-    [----------] 0%    NOT STARTED
+    [##########] 100%   COMPLETE -- delivered in two stages: the platform
+                        itself (`bd5d148`/`aef6e3b`, 2026-07-18 -- API SDK,
+                        Auth Context, TanStack Query, Realtime, routing, no
+                        business screens yet, by explicit founder scope), then
+                        the seven business screens this roadmap's own 1E line
+                        names, delivered as "Phase 2 Module 1-7" in
+                        PROJECT-STATUS.md/CHANGELOG.md (`5769cf3` through
+                        `b705bc3`, 2026-07-18/19). 504/504 tests, 0
+                        regressions. See VERSION-1-FEATURE-COVERAGE.md §1 for
+                        why this work carries the "Phase 2" label elsewhere.
 ```
 
 Phase 1's own 7 Acceptance Criteria (Dev Spec §4) are all DB-behavior assertions. With 1A complete,
@@ -96,9 +128,16 @@ ASSET_CONVERSION rejected on equity accounts (Trigger 2/BR-24), BR-25 capital-re
 Architecture §10.1 worked example, atomic reversal of a swept allocation (Trigger 4/BR-26), AR-09
 rounding exact Architecture §7.1 worked example. 1 of 7 (same-money-location concurrent double-
 withdrawal race resulting in exactly one success) is only partially verified — see
-PHASE-1A-RELEASE.md "Outstanding Known Issues." The 7th (API-only reachability + a live WebSocket
-`equity.updated` delivery) cannot pass until Phase 1C (API) and 1D (WebSocket) exist — this is
-expected, not a gap, since Phase 1's Exit Test is defined across all of 1A-1E, not 1A alone.
+PHASE-1A-RELEASE.md "Outstanding Known Issues," carried forward as open technical debt, not
+resolved by this reconciliation. The 7th (API-only reachability + a live WebSocket `equity.updated`
+delivery) is now satisfied — Phase 1C (API) and 1D (WebSocket) both completed and live-verified
+2026-07-17, so **Phase 1's Exit Test (defined across all of 1A-1E) has passed**; see the Milestones
+table below.
+
+**MFA (Architecture §24 SEC-02)** was in Phase 1's original security scope and was never
+implemented — see VERSION-1-FEATURE-COVERAGE.md §3. It does not block the Exit Test above (which
+tests reachability and event delivery, not MFA specifically) but it is a real, previously
+undocumented gap against Phase 1's full originally-planned scope.
 
 ---
 
@@ -125,23 +164,28 @@ Self-Review point 1).
 
 ## Milestones
 
-| Milestone                                   | Status  | Date                   |
-| ------------------------------------------- | ------- | ---------------------- |
-| Architecture v1.0 drafted                   | Done    | 2026-07-15             |
-| Architecture locked at v4.0                 | Done    | 2026-07-15             |
-| Infrastructure scaffolding complete         | Done    | 2026-07-15             |
-| Branding + Design System complete           | Done    | 2026-07-16             |
-| 11-step pipeline + governance rules adopted | Done    | 2026-07-16             |
-| Phase 1A Step 1 (schema) committed          | Done    | 2026-07-16 (`ede459f`) |
-| Financial Verification Framework built      | Done    | 2026-07-16             |
-| Docker Desktop confirmed running            | Done    | 2026-07-17             |
-| First live migration applied                | Done    | 2026-07-17 (`b462d5a`) |
-| Phase 1A fully verified against live DB     | Done    | 2026-07-17 (`699f962`) |
-| Phase 1A frozen (`v1.0.0-phase-1a`)         | Done    | 2026-07-17             |
-| Phase 1B (Repository Layer) complete        | Done    | 2026-07-17 (`350ba24`) |
-| Phase 1C (API) started                      | Pending | —                      |
-| Phase 1 Exit Test passed                    | Pending | —                      |
+| Milestone                                                                                          | Status      | Date                              |
+| -------------------------------------------------------------------------------------------------- | ----------- | --------------------------------- |
+| Architecture v1.0 drafted                                                                          | Done        | 2026-07-15                        |
+| Architecture locked at v4.0                                                                        | Done        | 2026-07-15                        |
+| Infrastructure scaffolding complete                                                                | Done        | 2026-07-15                        |
+| Branding + Design System complete                                                                  | Done        | 2026-07-16                        |
+| 11-step pipeline + governance rules adopted                                                        | Done        | 2026-07-16                        |
+| Phase 1A Step 1 (schema) committed                                                                 | Done        | 2026-07-16 (`ede459f`)            |
+| Financial Verification Framework built                                                             | Done        | 2026-07-16                        |
+| Docker Desktop confirmed running                                                                   | Done        | 2026-07-17                        |
+| First live migration applied                                                                       | Done        | 2026-07-17 (`b462d5a`)            |
+| Phase 1A fully verified against live DB                                                            | Done        | 2026-07-17 (`699f962`)            |
+| Phase 1A frozen (`v1.0.0-phase-1a`)                                                                | Done        | 2026-07-17                        |
+| Phase 1B (Repository Layer) complete                                                               | Done        | 2026-07-17 (`350ba24`)            |
+| Phase 1C (API) complete                                                                            | Done        | 2026-07-17 (`975959d`)            |
+| Phase 1D (Event Platform) complete                                                                 | Done        | 2026-07-17 (`e7e2300`)            |
+| Phase 1E (Frontend platform) complete                                                              | Done        | 2026-07-18 (`bd5d148`, `aef6e3b`) |
+| Phase 1E business screens ("Phase 2 Module 1-7") complete                                          | Done        | 2026-07-19 (`5769cf3`…`b705bc3`)  |
+| **Phase 1 Exit Test passed**                                                                       | **Done**    | **2026-07-17**                    |
+| Phase 2 partially complete (Money In/Out, Timeline done; Asset Register, Client/Vendor Due remain) | In Progress | 2026-07-19                        |
+| Documentation reconciliation (this file, HANDOVER.md, DECISIONS.md, VERSION-1-FEATURE-COVERAGE.md) | Done        | 2026-07-19                        |
 
 ---
 
-**Last Updated:** 2026-07-17
+**Last Updated:** 2026-07-19

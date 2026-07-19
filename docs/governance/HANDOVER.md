@@ -63,6 +63,21 @@ The five things that matter most if you remember nothing else:
 5. **No stored balance columns** — every balance is computed live from the journal. One financial
    truth, no cache-drift risk.
 
+## Update (2026-07-19) — read this before the section below
+
+Everything below this point describes state as of 2026-07-18, when Phase 1E had just delivered the
+frontend **platform** (SDK, auth, routing, query layer) with deliberately no business screens yet.
+**Since then, all seven of those business screens have been built**: Dashboard, Journal Workspace,
+Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder Settings — tracked in
+`PROJECT-STATUS.md`/`CHANGELOG.md` as "Phase 2 Module 1-7" (`5769cf3` through `b705bc3`,
+2026-07-18/19). 504/504 tests passing, 0 regressions. This completes this roadmap's Phase 1E and,
+along the way, two of the Dev Spec's actual Phase 2 components (Money In/Out, Timeline) — but not
+Phase 2's other two (Asset Register, Client/Vendor Due), which remain unbuilt. See
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) for the full reconciliation
+(produced 2026-07-19, before RC1) of what V1 actually contains versus what the locked Architecture
+originally specified — including a previously-undocumented gap (MFA/SEC-02 was never implemented).
+Always check `PROJECT-STATUS.md` for the live current state; this file is orientation, not status.
+
 ## Current Status (summary — full detail in PROJECT-STATUS.md)
 
 **Phases 1A through 1E are COMPLETE.** Phase 1A froze as `v1.0.0-phase-1a` (2026-07-17) — migration
@@ -137,7 +152,15 @@ yet). Full detail and exact status: PROJECT-STATUS.md.
    from the existing Design System and the query hooks already wired here, no financial
    calculations in React.
 
-See PROJECT-ROADMAP.md for how this maps onto the original 6-phase plan.
+6. **Phase 2 Module 1-7 — Business Screens — DONE (`5769cf3`...`b705bc3`).** Dashboard, Journal
+   Workspace, Money Accounts, Chart of Accounts, Timeline, Financial Reports, Founder Settings —
+   the seven screens Phase 1E deferred, built in that order. Zero financial calculations in React
+   throughout; every figure is backend-verbatim. 504/504 tests, 0 regressions. See
+   VERSION-1-FEATURE-COVERAGE.md for what this does and does not complete against the locked
+   Architecture's full V1 scope.
+
+See PROJECT-ROADMAP.md for how this maps onto the original 6-phase plan, and
+VERSION-1-FEATURE-COVERAGE.md for the full feature-by-feature reconciliation.
 
 ## Important Rules (do not violate these without founder approval)
 
@@ -183,4 +206,4 @@ PROJECT-STATUS.md for the current task.
 not replace it.** When in doubt, the Architecture and Development Specification are the actual
 source of truth for _what to build_; this folder is the source of truth for _where things stand_.
 
-**Last Updated:** 2026-07-18
+**Last Updated:** 2026-07-19

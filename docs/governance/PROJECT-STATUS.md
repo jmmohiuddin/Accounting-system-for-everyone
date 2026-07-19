@@ -41,64 +41,66 @@ Current Phase           Phase 2 ("Build the actual N-FOS product") —
                         Accounts -> Timeline -> Financial Reports ->
                         Founder Settings. **All 7 modules now
                         complete.**
-Current Step            Module 7 (Founder Settings) COMPLETE — the
-                        final Phase 2 module. Researched the Founder
-                        Service/Repository/routes/DTOs/Auth Service
-                        first, per explicit founder instruction not to
-                        assume update functionality exists. Confirmed:
-                        no founder update/edit endpoint (seeded once,
-                        no create/update/archive path), no password-
-                        change API endpoint (CLI-only by a locked,
-                        documented decision), no company-information
-                        endpoint, no session-list endpoint, no audit-
-                        log query endpoint, and `founder.updated` is a
-                        dormant event type never actually published.
-                        None of this blocked the module -- every
-                        feature built is backed by an existing
-                        contract. Replaced the `/founders` placeholder
-                        with `/settings`: a personal profile/account
-                        page for the CURRENTLY signed-in founder (via
-                        useAuth()), not a directory of both founders
-                        (Dashboard's Founder Equity widget already
-                        covers that comparison). Three sections:
-                        Profile (name), Equity Summary (the exact same
-                        labels and useFounderProfile() source as the
-                        Dashboard widget), Account & Security (an
-                        honest note that password changes are CLI-
-                        only, plus Sign Out). No profile editing, no
-                        password form, no company settings, no session
-                        list, no audit log -- none of it is backed by
-                        a real endpoint, so none of it was built.
-                        Deleted placeholder-page.tsx and the old
-                        founders-page.tsx -- the last Phase 1E platform
-                        stub in the app; every protected route now
-                        renders a real business screen.
-Last Completed Task     Founder Settings module (`b705bc3`, frontend
-                        only, zero backend changes). 7 new frontend
-                        tests (237/237 frontend total), backend
-                        untouched (267/267 backend total). Live-
-                        verified in a real authenticated browser
-                        session against the real backend: the settings
-                        page renders the signed-in founder's real name
-                        and real equity figures, the old /founders
-                        path now correctly 404s, the nav's "Settings"
-                        link resolves to /settings. Responsive verified
-                        clean at 375px. Keyboard verified: real Tab
-                        order through nav -> theme toggle -> header
-                        Sign out -> page Sign out, no traps. Zero DB
-                        writes this round (a purely read-only module) --
-                        no reset needed. See CHANGELOG.md for full
-                        detail.
-Next Planned Task       **Phase 2 is complete.** PROJECT-ROADMAP.md's
-                        Phase 3+ definitions (Bank Reconciliation,
-                        Engagements/Subscriptions/Budgets, Financial
-                        Health/AI Insights, Automation & Hardening)
-                        predate this session's actual Phase 2 Module
-                        1-7 implementation order and should NOT be
-                        assumed to apply without the founder's
-                        explicit confirmation -- awaiting the
-                        founder's next directive rather than guessing
-                        what comes next.
+Current Step            Documentation reconciliation COMPLETE (no
+                        source code changed, per explicit founder
+                        instruction). Compared PROJECT-ROADMAP.md,
+                        PROJECT-STATUS.md, CHANGELOG.md, DECISIONS.md
+                        against the locked Architecture and current
+                        implementation. Found and fixed:
+                        PROJECT-ROADMAP.md's Phase 1 (1C/1D/1E) shown
+                        stale as "0% NOT STARTED" despite being
+                        complete since 2026-07-17/18; its Phase 2 bar
+                        shown "0% NOT STARTED" despite two of four
+                        components (Money In/Out, Timeline) being
+                        done; its Milestones table showing "Phase 1C
+                        started"/"Exit Test passed" as Pending despite
+                        both being done. Identified the root cause of
+                        the biggest inconsistency: "Phase 2 Module
+                        1-7" (this session's business-screen buildout)
+                        and PROJECT-ROADMAP.md's "Phase 2" (Money
+                        In/Out + Asset Register + Client/Vendor Due +
+                        Timeline, per the Dev Spec) are two different
+                        scopes that were never explicitly reconciled.
+                        Produced a new governance doc,
+                        VERSION-1-FEATURE-COVERAGE.md, with a full
+                        Feature Coverage Matrix (every Architecture
+                        M1-M14 module + cross-cutting concern
+                        classified COMPLETE/PARTIAL/DEFERRED/OUT OF
+                        SCOPE against actual code) and a Version 1
+                        Feature Checklist. Also surfaced one previously
+                        undocumented gap: MFA (Architecture §24
+                        SEC-02) was never implemented -- confirmed by
+                        direct code read (`mfaVerified: false`
+                        hardcoded permanently in every issued token,
+                        no TOTP code anywhere) -- now logged, not
+                        fixed (no source changes this round).
+Last Completed Task     Documentation reconciliation (docs-only commit
+                        following `b705bc3`). Updated
+                        PROJECT-ROADMAP.md (Phase 1 marked 100%
+                        complete, Phase 2 corrected to reflect partial
+                        completion, Milestones table corrected, Last
+                        Updated bumped), HANDOVER.md (added a
+                        2026-07-19 update note bridging to Phase 2
+                        Module 1-7, Last Updated bumped),  DECISIONS.md
+                        (2 new entries: the Phase 2 naming divergence,
+                        and the MFA gap), and created
+                        VERSION-1-FEATURE-COVERAGE.md (new). Zero
+                        source code changed. Zero test suite impact
+                        (nothing to run against docs-only changes).
+Next Planned Task       Awaiting the founder's decision on
+                        VERSION-1-FEATURE-COVERAGE.md §5: either (a)
+                        continue building the Architecture's remaining
+                        V1 scope (Asset Register, Client/Vendor Due,
+                        Bank Reconciliation, Subscriptions/Budgets/
+                        Goals, Financial Health/AI Insights, Documents
+                        Vault, Tax, Tags, MFA, remaining Reports/
+                        widgets, per PROJECT-ROADMAP.md's Phase 2
+                        remainder through Phase 6), or (b) formally
+                        ratify a narrower V1 cut the way the
+                        Bangladesh-only/single-entity/single-currency
+                        cut was ratified on 2026-07-15. Not this
+                        agent's call to make unilaterally -- awaiting
+                        explicit direction before RC1.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
@@ -117,19 +119,15 @@ Test Status             504 passing live (267 backend + 237 frontend,
                         accounts, 0 active refresh tokens (this
                         round's own 2 verification tokens revoked
                         after use).
-Documentation Status    Current. Per founder directive, only
-                        PROJECT-STATUS.md / CHANGELOG.md /
-                        HANDOVER.md are the primary targets for
-                        routine updates now; KNOWN-ISSUES.md and
-                        DECISIONS.md still get entries when
-                        something concrete happens (a bug found, a
-                        decision made), not on a schedule.
-                        DESIGN-SYSTEM.md not touched this round — the
-                        Settings page composes only existing Card/
-                        Alert/Button primitives, no new reusable
-                        Design System component; no backend/API
-                        change this round means no OpenAPI surface
-                        changed either.
+Documentation Status    Current, and reconciled. PROJECT-ROADMAP.md
+                        and HANDOVER.md were both stale before this
+                        round (PROJECT-ROADMAP.md hadn't been touched
+                        since 2026-07-17; HANDOVER.md predated all of
+                        Phase 2 Module 1-7) -- both now current.
+                        VERSION-1-FEATURE-COVERAGE.md (new) is the
+                        authoritative feature-coverage reference going
+                        forward; consult it before assuming any
+                        Architecture-specified feature exists.
 Last Updated Timestamp  2026-07-19
 ==================================================
 ```
@@ -312,7 +310,24 @@ Implementations -> Prisma -> PostgreSQL`. 9 repository interfaces (Founder, Acco
   placeholder-page.tsx and the old founders-page.tsx — the last Phase 1E platform stub in the app.
   7 new tests, 504/504 total (267 backend + 237 frontend), 0 regressions.
 
-**Phase 2 is now complete — all 7 modules built, tested, and live-verified.**
+**Phase 2 Module 1-7 (the business-screen buildout) is complete — all 7 modules built, tested, and
+live-verified.** See [`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) for what this
+does and does not complete against the Dev Spec's actual Phase 2 (Money In/Out ✔ + Timeline ✔ done;
+Asset Register + Client/Vendor Due still unbuilt) and against the locked Architecture's full V1
+scope.
+
+- ✔ **Documentation reconciliation (2026-07-19, docs-only, no source changes)** — founder-directed,
+  pre-RC1: compared PROJECT-ROADMAP.md/PROJECT-STATUS.md/CHANGELOG.md/DECISIONS.md against the
+  locked Architecture and current implementation. Found and fixed 3 stale/inconsistent items in
+  PROJECT-ROADMAP.md (Phase 1's 1C/1D/1E bars, Phase 2's bar, the Milestones table) and 1 in
+  HANDOVER.md (predated all of Phase 2 Module 1-7). Produced
+  [`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) (new): a Feature Coverage Matrix
+  classifying every Architecture M1-M14 module and cross-cutting concern as COMPLETE/PARTIAL/
+  DEFERRED/OUT OF SCOPE against actual code (verified via direct schema/service/route inspection,
+  not memory), plus a Version 1 Feature Checklist. Surfaced one previously undocumented gap: MFA
+  (Architecture §24 SEC-02) was never implemented. Verdict: **not yet Feature Complete against the
+  Architecture's full locked V1 scope** — what's shipped is a complete, correct Core Ledger +
+  Reporting product, a real subset of V1, not all of it.
 
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
@@ -320,7 +335,9 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- None. Phase 2 (all 7 modules) is complete. Awaiting the founder's next directive.
+- None. Documentation reconciliation is complete. Awaiting the founder's decision on
+  VERSION-1-FEATURE-COVERAGE.md §5 (continue remaining Architecture scope vs. ratify a narrower V1
+  cut) before RC1.
 
 ## Blocked
 
@@ -330,10 +347,12 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Awaiting the founder's next directive. PROJECT-ROADMAP.md's Phase 3+ definitions (Bank
-   Reconciliation, Engagements/Subscriptions/Budgets, Financial Health/AI Insights, Automation &
-   Hardening) predate this session's actual Phase 2 Module 1-7 implementation order — do not assume
-   they apply without explicit confirmation.
+1. Awaiting the founder's decision: continue building the Architecture's remaining V1 scope (Asset
+   Register, Client/Vendor Due, Bank Reconciliation, Engagements/Subscriptions/Budgets, Goals,
+   Financial Health/AI Insights, Documents Vault, Tax, Tags, MFA, remaining Reports/widgets — see
+   VERSION-1-FEATURE-COVERAGE.md §3-4 for the full list), or formally ratify a narrower V1 cut.
+   PROJECT-ROADMAP.md now accurately reflects Phase 1 = 100% complete, Phase 2 = partially complete
+   (2 of 4 components) — reconciled 2026-07-19, no longer stale.
 
 ## Known Issues
 
@@ -389,7 +408,14 @@ resolves to `/settings`. Responsive verified clean at 375px. Keyboard verified: 
 through nav → theme toggle → header Sign out → page Sign out, no traps. Zero DB writes this round
 (a purely read-only module) — no reset needed.
 
-**Phase 2 is now complete — all 7 modules (Dashboard, Journal Workspace, Money Accounts, Chart of
-Accounts, Timeline, Financial Reports, Founder Settings) built, tested, and live-verified. Awaiting
-the founder's next directive; PROJECT-ROADMAP.md's Phase 3+ definitions predate this session's
-actual implementation order and should not be assumed to apply without explicit confirmation.**
+**Phase 2 Module 1-7 (Dashboard, Journal Workspace, Money Accounts, Chart of Accounts, Timeline,
+Financial Reports, Founder Settings) is complete, tested, and live-verified — 504/504 tests
+passing. A full documentation reconciliation ran 2026-07-19, before RC1: PROJECT-ROADMAP.md and
+HANDOVER.md were both found stale and corrected; a new governance doc,
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md), now gives the authoritative
+Feature Coverage Matrix and Version 1 Feature Checklist. Verdict: the project is NOT YET Feature
+Complete against the Architecture's full locked V1 scope (Asset Register, Client/Vendor Due, Bank
+Reconciliation, Subscriptions/Budgets/Goals, Financial Health/AI Insights, Documents Vault, Tax,
+Tags, MFA, and 8 of 10 named dashboard widgets remain unbuilt) — what has shipped is a complete,
+correct Core Ledger + Reporting product, a real subset of V1. Awaiting the founder's explicit
+direction on how to proceed before RC1.**
