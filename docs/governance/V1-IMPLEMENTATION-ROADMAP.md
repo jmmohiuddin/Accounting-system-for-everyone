@@ -262,7 +262,7 @@ without which the system works but is thinner or less safe than it should be.
 - **Suggested order:** Fourteenth, once enough underlying reports exist for the pack to be worth
   building.
 
-### 15. Rollback Verification Test (Phase 1A technical debt, `PHASE-1A-RELEASE.md`)
+### 15. Rollback Verification Test (Phase 1A technical debt, `PHASE-1A-RELEASE.md`) — ✅ DONE (2026-07-19)
 
 - **Backend only:** formalize the apply → rollback → reapply drill against a disposable database
   as a repeatable, documented test/script. No frontend.
@@ -273,6 +273,16 @@ without which the system works but is thinner or less safe than it should be.
 - **Suggested order:** Cheap enough to slot in anywhere; recommend doing it early (see the overall
   sequence below) since every migration in Tiers 1-2 above benefits from a rollback path that's
   actually been exercised, not just assumed to work.
+- **Outcome:** Completed as the first roadmap item executed. Hand-written `rollback.sql` added
+  alongside each of the two applied migrations; `npm run verify:rollback`
+  (`apps/api/src/cli/verify-rollback.ts`) runs the full drill against a disposable scratch
+  database, never the real one — schema/trigger/function snapshot plus a functional smoke check
+  (balanced entry posts, unbalanced entry rejected, immutability enforced, reference numbers
+  assigned), taken before rollback and again after reapply, asserted identical. Passed twice
+  (repeatability check). Real database confirmed untouched via `audit:db` before and after. See
+  `KNOWN-ISSUES.md` "Resolved" and `DECISIONS.md` for the one tooling finding (`prisma migrate
+resolve --rolled-back` only supports failed migrations, not intentional rollback of a healthy
+  one — worked around via a direct `_prisma_migrations` row delete).
 
 ---
 
@@ -333,8 +343,8 @@ a rigid mandate):
 
 ```
  1. Rollback Verification Test        (Tier 2, item 15 — pulled forward: cheap,
-                                        de-risks every migration below it)
- 2. Tags                              (Tier 1, item 1)
+                                        de-risks every migration below it) — ✅ DONE 2026-07-19
+ 2. Tags                              (Tier 1, item 1) — next up, awaiting founder directive
  3. MFA / TOTP                        (Tier 1, item 2 — can run in parallel with #2)
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3)
  5. Bank Reconciliation Engine        (Tier 1, item 4)

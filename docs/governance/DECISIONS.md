@@ -403,6 +403,25 @@ new feature development" instruction for this task — it is logged for a future
 phase to pick up.
 **Date:** 2026-07-19
 
+### Rollback bookkeeping: delete the `_prisma_migrations` row directly, not `migrate resolve --rolled-back`
+
+**Decision:** The Rollback Verification Test's drill (`apps/api/src/cli/verify-rollback.ts`) marks a
+migration as no-longer-applied, after running its hand-written `rollback.sql`, by directly deleting
+that migration's row from `_prisma_migrations` (`DELETE FROM "_prisma_migrations" WHERE
+migration_name = $1`) rather than calling `prisma migrate resolve --rolled-back <name>`.
+**Reason:** `prisma migrate resolve --rolled-back` was tried first and rejected with error `P3012`
+("cannot be rolled back because it is not in a failed state"). That command exists only to recover
+Prisma's bookkeeping after a migration failed mid-apply — it has no mode for recording an
+intentional, successful rollback of a healthy migration, which is exactly the scenario the
+Development Specification's Rollback Test Requirement describes. Prisma has no first-class command
+for that scenario at all; this is precisely why the Rollback Test Requirement mandates a
+hand-written rollback script in the first place rather than relying on Prisma tooling end-to-end.
+Deleting the row directly is the documented-equivalent workaround (it makes a later `prisma migrate
+deploy` treat the migration as never-applied and re-run it, which is the desired effect) and was
+verified to work correctly across two full apply → rollback → reapply cycles against a disposable
+scratch database.
+**Date:** 2026-07-19
+
 ---
 
 **Last Updated:** 2026-07-19

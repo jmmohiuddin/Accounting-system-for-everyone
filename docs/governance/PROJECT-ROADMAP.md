@@ -69,10 +69,13 @@ original 1A/1B/1C split below it. Phase 1 is tracked as five sub-phases:
     Step 1 (DB Schema)            DONE
     Step 2 (DB Migration)         DONE -- applied and verified live (`b462d5a`)
     Step 3 (DB Tests)             DONE -- 205 tests passed live, 0 failed
-                                   (`699f962`); Rollback Verification
-                                   (apply -> rollback -> reapply) not yet
-                                   performed, tracked as technical debt
-                                   (PHASE-1A-RELEASE.md)
+                                   (`699f962`). Rollback Verification
+                                   (apply -> rollback -> reapply) DONE
+                                   2026-07-19 -- hand-written rollback.sql
+                                   for both migrations + `npm run
+                                   verify:rollback` drill against a
+                                   disposable scratch database; see
+                                   KNOWN-ISSUES.md "Resolved"
     Step 4 (Service Layer)        DONE, ahead of schedule -- 12 services + 3
                                    Business Layer wrappers, hardened,
                                    verified live
@@ -185,6 +188,8 @@ Self-Review point 1).
 | **Phase 1 Exit Test passed**                                                                       | **Done**    | **2026-07-17**                    |
 | Phase 2 partially complete (Money In/Out, Timeline done; Asset Register, Client/Vendor Due remain) | In Progress | 2026-07-19                        |
 | Documentation reconciliation (this file, HANDOVER.md, DECISIONS.md, VERSION-1-FEATURE-COVERAGE.md) | Done        | 2026-07-19                        |
+| V1 Implementation Roadmap produced (18 items, Tier 1/2/3)                                          | Done        | 2026-07-19                        |
+| Rollback Verification Test — apply → rollback → reapply proven (roadmap item 1)                    | Done        | 2026-07-19                        |
 
 ---
 

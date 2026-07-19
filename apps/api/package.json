@@ -19,7 +19,8 @@
     "prisma:seed": "prisma db seed",
     "audit:db": "tsx --env-file=.env src/cli/audit-db.ts",
     "auth:set-password": "tsx --env-file=.env src/cli/set-password.ts",
-    "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts"
+    "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts",
+    "verify:rollback": "tsx --env-file=.env src/cli/verify-rollback.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -33,77 +33,75 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      b705bc3 (HEAD) — working tree CLEAN
+Current Git Commit      add0b1f (HEAD) — working tree CLEAN
 Current Branch          master
-Current Phase           Phase 2 ("Build the actual N-FOS product") —
-                        implementation order: Dashboard -> Journal
-                        Workspace -> Money Accounts -> Chart of
-                        Accounts -> Timeline -> Financial Reports ->
-                        Founder Settings. **All 7 modules now
-                        complete.**
-Current Step            Documentation reconciliation COMPLETE (no
-                        source code changed, per explicit founder
-                        instruction). Compared PROJECT-ROADMAP.md,
-                        PROJECT-STATUS.md, CHANGELOG.md, DECISIONS.md
-                        against the locked Architecture and current
-                        implementation. Found and fixed:
-                        PROJECT-ROADMAP.md's Phase 1 (1C/1D/1E) shown
-                        stale as "0% NOT STARTED" despite being
-                        complete since 2026-07-17/18; its Phase 2 bar
-                        shown "0% NOT STARTED" despite two of four
-                        components (Money In/Out, Timeline) being
-                        done; its Milestones table showing "Phase 1C
-                        started"/"Exit Test passed" as Pending despite
-                        both being done. Identified the root cause of
-                        the biggest inconsistency: "Phase 2 Module
-                        1-7" (this session's business-screen buildout)
-                        and PROJECT-ROADMAP.md's "Phase 2" (Money
-                        In/Out + Asset Register + Client/Vendor Due +
-                        Timeline, per the Dev Spec) are two different
-                        scopes that were never explicitly reconciled.
-                        Produced a new governance doc,
-                        VERSION-1-FEATURE-COVERAGE.md, with a full
-                        Feature Coverage Matrix (every Architecture
-                        M1-M14 module + cross-cutting concern
-                        classified COMPLETE/PARTIAL/DEFERRED/OUT OF
-                        SCOPE against actual code) and a Version 1
-                        Feature Checklist. Also surfaced one previously
-                        undocumented gap: MFA (Architecture §24
-                        SEC-02) was never implemented -- confirmed by
-                        direct code read (`mfaVerified: false`
-                        hardcoded permanently in every issued token,
-                        no TOTP code anywhere) -- now logged, not
-                        fixed (no source changes this round).
-Last Completed Task     Documentation reconciliation (docs-only commit
-                        following `b705bc3`). Updated
-                        PROJECT-ROADMAP.md (Phase 1 marked 100%
-                        complete, Phase 2 corrected to reflect partial
-                        completion, Milestones table corrected, Last
-                        Updated bumped), HANDOVER.md (added a
-                        2026-07-19 update note bridging to Phase 2
-                        Module 1-7, Last Updated bumped),  DECISIONS.md
-                        (2 new entries: the Phase 2 naming divergence,
-                        and the MFA gap), and created
-                        VERSION-1-FEATURE-COVERAGE.md (new). Zero
-                        source code changed. Zero test suite impact
-                        (nothing to run against docs-only changes).
-Next Planned Task       V1-IMPLEMENTATION-ROADMAP.md (new, docs-only,
-                        no code) now gives an 18-item, dependency-
-                        ordered plan (Tier 1/2/3, with backend/
-                        frontend scope, complexity, dependencies,
-                        risks per item) covering everything
-                        VERSION-1-FEATURE-COVERAGE.md marked DEFERRED
-                        or PARTIAL. Recommended sequence starts:
-                        Rollback Verification Test -> Tags -> MFA ->
-                        Audit Trail hash-chain -> Bank Reconciliation
-                        -> Client Due -> Vendor Due -> Asset Register
-                        (closes Tier 1), then P&L/Subscriptions/
-                        Budgets/Tax/Documents Vault/Backup/Export
-                        (Tier 2), then Goals/Financial Health Score/AI
-                        Insights (Tier 3, hard-dependent on Tier 2).
-                        Awaiting the founder's explicit build
-                        directive to begin -- no implementation work
-                        has started.
+Current Phase           V1 Implementation Roadmap execution — Tier 1
+                        item 1 of 18, Rollback Verification Test,
+                        COMPLETE. Per explicit founder directive:
+                        "Follow the roadmap exactly."
+Current Step            Rollback Verification Test COMPLETE (the
+                        Phase 1A technical debt item, open since
+                        2026-07-17). Researched first, per instruction:
+                        confirmed current migration strategy (Prisma
+                        `migrate deploy`, hand-written trigger SQL
+                        merged into migration.sql), the 2 existing
+                        migrations (`20260717200419_phase_1a_core_ledger`
+                        -- 9 tables/5 enums/6 trigger functions/7
+                        trigger objects, NOT purely additive;
+                        `20260717234517_phase_1c_founder_auth` -- 1
+                        ALTER + 1 CREATE TABLE, purely additive), and
+                        that no rollback script existed for either
+                        (confirmed via direct file read, not assumed).
+                        Added `rollback.sql` next to each migration and
+                        a new CLI drill, `npm run verify:rollback`
+                        (`apps/api/src/cli/verify-rollback.ts`): creates
+                        a disposable scratch database (never the real
+                        one), applies both migrations, snapshots
+                        schema/triggers/functions, runs a functional
+                        smoke check (balanced entry posts with a
+                        correctly-formatted reference number,
+                        unbalanced entry rejected BR-01, UPDATE on
+                        journal_lines rejected BR-02), rolls both
+                        migrations back in reverse order, confirms via
+                        `prisma migrate diff --to-empty` that only
+                        Prisma's own bookkeeping table remains,
+                        re-applies both migrations, and asserts the
+                        post-reapply schema/trigger set and functional
+                        behavior are identical to the first apply. Ran
+                        twice for repeatability -- PASS both times.
+                        Discovered `prisma migrate resolve
+                        --rolled-back` only works on a migration that
+                        failed mid-apply (error P3012) -- it has no
+                        mode for an intentional rollback of a healthy
+                        one; worked around via a direct
+                        `_prisma_migrations` row delete (documented in
+                        DECISIONS.md). No financial logic, business
+                        rule, API, or frontend code touched -- exactly
+                        as scoped.
+Last Completed Task     Rollback Verification Test. New files:
+                        `apps/api/prisma/migrations/*/rollback.sql`
+                        (x2), `apps/api/src/cli/verify-rollback.ts`,
+                        one new `package.json` script
+                        (`verify:rollback`). Governance updates:
+                        KNOWN-ISSUES.md (new Resolved entry),
+                        DECISIONS.md (new entry on the
+                        `_prisma_migrations` workaround),
+                        PROJECT-ROADMAP.md (Rollback Verification
+                        marked DONE in the 1A detail block and
+                        Milestones table), V1-IMPLEMENTATION-ROADMAP.md
+                        (item 15 and sequence step 1 marked DONE). Full
+                        verification: typecheck clean, lint clean,
+                        267/267 backend tests passing, 237/237 frontend
+                        tests passing (504/504 total, 0 regressions).
+                        Real database confirmed untouched by
+                        `audit:db` before and after (0 journal entries,
+                        33 accounts, 2 founders, same benign warning
+                        both times).
+Next Planned Task       Roadmap item 2: Tags (Architecture §20).
+                        Awaiting the founder's next directive per the
+                        "Do NOT begin any other feature" instruction
+                        that scoped this round to Rollback Verification
+                        only.
 Current Blockers        None. (One operational prerequisite, not a
                         blocker: founders must run auth:set-password
                         once each before first real login — this
@@ -114,23 +112,23 @@ Test Status             504 passing live (267 backend + 237 frontend,
                         permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
-                        shared, including test/. Lint clean. DB
-                        untouched this round (module made zero writes) --
-                        still the pristine state confirmed at the end
-                        of the Financial Reports round: 0 journal
+                        shared, including test/. Lint clean. Plus, new
+                        this round: `npm run verify:rollback` PASS
+                        (run twice). DB untouched by any of this
+                        round's work -- still the pristine state from
+                        the Financial Reports round: 0 journal
                         entries, 33 accounts, 2 founders, 0 money
-                        accounts, 0 active refresh tokens (this
-                        round's own 2 verification tokens revoked
-                        after use).
-Documentation Status    Current, and reconciled. PROJECT-ROADMAP.md
-                        and HANDOVER.md were both stale before this
-                        round (PROJECT-ROADMAP.md hadn't been touched
-                        since 2026-07-17; HANDOVER.md predated all of
-                        Phase 2 Module 1-7) -- both now current.
-                        VERSION-1-FEATURE-COVERAGE.md (new) is the
-                        authoritative feature-coverage reference going
-                        forward; consult it before assuming any
-                        Architecture-specified feature exists.
+                        accounts, 0 active refresh tokens.
+Documentation Status    Current. KNOWN-ISSUES.md, DECISIONS.md,
+                        PROJECT-ROADMAP.md, and
+                        V1-IMPLEMENTATION-ROADMAP.md all updated this
+                        round to reflect the Rollback Verification Test
+                        closing. PHASE-1A-RELEASE.md intentionally NOT
+                        edited (frozen snapshot, per its own header) --
+                        its original "not performed" note is still
+                        historically accurate for that point in time;
+                        KNOWN-ISSUES.md is the durable record of the
+                        resolution.
 Last Updated Timestamp  2026-07-19
 ==================================================
 ```
@@ -332,15 +330,35 @@ scope.
   Architecture's full locked V1 scope** — what's shipped is a complete, correct Core Ledger +
   Reporting product, a real subset of V1, not all of it.
 
+- ✔ **V1 Implementation Roadmap produced (2026-07-19, docs-only)** — founder-directed, no code:
+  every DEFERRED/PARTIAL item from `VERSION-1-FEATURE-COVERAGE.md` turned into an 18-item,
+  dependency-ordered plan in [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (Tier 1
+  Critical / Tier 2 Important / Tier 3 Nice to Have), each with backend/frontend scope, complexity,
+  dependencies, risks, and a recommended sequence. Approved by the founder: "Follow the roadmap
+  exactly."
+
+- ✔ **Rollback Verification Test (2026-07-19, roadmap item 1 of 18, Tier 1-adjacent)** — closed the
+  Phase 1A technical debt item open since 2026-07-17. Hand-written `rollback.sql` added alongside
+  both applied migrations; new CLI drill `npm run verify:rollback`
+  (`apps/api/src/cli/verify-rollback.ts`) proves apply → rollback → reapply against a disposable
+  scratch database (never the real one) — schema/trigger/function snapshot plus a functional smoke
+  check (balanced entry posts with a correct reference number, unbalanced entry rejected BR-01,
+  UPDATE on `journal_lines` rejected BR-02), identical before rollback and after reapply. Passed
+  twice (repeatability). Real database confirmed untouched via `audit:db` before and after. Found
+  one genuine Prisma CLI limitation along the way (`migrate resolve --rolled-back` only recovers a
+  _failed_ migration, not an intentional rollback of a healthy one) and worked around it with a
+  documented, verified alternative — see DECISIONS.md. No financial logic, business rule, API, or
+  frontend code touched. 504/504 existing tests still passing, 0 regressions.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- None. Documentation reconciliation is complete. Awaiting the founder's decision on
-  VERSION-1-FEATURE-COVERAGE.md §5 (continue remaining Architecture scope vs. ratify a narrower V1
-  cut) before RC1.
+- None. Rollback Verification Test (roadmap item 1) is complete. Awaiting the founder's next
+  directive per "Do NOT begin any other feature" — roadmap item 2 (Tags) is next in sequence but not
+  started.
 
 ## Blocked
 
@@ -350,12 +368,10 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## Next Task (in order)
 
-1. Awaiting the founder's decision: continue building the Architecture's remaining V1 scope (Asset
-   Register, Client/Vendor Due, Bank Reconciliation, Engagements/Subscriptions/Budgets, Goals,
-   Financial Health/AI Insights, Documents Vault, Tax, Tags, MFA, remaining Reports/widgets — see
-   VERSION-1-FEATURE-COVERAGE.md §3-4 for the full list), or formally ratify a narrower V1 cut.
-   PROJECT-ROADMAP.md now accurately reflects Phase 1 = 100% complete, Phase 2 = partially complete
-   (2 of 4 components) — reconciled 2026-07-19, no longer stale.
+1. Roadmap item 2: Tags (Architecture §20) — per V1-IMPLEMENTATION-ROADMAP.md's recommended
+   sequence, next up after Rollback Verification. Not started; awaiting the founder's explicit
+   directive to begin (this round was explicitly scoped to Rollback Verification only — "Do NOT
+   begin any other feature").
 
 ## Known Issues
 
@@ -369,21 +385,22 @@ same-money-location concurrent-withdrawal race, not directly tested).
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                 | Status                                  |
-| ----------------------------------------------------- | --------------------------------------- |
-| Governance / docs / branding / design system / infra  | Complete                                |
-| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`  |
-| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions |
-| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions |
-| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions |
-| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions |
-| Phase 2 Module 1 (Dashboard)                          | Complete — 332/332 tests, 0 regressions |
-| Phase 2 Module 2 (Journal Workspace)                  | Complete — 385/385 tests, 0 regressions |
-| Phase 2 Module 3 (Money Accounts)                     | Complete — 424/424 tests, 0 regressions |
-| Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions |
-| Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions |
-| Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions |
-| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions |
+| Scope                                                 | Status                                               |
+| ----------------------------------------------------- | ---------------------------------------------------- |
+| Governance / docs / branding / design system / infra  | Complete                                             |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`               |
+| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions              |
+| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions              |
+| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions              |
+| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions              |
+| Phase 2 Module 1 (Dashboard)                          | Complete — 332/332 tests, 0 regressions              |
+| Phase 2 Module 2 (Journal Workspace)                  | Complete — 385/385 tests, 0 regressions              |
+| Phase 2 Module 3 (Money Accounts)                     | Complete — 424/424 tests, 0 regressions              |
+| Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions              |
+| Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions              |
+| Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions              |
+| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions              |
+| V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2 |
 
 ---
 
@@ -413,12 +430,13 @@ through nav → theme toggle → header Sign out → page Sign out, no traps. Ze
 
 **Phase 2 Module 1-7 (Dashboard, Journal Workspace, Money Accounts, Chart of Accounts, Timeline,
 Financial Reports, Founder Settings) is complete, tested, and live-verified — 504/504 tests
-passing. A full documentation reconciliation ran 2026-07-19, before RC1: PROJECT-ROADMAP.md and
-HANDOVER.md were both found stale and corrected; a new governance doc,
-[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md), now gives the authoritative
-Feature Coverage Matrix and Version 1 Feature Checklist. Verdict: the project is NOT YET Feature
-Complete against the Architecture's full locked V1 scope (Asset Register, Client/Vendor Due, Bank
-Reconciliation, Subscriptions/Budgets/Goals, Financial Health/AI Insights, Documents Vault, Tax,
-Tags, MFA, and 8 of 10 named dashboard widgets remain unbuilt) — what has shipped is a complete,
-correct Core Ledger + Reporting product, a real subset of V1. Awaiting the founder's explicit
-direction on how to proceed before RC1.**
+passing. A full documentation reconciliation ran 2026-07-19, before RC1, producing
+[`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) (Feature Coverage Matrix + Version
+1 Feature Checklist) and [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (an 18-item,
+tiered, dependency-ordered plan for everything still DEFERRED/PARTIAL). The founder approved the
+roadmap and directed: "Follow the roadmap exactly." Item 1, the Rollback Verification Test (Phase
+1A technical debt open since 2026-07-17), is now complete — `npm run verify:rollback` proves every
+migration applies, rolls back, and re-applies cleanly against a disposable scratch database, never
+the real one. 17 roadmap items remain, starting with Tags. The project is still NOT YET Feature
+Complete against the Architecture's full locked V1 scope — that is expected and being worked
+through the roadmap, one founder-directed item at a time, not a gap requiring immediate alarm.**

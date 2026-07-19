@@ -48,6 +48,35 @@ None currently.
 
 ## Resolved
 
+### Rollback Verification technical debt (Phase 1A) — apply → rollback → reapply never proven
+
+- **Status:** Resolved (2026-07-19)
+- **Priority (when open):** Medium — not blocking (no destructive migration was planned or applied
+  while open), but a financial system's migration history should not carry an unproven assumption
+  indefinitely.
+- **First identified:** 2026-07-17, at the Phase 1A freeze (`PHASE-1A-RELEASE.md`'s "Technical
+  Debt" section — that document is a frozen point-in-time snapshot and is intentionally not edited
+  to reflect this resolution; this entry is the durable record instead). The Development
+  Specification's own Rollback Test Requirement calls for "Apply → Rollback → Apply Again" as a
+  distinct, mandatory step; neither of the two applied migrations had a hand-written rollback
+  script, and the drill itself had never been run.
+- **Fix:** Added `rollback.sql` alongside each migration
+  (`apps/api/prisma/migrations/20260717200419_phase_1a_core_ledger/rollback.sql`,
+  `.../20260717234517_phase_1c_founder_auth/rollback.sql`) and a new CLI drill,
+  `npm run verify:rollback` (`apps/api/src/cli/verify-rollback.ts`). The drill creates a disposable
+  scratch database (never the real one), applies both migrations, snapshots the schema/triggers/
+  functions and runs a functional smoke check (balanced entry posts, unbalanced entry rejected,
+  immutability enforced, reference numbers assigned), rolls both migrations back in reverse order,
+  confirms via `prisma migrate diff --to-empty` that only Prisma's own bookkeeping table remains,
+  re-applies both migrations, and asserts the post-reapply schema and trigger behavior are
+  byte-for-byte identical to the first apply. Run twice for repeatability; passed both times. The
+  real database (`nfos`) was never connected to at any point — confirmed via `npm run audit:db`
+  before and after, both times identical (0 journal entries, 33 accounts, 2 founders, same
+  benign "no Money Accounts configured" warning).
+- **Related finding, not a bug:** `prisma migrate resolve --rolled-back` only works on a migration
+  that failed mid-apply (error `P3012` otherwise) — it has no mode for recording an intentional
+  rollback of a successfully-applied migration. See DECISIONS.md for the workaround used.
+
 ### Docker Desktop crashed on startup ("Inference manager" socket error)
 
 - **Status:** Resolved (2026-07-19)
@@ -219,4 +248,4 @@ system`, throwing a blocking error dialog offering only "Quit" or "Reset to fact
 
 ---
 
-**Last Updated:** 2026-07-16
+**Last Updated:** 2026-07-19
