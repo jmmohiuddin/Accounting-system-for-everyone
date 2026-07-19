@@ -7,6 +7,10 @@ export interface FounderSelectProps {
   onChange: (value: string) => void;
   required?: boolean;
   placeholder?: string;
+  /** True for filter usage: the placeholder is a real, selectable "no
+   * filter" option rather than a disabled prompt (posting forms want the
+   * opposite — a form field must not silently submit empty). */
+  allowEmpty?: boolean;
 }
 
 export function FounderSelect({
@@ -15,6 +19,7 @@ export function FounderSelect({
   onChange,
   required,
   placeholder = 'Select a founder…',
+  allowEmpty = false,
 }: FounderSelectProps) {
   const { data, isLoading } = useFounders();
 
@@ -26,7 +31,7 @@ export function FounderSelect({
       required={required}
       disabled={isLoading}
     >
-      <option value="" disabled>
+      <option value="" disabled={!allowEmpty}>
         {isLoading ? 'Loading…' : placeholder}
       </option>
       {(data ?? []).map((founder) => (

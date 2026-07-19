@@ -6,24 +6,7 @@ import { Label } from '@/components/ui/label.js';
 import { Button } from '@/components/ui/button.js';
 import { MoneyAccountSelect } from './money-account-select.js';
 import { AccountSelect } from './account-select.js';
-import { entryTypeLabel } from '@/lib/journal-entry-type.js';
-
-const ALL_ENTRY_TYPES: JournalEntryType[] = [
-  'REVENUE',
-  'EXPENSE',
-  'CAPITAL_CONTRIBUTION',
-  'CAPITAL_RETURN',
-  'PROFIT_ALLOCATION',
-  'LOSS_ALLOCATION',
-  'PROFIT_WITHDRAWAL',
-  'FORMAL_EQUITY_ADJUSTMENT',
-  'TRANSFER',
-  'ASSET_CONVERSION',
-  'FOUNDER_LOAN',
-  'FOUNDER_LOAN_REPAYMENT',
-  'OPENING_BALANCE',
-  'REVERSAL',
-];
+import { ALL_ENTRY_TYPES, entryTypeLabel } from '@/lib/journal-entry-type.js';
 
 export type JournalFilterValues = Pick<
   JournalListFilters,

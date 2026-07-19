@@ -1,6 +1,39 @@
 import type { JournalEntryType } from '@nfos/shared';
 import type { BadgeProps } from '@/components/ui/badge.js';
 
+/** Every entry type the ledger can produce (Architecture §7's full type
+ * list) — the single source of truth for "all types," reused by any
+ * filter that offers every type as an option. */
+export const ALL_ENTRY_TYPES: JournalEntryType[] = [
+  'REVENUE',
+  'EXPENSE',
+  'CAPITAL_CONTRIBUTION',
+  'CAPITAL_RETURN',
+  'PROFIT_ALLOCATION',
+  'LOSS_ALLOCATION',
+  'PROFIT_WITHDRAWAL',
+  'FORMAL_EQUITY_ADJUSTMENT',
+  'TRANSFER',
+  'ASSET_CONVERSION',
+  'FOUNDER_LOAN',
+  'FOUNDER_LOAN_REPAYMENT',
+  'OPENING_BALANCE',
+  'REVERSAL',
+];
+
+/** Automatic Profit/Loss Allocation sweep entries never appear as their
+ * own standalone Timeline row (Architecture TL-08) — offering them as a
+ * Timeline type-filter option would promise results that can never come
+ * back. Still fully queryable directly via the Journal Workspace. */
+const TIMELINE_SUPPRESSED_TYPES = new Set<JournalEntryType>([
+  'PROFIT_ALLOCATION',
+  'LOSS_ALLOCATION',
+]);
+
+export const TIMELINE_FILTERABLE_ENTRY_TYPES: JournalEntryType[] = ALL_ENTRY_TYPES.filter(
+  (type) => !TIMELINE_SUPPRESSED_TYPES.has(type),
+);
+
 /** Plain-language label for every entry type the ledger can produce
  * (Architecture §7's full type list) — no accounting jargon on screen. */
 const ENTRY_TYPE_LABELS: Record<JournalEntryType, string> = {
