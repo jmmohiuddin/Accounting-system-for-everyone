@@ -7,6 +7,62 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## b92abe0 — 2026-07-19 — `feat(web): build the Timeline module — Phase 2 Module 5`
+
+The fifth Phase 2 module, built to an explicit founder framing: "Timeline is an audit feature. It
+is NOT merely an activity feed." No backend changes — `GET /timeline` already supported every
+filter needed, and `journal.posted`/`journal.reversed`/`timeline.changed` already invalidated the
+`'timeline'` query-key prefix from the Phase 1D/1E platform work.
+
+**List** (`timeline-page.tsx`, `timeline-table.tsx`): a filterable, cursor-paginated feed — event
+type (`entryType`), founder, Money Location, and a date range, all mapping directly to `GET
+/timeline` query params. The event-type filter deliberately excludes `PROFIT_ALLOCATION`/
+`LOSS_ALLOCATION` from its options (`TIMELINE_FILTERABLE_ENTRY_TYPES`, new export in
+`lib/journal-entry-type.ts`) — those sweep entries never appear as standalone Timeline rows
+(Architecture TL-08), so offering them as a filter would promise results that can never come back.
+Reference-number search reuses the existing `JournalReferenceSearch` component unchanged — Timeline
+and Journal entries share identity (`TimelineEntryDto.id` IS a `JournalEntryDto.id`), so jumping
+straight to the Journal's full ledger view on a reference match is honest, not a detour.
+
+**Event Detail** (`timeline-detail-dialog.tsx`): the "not merely an activity feed" part — clicking
+a row opens a plain-language detail view (full date/time, description, signed amount, resolved
+founder) built entirely from the row's already-fetched `TimelineEntryDto` fields, with zero extra
+request and zero client-side derivation. Two explicit links out: "View full Journal entry" (this
+entry's own id) and, for a `REVERSAL` entry, "View original entry" (`reversalOfEntryId`, the exact
+entry it undoes) — both real backend-supplied ids, never guessed or recomputed.
+
+**Deep-link support**: the page reads `founderId`/`moneyAccountId`/`entryType`/`dateFrom`/`dateTo`
+from the URL on mount (lazy `useState` initializer, same pattern `journal-page.tsx` already uses
+for `moneyAccountId`/`accountId`), so any future screen can link into a pre-filtered Timeline.
+`FounderSelect` gained an `allowEmpty` option (same generalization already applied to
+`MoneyAccountSelect`/`AccountSelect` this project) so the founder filter can offer a real "all
+founders" option rather than a disabled prompt.
+
+**Verified:** 28 new frontend tests (7 filters, 7 table, 6 detail dialog, 8 page-level integration
+tests including both deep-link params and the reference-search redirect) — **209/209 frontend
+tests passing** (181 pre-existing + 28 new), backend untouched, **267/267 backend tests passing**,
+0 regressions to either suite.
+Live-verified in a real authenticated browser session against the real backend: posted 4 real
+entries (an Income, a Capital Investment, an Expense, and a Reversal of the Income) to exercise
+every feature against live data — list rendering with correct type badges/signed amounts/resolved
+founders, founder and Money Location filtering (confirmed via the real `GET /timeline` query
+params sent over the network, not just UI state), the reference-search redirect to the Journal
+detail page, the Event Detail dialog's reversal link resolving to the exact original entry, and a
+genuine cross-tab realtime check — posted a new entry in a second browser tab and confirmed the
+first tab's already-open, never-reloaded Timeline picked it up automatically via WebSocket
+invalidation. Responsive verified clean at 375px (no horizontal overflow). Keyboard verified: real
+Tab order through Search → Event type → Founder → Money Location → date fields → table rows, native
+`<select>`/`<a href>` elements throughout, no custom widget or focus trap.
+
+**DB pollution, resolved (same class as the Journal Workspace round):** the 4 live-verification
+entries broke `nimikh-scenarios.test.ts` (Mohiuddin R's capital balance off by exactly the ৳1,000
+Capital Investment posted) and `financial-calculation.service.test.ts` ("no expense history"
+assumption violated by the posted Expense) — both integration tests that assume a pristine ledger.
+Flagged to the founder rather than resolved unilaterally; founder approved `prisma migrate reset
+--force`. Confirmed **267/267 backend tests passing** afterward and the dev DB genuinely pristine
+by direct query (0 journal entries, 33 accounts, 2 founders, 0 money accounts — the base seed's own
+starting state, 0 active refresh tokens).
+
 ## 74fed76 — 2026-07-19 — `feat(web): build the Chart of Accounts module — Phase 2 Module 4`
 
 The fourth Phase 2 module — a read-only master-data screen for the ledger's Chart of Accounts.
