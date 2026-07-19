@@ -4,6 +4,7 @@ import { AppShell } from '@/components/app-shell.js';
 import { AccountDetailPage } from '@/pages/account-detail-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
+import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
 import { FoundersPage } from '@/pages/founders-page.js';
 import { JournalPage } from '@/pages/journal-page.js';
 import { JournalDetailPage } from '@/pages/journal-detail-page.js';
@@ -14,6 +15,7 @@ import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
 import { ReportsPage } from '@/pages/reports-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
+import { TrialBalanceReportPage } from '@/pages/trial-balance-report-page.js';
 import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
 
 /**
@@ -41,6 +43,8 @@ export function AppRoutes() {
           <Route path="chart-of-accounts" element={<ChartOfAccountsPage />} />
           <Route path="chart-of-accounts/:code" element={<AccountDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
+          <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
+          <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>
       </Route>
 

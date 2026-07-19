@@ -25,7 +25,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex flex-wrap items-center justify-between gap-y-2 border-b border-border px-6 py-3">
+      <header className="flex flex-wrap items-center justify-between gap-y-2 border-b border-border px-6 py-3 print:hidden">
         <nav className="flex items-center gap-4 overflow-x-auto">
           {NAV_LINKS.map((link) => (
             <NavLink
