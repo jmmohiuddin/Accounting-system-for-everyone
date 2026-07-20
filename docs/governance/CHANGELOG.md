@@ -7,6 +7,123 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## 8f9f54b — 2026-07-19 — `feat(tags): build generic entity-tagging infrastructure — V1 roadmap item 2`
+
+Founder directive, following approval of the Rollback Verification Test: "Proceed to the next
+roadmap item... ROADMAP ITEM 2 — TAGS." Architecture §20. Explicit scope: "Implement a reusable
+tagging system that can serve as shared infrastructure for future modules... generic enough to
+support future use by: Company Asset Register, Documents Vault, Client/Vendor records, Other
+entities... Avoid entity-specific shortcuts."
+
+**Research first, per instruction:** inspected the Prisma schema, every existing repository/
+service/route/DTO, the shared-package event catalog, and the frontend SDK/query layer directly —
+confirmed no tagging backend existed anywhere (only 10 models: `HealthCheck`, `Founder`,
+`RefreshToken`, `Account`, `MoneyAccount`, `FiscalPeriod`, `Policy`, `ReferenceNumberCounter`,
+`JournalEntry`, `JournalLine`). Cross-referenced the Architecture's exact TAG-01 through TAG-04
+rules and the Development Specification's terse schema listing (`tags (id, name, archived_at)` /
+`entity_tags (tag_id, entity_type, entity_id)` — polymorphic, no DB-level FK, an
+already-documented accepted tradeoff per KNOWN-ISSUES.md / Architecture Audit finding F28).
+
+**Architecture decision, made explicit before writing code:** `entityType` is a plain `String`
+column, never a Prisma enum — the entire reason this needs to be generic is that Company Asset
+Register, Documents Vault, and Client/Vendor Due don't exist yet, so a closed enum would force a
+migration the day any of them ships. `EntityTag` gets its own surrogate UUID id (matching
+implementation rule 1's "every table gets one," extending the Dev Spec's terse listing rather than
+deviating from it) so a picker UI has a stable id to detach by.
+
+**Backend:** `Tag` + `EntityTag` Prisma models; migration `20260719225149_phase2_tags` (generated,
+reviewed — 2 CREATE TABLE, 3 indexes, 1 FK, no DROP, no trigger, purely additive — then applied);
+hand-written `rollback.sql` (not strictly required for a purely-additive migration per the Rollback
+Test Requirement, but added anyway, matching the precedent set for the 1C migration, and
+`verify:rollback` extended to cover all 3 migrations — still PASS, run twice); `TagRepository` +
+`EntityTagRepository`; `TagService` (vocabulary `create`/`list`/`getById`/`rename`/`archive`, each
+checking for an existing name before writing rather than relying on a caught Prisma P2002, matching
+this codebase's established "explicit check, not error-code parsing" convention; generic
+`attach`/`detach`/`listAttachmentsForEntity`); 6 new routes (`/tags`, `/tags/:id`,
+`/tags/:id/archive`, `/tags/entities`, `/tags/entities/:entityType/:entityId`,
+`/tags/entities/:id`); 5 new events (`tag.created`, `tag.renamed`, `tag.archived`, `tag.attached`,
+`tag.detached`) added to both `apps/api/src/events/catalog.ts` and
+`packages/shared/src/events.ts`; TAG-02's 8-tag suggested starter set (Marketing, Office, Urgent,
+Tax, Recurring, Subscription, Client, Internal) seeded idempotently, with the Seed Verification
+Requirement extended to check the count (`>=`, not `===` — founders may add their own tags beyond
+the starter set on a re-seed).
+
+**Frontend:** SDK endpoints (`apps/web/src/api/endpoints/tags.ts`), query hooks
+(`use-tags.ts` — `useTags`, `useTag`, `useCreateTag`, `useRenameTag`, `useArchiveTag`,
+`useEntityTags`, `useAttachTag`, `useDetachTag`), a `/tags` management page (list — active and
+archived together, no separate filter needed at this vocabulary's size; create/rename/archive,
+reusing `Table`/`Dialog`/`ConfirmDialog`/`Badge`/`Input` — no new Design System primitives needed),
+and the generic `EntityTagPicker` component. **Deliberately not wired into any existing entity**
+(Money Accounts, Journal, Timeline, Chart of Accounts) — none of them were ever specified as
+taggable by the Architecture, and bolting a picker onto one would have been exactly the
+entity-specific shortcut the directive warned against. The picker is proven correct against a
+synthetic entity type in its own test, ready for the first real consumer (Asset Register or
+Documents Vault) to import when built.
+
+**One mid-build redesign, caught before any consumer existed to depend on the wrong shape:**
+`EntityTagDto` was first drafted flat (`id`/`tagId`/`entityType`/`entityId` only). Building
+`EntityTagPicker` surfaced that a flat shape forces the picker into a second client-side lookup
+(cross-referencing attachments against a separately-fetched tag list) just to render a chip with a
+name — exactly the kind of derived-data assembly the "REST is the only source of truth, React
+performs zero calculations" discipline (already established for financial figures in the Financial
+Reports module) extends to structural data too. Redesigned so `GET /tags/entities/:entityType/
+:entityId` returns the tag nested (`tag: TagDto`) inside each attachment; the repository method was
+renamed `listTagsForEntity` → `listAttachmentsForEntity` to match. Recorded in DECISIONS.md.
+
+**Two scope decisions recorded in DECISIONS.md:** no color field (not in the Dev Spec's schema —
+adding one would have been inventing scope the same way skipping the entity-picker integration was
+avoiding it); the no-premature-entity-integration choice above.
+
+**A real bug found and fixed while writing tests, not in production code:** the first draft of
+`tag.service.test.ts` used fixture names (`Tax`, `Client`, `Internal`, `Recurring`, `Subscription`,
+`Urgent`) that collide with TAG-02's own seeded starter set — since tests run against the same
+database the seed populates (inside a rolled-back transaction, but the seeded rows are still
+visible within it), the newly-enforced uniqueness constraint correctly rejected the duplicate,
+failing 7 tests. Fixed by renaming every fixture to a `Test Tag X` pattern that can never collide
+with a real starter tag name, with a comment explaining why.
+
+**Docker Desktop went unresponsive for approximately 40 minutes mid-round** — `docker ps`/`docker
+version` hung indefinitely (not an immediate connection-refused error) after being launched, the
+same "Inference manager"-class symptom as the incident already documented in KNOWN-ISSUES.md's
+Resolved section. Flagged to the founder; no recovery action attempted (no factory reset, no forced
+restart). All backend/frontend code, repository/service/route/DTO layers, and both test suites were
+written and typechecked during the outage, since none of that requires a live database connection;
+only migration generation/application, the DB-gated test run, and live browser verification waited
+for Docker to recover on its own, which it did. The real database was confirmed untouched
+throughout via `audit:db` (identical result before and after: 0 journal entries, 33 accounts, 2
+founders, same benign warning).
+
+**Live browser verification:** authenticated via a minted refresh token (temporary script, deleted
+after use, per the established pattern), confirmed against the real backend: all 8 starter tags
+render correctly; create (`POST /tags` → 201, list refetches); rename (`PATCH /tags/:id` → 200);
+archive with confirm dialog (`POST /tags/:id/archive` → 204, Archive button correctly hidden
+afterward); duplicate-name rejection (`POST /tags` → 409, the exact backend message rendered in the
+dialog's error alert). No horizontal overflow at 375px. One environment limitation: this session's
+Browser pane developed a stuck-animation/stale-context issue independent of the application
+(screenshot calls timed out from the very first attempt in this tab; one dialog's CSS exit
+transition got stuck mid-animation with `animation-play-state: running` never progressing;
+`document.activeElement` reads returned stale results even after real clicks) — confirmed via
+direct network-request and DOM-content inspection that every actual state change worked correctly
+regardless of this, and a fresh full-page navigation always cleared it completely. A live
+keyboard-focus walkthrough could not be completed as a result of this same tooling issue; keyboard
+correctness instead rests on 100% reuse of already keyboard-verified Design System components (zero
+custom focus-management or tabIndex code anywhere in the new Tags files) and the accessibility tree
+confirming correct semantic roles throughout (real `<button>`/`<a>` elements, proper
+label-to-input association, `dialog`/`alert` ARIA roles).
+
+**Verification:** typecheck clean (both apps), lint clean, backend suite 286/286 passing (267
+baseline + 20 new: 3 mapper, 15 service, 2 API integration — including one proving genericity by
+attaching to a made-up entity type), frontend suite 253/253 passing (237 baseline + 18 new — Tags
+page, create/rename dialogs, `EntityTagPicker`, the `app-shell` nav-link test extended), 0
+regressions to either suite. `npm run verify:rollback` PASS, run twice, now covering all 3
+migrations end-to-end.
+
+**Governance:** `V1-IMPLEMENTATION-ROADMAP.md` item 1 marked DONE with a full outcome note (the two
+scope decisions, the mid-build redesign, test/verification counts). `DECISIONS.md` gained 2 new
+entries. `PROJECT-STATUS.md` synced in full per the binding update policy.
+
+---
+
 ## da00bd7 — 2026-07-19 — `feat(api): build the Rollback Verification Test — V1 roadmap item 1`
 
 Founder directive, following approval of the V1 Implementation Roadmap: "Follow the roadmap
