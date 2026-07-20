@@ -54,9 +54,16 @@ export interface AuthService {
   /** Rotates a presented refresh token; throws AuthenticationError if it is
    * unknown, expired, or revoked (revoked ⇒ replay ⇒ all sessions revoked). */
   rotateRefreshToken(token: string): Promise<RotatedRefreshToken>;
-  /** Logout — revokes the presented token if it is active. Idempotent:
-   * unknown/already-revoked tokens are a no-op, never an error. */
-  revokeRefreshToken(token: string): Promise<void>;
+  /** Logout — revokes the presented token if it is active and returns the
+   * founder it belonged to (for the auth.logout audit event); returns
+   * null for an unknown/already-revoked token. Idempotent either way —
+   * never an error. */
+  revokeRefreshToken(token: string): Promise<string | null>;
+  /** Read-only, name -> id lookup — used only to attribute a failed login
+   * attempt to a real founder in the audit trail (Architecture §22
+   * AT-01) without changing the login response itself, which stays
+   * uniform regardless (Auth Service's own timing-safe design). */
+  lookupFounderIdByName(name: string): Promise<string | null>;
 
   /** Begins (or restarts) enrollment: generates a new TOTP secret, stores
    * it encrypted as PENDING (does not enable MFA), returns the plaintext

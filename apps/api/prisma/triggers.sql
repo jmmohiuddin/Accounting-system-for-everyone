@@ -24,6 +24,10 @@
 --   Trigger 4 — Atomic Reversal         (Architecture's own "Trigger 3")
 --   Trigger 5 — Immutability            (BR-02 — new, 2026-07-16)
 --   Trigger 6 — Reference Number Assignment (new, 2026-07-16)
+--   Trigger 7 — Audit Event Immutability (AT-02 — new, 2026-07-20, added
+--                                        for the Audit Trail Hash Chain
+--                                        module, not part of the original
+--                                        Phase 1A set above)
 -- Triggers 1 and 5 are not optional extras — journal balance and
 -- immutability enforcement are pre-existing Architecture promises (§31
 -- Integrity Mechanics: "journal balance enforced at commit," "posted rows
@@ -340,3 +344,38 @@ CREATE TRIGGER trg_6_reference_number
   BEFORE INSERT ON journal_entries
   FOR EACH ROW
   EXECUTE FUNCTION assign_journal_reference_number();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 7 — Audit Event Immutability (Architecture §22 AT-02, founder
+-- decision 2026-07-20)
+-- Same exact pattern as Trigger 5 (BR-02): no UPDATE or DELETE is ever
+-- allowed on audit_events once a row exists. This is what makes the hash
+-- chain's tamper-EVIDENCE actually mean something at the database layer,
+-- not just as an application convention — without it, a row could be
+-- edited in place (payload AND hash AND prev_hash all rewritten
+-- consistently for that one row) via any direct SQL access, which a
+-- verification pass computing hashes from that same tampered data could
+-- never detect on its own. The trigger doesn't defeat that specific
+-- attack by itself either (a superuser who can disable triggers can
+-- still bypass this) — it raises the bar from "any stray UPDATE
+-- statement" to "deliberately disabling trigger enforcement first," and
+-- combined with the hash CHAIN (rewriting row N without also rewriting
+-- every hash from N+1 to the tip breaks verification), that is the
+-- intended, honest tamper-evidence guarantee: detection, not prevention.
+-- Unconditional, no exceptions, including for the founders themselves —
+-- same reasoning as Trigger 5.
+-- ═══════════════════════════════════════════════════════════════════════
+
+CREATE OR REPLACE FUNCTION prevent_audit_event_mutation()
+RETURNS TRIGGER AS $$
+BEGIN
+  RAISE EXCEPTION 'AT-02 violation: audit_events is immutable once posted -- % is never allowed on row % (%); the audit trail may only ever grow',
+    TG_OP, OLD.id, TG_TABLE_NAME
+    USING ERRCODE = 'P0008';
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_7_immutable_audit_events
+  BEFORE UPDATE OR DELETE ON audit_events
+  FOR EACH ROW
+  EXECUTE FUNCTION prevent_audit_event_mutation();

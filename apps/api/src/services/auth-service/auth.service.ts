@@ -130,11 +130,18 @@ export class AuthServiceImpl implements AuthService {
     };
   }
 
-  async revokeRefreshToken(token: string): Promise<void> {
+  async revokeRefreshToken(token: string): Promise<string | null> {
     const existing = await this.refreshTokens.findByTokenHash(hashRefreshToken(token));
     if (existing && !existing.revokedAt) {
       await this.refreshTokens.revoke(existing.id);
+      return existing.founderId;
     }
+    return null;
+  }
+
+  async lookupFounderIdByName(name: string): Promise<string | null> {
+    const founder = await this.founders.findByName(name);
+    return founder?.id ?? null;
   }
 
   async startMfaEnrollment(founderId: string): Promise<MfaEnrollmentStart> {

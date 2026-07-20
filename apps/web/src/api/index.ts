@@ -19,3 +19,4 @@ export * as reportsApi from './endpoints/reports.js';
 export * as financialApi from './endpoints/financial.js';
 export * as dashboardApi from './endpoints/dashboard.js';
 export * as tagsApi from './endpoints/tags.js';
+export * as auditEventsApi from './endpoints/audit-events.js';

@@ -1,0 +1,151 @@
+import { auditTrailService } from '../services/audit-trail-service/audit-trail.service.js';
+import type { AuditTrailService } from '../services/audit-trail-service/types.js';
+import type { EventBus, Subscription } from './event-bus.js';
+import type { EventPayloadMap, EventType, NfosEvent } from './catalog.js';
+
+/**
+ * Appends every AUDITED action (Architecture §22 AT-01) to the hash
+ * chain (AT-02) as an ordinary event-bus subscriber — the exact
+ * extension point `plugins/event-platform.ts` already named in its own
+ * comment before this module existed ("WebSocket is ONE subscriber among
+ * potential many ... audit streams later"). Same "mapping lives at the
+ * subscriber, not the service" split as `derived-events.subscriber.ts`:
+ * Audit Trail Service knows how to chain a hash, not which domain events
+ * are audit-worthy or how to read a founder id out of each one's payload.
+ *
+ * Deliberately an ALLOWLIST, not a wildcard subscription — the Event
+ * Platform also carries purely-derived UI-invalidation signals
+ * (`dashboard.changed`, `timeline.changed`) and byproduct notifications
+ * (`reference-number.assigned` duplicates `journal.posted`'s own entryId;
+ * `equity.changed` is computed FROM `journal.posted`, not a separate
+ * action) that AT-01 was never asking to chain — every entry here is a
+ * founder-caused action in its own right.
+ *
+ * Founder decision 2026-07-20: financial writes must remain independent
+ * of audit writes. This subscriber runs POST-COMMIT (same as every other
+ * subscriber — the bus never sees an event until the underlying write
+ * already succeeded) and the bus's own dispatch loop isolates a
+ * subscriber's failure (logs and drops, never rethrows into the
+ * publisher) — so a broken audit-chain write can never fail or roll back
+ * the financial/business operation that triggered it. The accepted
+ * corollary — a crash between that commit and this subscriber's own
+ * write leaves one audit row permanently missing — is invisible to the
+ * hash chain itself (`sequence` is computed from the chain's current tip
+ * inside the write transaction, never a native SEQUENCE, so an attempt
+ * that never commits never consumes a number; the next real write just
+ * reuses it — see schema.prisma's AuditEvent comment for the full
+ * reasoning). This is an honest limit of best-effort delivery: the trail
+ * can prove nothing in it was altered, never that nothing was omitted.
+ */
+
+const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
+  'journal.posted',
+  'journal.reversed',
+  'money-account.created',
+  'money-account.archived',
+  'money-account.renamed',
+  'founder.updated',
+  'tag.created',
+  'tag.renamed',
+  'tag.archived',
+  'tag.attached',
+  'tag.detached',
+  'auth.login.succeeded',
+  'auth.login.failed',
+  'auth.logout',
+]);
+
+interface ExtractedEntity {
+  entityType: string | null;
+  entityId: string | null;
+  founderId: string | null;
+}
+
+/** Per-event-type "what is this about, and who caused it" mapping. A
+ * switch (not a lookup table of generic functions) because each case's
+ * payload type differs and TypeScript narrows `event.payload` cleanly
+ * this way without fighting a keyed-generic-record type. */
+function extractEntity(event: NfosEvent): ExtractedEntity {
+  switch (event.eventType) {
+    case 'journal.posted': {
+      const p = event.payload as EventPayloadMap['journal.posted'];
+      return { entityType: 'journal-entry', entityId: p.entryId, founderId: p.createdByFounderId };
+    }
+    case 'journal.reversed': {
+      const p = event.payload as EventPayloadMap['journal.reversed'];
+      return {
+        entityType: 'journal-entry',
+        entityId: p.reversalEntryId,
+        founderId: p.createdByFounderId,
+      };
+    }
+    case 'money-account.created': {
+      const p = event.payload as EventPayloadMap['money-account.created'];
+      // No founder field exists on this payload today (Development
+      // Specification §2.4 payload discipline — bare facts only); a real,
+      // documented scoping limit, not an oversight. See NfosEvent's own
+      // requestId/correlationId for cross-referencing to the HTTP audit
+      // log line, which does capture the acting founder.
+      return { entityType: 'money-account', entityId: p.moneyAccountId, founderId: null };
+    }
+    case 'money-account.archived': {
+      const p = event.payload as EventPayloadMap['money-account.archived'];
+      return { entityType: 'money-account', entityId: p.moneyAccountId, founderId: null };
+    }
+    case 'money-account.renamed': {
+      const p = event.payload as EventPayloadMap['money-account.renamed'];
+      return { entityType: 'money-account', entityId: p.moneyAccountId, founderId: null };
+    }
+    case 'founder.updated': {
+      const p = event.payload as EventPayloadMap['founder.updated'];
+      return { entityType: 'founder', entityId: p.founderId, founderId: p.founderId };
+    }
+    case 'tag.created':
+    case 'tag.renamed':
+    case 'tag.archived': {
+      const p = event.payload as EventPayloadMap['tag.created'];
+      return { entityType: 'tag', entityId: p.tagId, founderId: null };
+    }
+    case 'tag.attached':
+    case 'tag.detached': {
+      const p = event.payload as EventPayloadMap['tag.attached'];
+      return { entityType: 'entity-tag', entityId: p.entityTagId, founderId: null };
+    }
+    case 'auth.login.succeeded': {
+      const p = event.payload as EventPayloadMap['auth.login.succeeded'];
+      return { entityType: 'founder', entityId: p.founderId, founderId: p.founderId };
+    }
+    case 'auth.login.failed': {
+      const p = event.payload as EventPayloadMap['auth.login.failed'];
+      return { entityType: 'founder', entityId: p.founderId, founderId: p.founderId };
+    }
+    case 'auth.logout': {
+      const p = event.payload as EventPayloadMap['auth.logout'];
+      return { entityType: 'founder', entityId: p.founderId, founderId: p.founderId };
+    }
+    default:
+      return { entityType: null, entityId: null, founderId: null };
+  }
+}
+
+export function registerAuditChainSubscriber(
+  bus: EventBus,
+  service: AuditTrailService = auditTrailService,
+): Subscription {
+  return bus.subscribe('*', async (event) => {
+    if (!CHAINED_EVENT_TYPES.has(event.eventType)) {
+      return;
+    }
+    const { entityType, entityId, founderId } = extractEntity(event);
+    await service.record({
+      eventType: event.eventType,
+      entityType,
+      entityId,
+      founderId,
+      payload: event.payload,
+      occurredAt: event.occurredAt,
+      requestId: event.requestId,
+      correlationId: event.correlationId,
+    });
+  });
+}

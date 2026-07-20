@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Undo2 } from 'lucide-react';
+import { ArrowLeft, ShieldCheck, Undo2 } from 'lucide-react';
 import { useJournalEntry, useReverseJournalEntry } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea.js';
 import { Label } from '@/components/ui/label.js';
 import { EntryTypeBadge } from '@/components/journal/entry-type-badge.js';
 import { JournalLinesTable } from '@/components/journal/journal-lines-table.js';
+import { TraceDialog } from '@/components/audit/trace-dialog.js';
 import { useNotify } from '@/providers';
 
 function formatDateTime(iso: string): string {
@@ -42,6 +43,7 @@ export function JournalDetailPage() {
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [traceOpen, setTraceOpen] = useState(false);
 
   const canReverse = entry ? entry.entryType !== 'REVERSAL' && !entry.sourceEntryId : false;
 
@@ -110,6 +112,10 @@ export function JournalDetailPage() {
                 <Button asChild variant="outline" size="sm">
                   <Link to="/timeline">View in Timeline</Link>
                 </Button>
+                <Button variant="outline" size="sm" onClick={() => setTraceOpen(true)}>
+                  <ShieldCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Trace
+                </Button>
                 {canReverse && (
                   <Button variant="destructive" size="sm" onClick={() => setConfirmOpen(true)}>
                     <Undo2 className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -168,6 +174,12 @@ export function JournalDetailPage() {
         destructive
         loading={reverseMutation.isPending}
         onConfirm={handleReverse}
+      />
+
+      <TraceDialog
+        entityType="journal-entry"
+        entityId={traceOpen ? (entry?.id ?? null) : null}
+        onOpenChange={setTraceOpen}
       />
     </div>
   );

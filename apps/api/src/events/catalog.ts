@@ -104,6 +104,38 @@ export interface TagDetachedPayload {
   entityId: string;
 }
 
+/** Architecture §22 AT-01 explicitly names "login" as an audited action.
+ * These three carry ONLY a founder id / attempted name — never a
+ * password, token, or hash (founder decision 2026-07-20: no sensitive
+ * authentication material in the audit trail). */
+export interface AuthLoginSucceededPayload {
+  founderId: string;
+}
+
+export interface AuthLoginFailedPayload {
+  /** The name as submitted for a `stage: 'password'` failure
+   * (already length-capped by the route's zod schema) — kept for
+   * forensic value even when it matches no founder. Null for a
+   * `stage: 'mfa'` failure, where the founder is already known and there
+   * is no "attempted name" concept (a TOTP code isn't a name). */
+  attemptedName: string | null;
+  /** Set whenever the founder is known — always for `stage: 'mfa'`
+   * (the provisional token already names one), and for `stage: 'password'`
+   * only when `attemptedName` matched a real founder (i.e. the failure
+   * was specifically a wrong password, not an unrecognized name). Never
+   * used to change the client-visible response, which stays uniform
+   * (Auth Service's own timing-safe design) regardless of which case
+   * this is. */
+  founderId: string | null;
+  /** Which step of login failed — a wrong password, or a wrong TOTP code
+   * after the password already succeeded. */
+  stage: 'password' | 'mfa';
+}
+
+export interface AuthLogoutPayload {
+  founderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -121,6 +153,9 @@ export interface EventPayloadMap {
   'tag.archived': TagArchivedPayload;
   'tag.attached': TagAttachedPayload;
   'tag.detached': TagDetachedPayload;
+  'auth.login.succeeded': AuthLoginSucceededPayload;
+  'auth.login.failed': AuthLoginFailedPayload;
+  'auth.logout': AuthLogoutPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

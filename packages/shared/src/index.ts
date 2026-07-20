@@ -21,3 +21,4 @@ export * from './dto/financial-calculation.js';
 export * from './dto/auth.js';
 export * from './dto/dashboard.js';
 export * from './dto/tag.js';
+export * from './dto/audit-event.js';

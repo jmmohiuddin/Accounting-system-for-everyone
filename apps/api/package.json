@@ -21,6 +21,7 @@
     "auth:set-password": "tsx --env-file=.env src/cli/set-password.ts",
     "auth:reset-mfa": "tsx --env-file=.env src/cli/reset-mfa.ts",
     "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts",
+    "verify:audit-trail": "tsx --env-file=.env src/cli/verify-audit-trail.ts",
     "verify:rollback": "tsx --env-file=.env src/cli/verify-rollback.ts"
   },
   "prisma": {

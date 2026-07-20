@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from '@/auth';
 import { AppShell } from '@/components/app-shell.js';
 import { AccountDetailPage } from '@/pages/account-detail-page.js';
+import { AuditTrailPage } from '@/pages/audit-trail-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
 import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
@@ -44,6 +45,7 @@ export function AppRoutes() {
           <Route path="chart-of-accounts/:code" element={<AccountDetailPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="tags" element={<TagsPage />} />
+          <Route path="audit-trail" element={<AuditTrailPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>

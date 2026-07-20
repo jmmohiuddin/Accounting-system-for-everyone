@@ -5,10 +5,17 @@ import type { FounderSummaryDto, TimelineEntryDto } from '@nfos/shared';
 import { renderWithProviders } from '@/test/render.js';
 import { TimelineDetailDialog } from './timeline-detail-dialog.js';
 
-const { getFounderMock } = vi.hoisted(() => ({ getFounderMock: vi.fn() }));
+const { getFounderMock, traceEntityMock } = vi.hoisted(() => ({
+  getFounderMock: vi.fn(),
+  traceEntityMock: vi.fn(),
+}));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
-  return { ...actual, foundersApi: { getFounder: getFounderMock } };
+  return {
+    ...actual,
+    foundersApi: { getFounder: getFounderMock },
+    auditEventsApi: { traceEntity: traceEntityMock },
+  };
 });
 
 const FOUNDER: FounderSummaryDto = { id: 'f1', name: 'Rafiq', mfaEnabled: false };
@@ -73,6 +80,17 @@ describe('TimelineDetailDialog', () => {
       'href',
       '/journal/e1',
     );
+  });
+
+  it('the Trace button opens the audit trail dialog for this entry', async () => {
+    getFounderMock.mockResolvedValue(FOUNDER);
+    traceEntityMock.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderWithProviders(<TimelineDetailDialog entry={entry()} onOpenChange={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Trace' }));
+
+    await waitFor(() => expect(traceEntityMock).toHaveBeenCalledWith('journal-entry', 'e1'));
   });
 
   it('Close calls onOpenChange(false)', async () => {

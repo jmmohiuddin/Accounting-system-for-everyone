@@ -1,3 +1,4 @@
+import type { AuditEventListFilters } from '@/api/endpoints/audit-events.js';
 import type { JournalListFilters } from '@/api/endpoints/journal.js';
 import type { TimelineFilters } from '@/api/endpoints/timeline.js';
 
@@ -43,5 +44,11 @@ export const queryKeys = {
     detail: (id: string) => ['tags', id] as const,
     forEntity: (entityType: string, entityId: string) =>
       ['tags', 'entity', entityType, entityId] as const,
+  },
+  auditEvents: {
+    list: (filters: AuditEventListFilters = {}) => ['audit-events', filters] as const,
+    detail: (id: string) => ['audit-events', id] as const,
+    trace: (entityType: string, entityId: string) =>
+      ['audit-events', 'trace', entityType, entityId] as const,
   },
 };

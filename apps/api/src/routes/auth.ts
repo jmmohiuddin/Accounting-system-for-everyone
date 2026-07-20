@@ -3,6 +3,8 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { env } from '../config/env.js';
 import { AuthenticationError } from '../errors/AppError.js';
+import { eventBus, type EventPublisher } from '../events/event-bus.js';
+import { createEvent } from '../events/event-factory.js';
 import type { AccessTokenPayload } from '../plugins/jwt.js';
 import { authService, ttlToMs } from '../services/auth-service/auth.service.js';
 import { founderService } from '../services/founder-service/founder.service.js';
@@ -31,6 +33,19 @@ import { FounderSummaryDtoSchema } from './shared-schemas.js';
  * `/auth/mfa/login-verify` exchanges for the real session after checking a
  * TOTP code. A founder without MFA enrolled logs in exactly as before
  * (rollout policy: never force-locked before they choose to enroll).
+ *
+ * Audit events (Architecture §22 AT-01, founder decision 2026-07-20):
+ * `auth.login.succeeded`/`auth.login.failed`/`auth.logout` are published
+ * from HERE, not the Auth Service — "login succeeded" is a fact about the
+ * FULL two-step flow (password, then TOTP if enrolled), which only this
+ * controller's orchestration actually knows; the service's own
+ * `verifyCredentials`/`verifyMfaLoginCode` each see only one step and
+ * would either fire too early (password right, MFA still pending isn't a
+ * completed login) or need awkward "don't fire yet" signaling back out.
+ * Every publish site here mirrors the Event Platform's existing
+ * post-commit, best-effort convention (Journal Posting Service, Auth
+ * Service's own MFA events) — never anything that could fail or block the
+ * response.
  */
 
 const LoginBody = z.object({
@@ -82,11 +97,15 @@ const MfaDisableBody = z.object({
  * but the right to attempt the second factor. */
 const MFA_CHALLENGE_TTL = '5m';
 
-export default async function authRoutes(app: FastifyInstance) {
+export default async function authRoutes(
+  app: FastifyInstance,
+  opts: { events?: EventPublisher } = {},
+) {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const accessTtlSeconds = Math.floor(ttlToMs(env.JWT_ACCESS_TTL) / 1000);
   const mfaChallengeTtlSeconds = Math.floor(ttlToMs(MFA_CHALLENGE_TTL) / 1000);
   const mfaRateLimit = { rateLimit: { max: 5, timeWindow: '1 minute' } };
+  const events = opts.events ?? eventBus;
 
   function signSession(founderId: string) {
     return app.jwt.sign({ founderId, mfaVerified: true });
@@ -94,6 +113,7 @@ export default async function authRoutes(app: FastifyInstance) {
 
   async function fullLoginResponse(founder: { id: string; name: string; mfaEnabled: boolean }) {
     const refresh = await authService.issueRefreshToken(founder.id);
+    events.publish(createEvent('auth.login.succeeded', { founderId: founder.id }));
     return {
       mfaRequired: false as const,
       tokenType: 'Bearer' as const,
@@ -117,7 +137,20 @@ export default async function authRoutes(app: FastifyInstance) {
       },
     },
     async (request) => {
-      const founder = await authService.verifyCredentials(request.body.name, request.body.password);
+      let founder;
+      try {
+        founder = await authService.verifyCredentials(request.body.name, request.body.password);
+      } catch (error) {
+        const founderId = await authService.lookupFounderIdByName(request.body.name);
+        events.publish(
+          createEvent('auth.login.failed', {
+            attemptedName: request.body.name,
+            founderId,
+            stage: 'password',
+          }),
+        );
+        throw error;
+      }
 
       if (founder.mfaEnabled) {
         const mfaToken = app.jwt.sign(
@@ -159,7 +192,19 @@ export default async function authRoutes(app: FastifyInstance) {
         throw new AuthenticationError('Invalid or expired MFA challenge');
       }
 
-      const founder = await authService.verifyMfaLoginCode(payload.founderId, request.body.code);
+      let founder;
+      try {
+        founder = await authService.verifyMfaLoginCode(payload.founderId, request.body.code);
+      } catch (error) {
+        events.publish(
+          createEvent('auth.login.failed', {
+            attemptedName: null,
+            founderId: payload.founderId,
+            stage: 'mfa',
+          }),
+        );
+        throw error;
+      }
       request.log.info({ founderId: founder.id }, 'founder completed MFA login');
       return fullLoginResponse(founder);
     },
@@ -208,7 +253,10 @@ export default async function authRoutes(app: FastifyInstance) {
       },
     },
     async (request, reply) => {
-      await authService.revokeRefreshToken(request.body.refreshToken);
+      const founderId = await authService.revokeRefreshToken(request.body.refreshToken);
+      if (founderId) {
+        events.publish(createEvent('auth.logout', { founderId }));
+      }
       return reply.status(204).send(null);
     },
   );

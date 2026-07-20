@@ -13,12 +13,14 @@ const {
   listAccountsMock,
   listMoneyAccountsMock,
   listFoundersMock,
+  traceEntityMock,
 } = vi.hoisted(() => ({
   getJournalEntryMock: vi.fn(),
   reverseJournalEntryMock: vi.fn(),
   listAccountsMock: vi.fn(),
   listMoneyAccountsMock: vi.fn(),
   listFoundersMock: vi.fn(),
+  traceEntityMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -31,6 +33,7 @@ vi.mock('@/api', async () => {
     accountsApi: { listAccounts: listAccountsMock },
     moneyAccountsApi: { listMoneyAccounts: listMoneyAccountsMock },
     foundersApi: { listFounders: listFoundersMock },
+    auditEventsApi: { traceEntity: traceEntityMock },
   };
 });
 
@@ -160,6 +163,37 @@ describe('JournalDetailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Reverse entry' }));
 
     await waitFor(() => expect(screen.getByText(/Already reversed/)).toBeInTheDocument());
+  });
+
+  it('the Trace button opens the audit trail dialog for this entry', async () => {
+    listAccountsMock.mockResolvedValue([]);
+    listMoneyAccountsMock.mockResolvedValue([]);
+    listFoundersMock.mockResolvedValue([]);
+    getJournalEntryMock.mockResolvedValue(entry());
+    traceEntityMock.mockResolvedValue([
+      {
+        id: 'ae1',
+        sequence: '1',
+        eventType: 'journal.posted',
+        entityType: 'journal-entry',
+        entityId: 'je1',
+        founderId: 'f1',
+        payload: {},
+        occurredAt: '2026-01-15T00:10:00.000Z',
+        requestId: null,
+        correlationId: null,
+        prevHash: null,
+        hash: 'd'.repeat(64),
+      },
+    ]);
+    const user = userEvent.setup();
+    renderDetail();
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Trace' }));
+
+    expect(traceEntityMock).toHaveBeenCalledWith('journal-entry', 'je1');
+    await waitFor(() => expect(screen.getByText('Posted')).toBeInTheDocument());
   });
 
   it('shows an error alert when the entry fails to load', async () => {

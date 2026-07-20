@@ -471,3 +471,123 @@ model EntityTag {
   @@index([entityType, entityId])
   @@map("entity_tags")
 }
+
+// ─────────────────────────────────────────────────────────────
+// Audit Trail (Architecture §22, AT-01/AT-02/AT-03/AT-05/AT-07) — a
+// tamper-EVIDENT (not tamper-proof) hash-chained event log, deliberately
+// SEPARATE from the financial ledger (AT-03: "the financial trail
+// (reversal-only journal) and the behavioral trail (event log) are
+// separate but cross-referenced"). `journal_entries`/`journal_lines`
+// already have their own immutability guarantee (Trigger 5); this table
+// answers a different question -- "prove nothing in the behavioral
+// history was altered or deleted after the fact," including for actions
+// that never touch the ledger at all (logins, archives, renames).
+//
+// Single global monotonic chain (founder decision 2026-07-20) -- not
+// per-entity-type -- so any deletion, reordering, or edit ANYWHERE in the
+// table breaks the chain from that point forward, not just within one
+// entity's own sub-history.
+//
+// `sequence` is application-computed inside a SERIALIZABLE transaction
+// (AuditChainUnitOfWork), never a native Postgres SERIAL/BIGSERIAL --
+// exactly the same reasoning already documented for
+// `ReferenceNumberCounter`: a real SEQUENCE's nextval() is not
+// transactional and permanently burns a value if the transaction that
+// consumed it rolls back, which would put a legitimate, undetectable gap
+// in a column whose entire purpose is "no unexplained gaps." Computing it
+// as `(SELECT MAX(sequence) FROM audit_events) + 1` inside the same
+// transaction as the INSERT means a rolled-back attempt never consumes a
+// number in the first place.
+//
+// `hash` covers this row's own content (sequence, eventType, entityType,
+// entityId, founderId, payload, occurredAt) chained to `prevHash` -- see
+// `lib/audit-hash.ts` for the exact canonical serialization, which sorts
+// object keys recursively so the hash is reproducible regardless of
+// Postgres JSONB's own internal key ordering or the original JS object's
+// insertion order. `prevHash` is null only for the very first row the
+// chain ever had (the cutover boundary -- pre-existing historical
+// `audit-log.ts` pino log lines are NOT retroactively chained into this
+// table, per the roadmap's own explicit, documented scope).
+//
+// Immutability is enforced the same way as the journal (Trigger 5's exact
+// pattern) -- Trigger 7, unconditional UPDATE/DELETE rejection -- but the
+// hash computation itself stays in application code (lib/audit-hash.ts),
+// not a DB trigger: unlike the ledger's integrity rules (which protect
+// money and therefore justify DB-level enforcement independent of
+// application code), a subtly wrong hash here degrades tamper-evidence
+// quality, not financial correctness, and TypeScript is a much easier
+// place to write and unit-test canonical-JSON-then-SHA-256 correctly than
+// PL/pgSQL.
+//
+// Founder decision 2026-07-20: financial writes must remain independent
+// of audit writes -- appending here is wired as a best-effort event-bus
+// subscriber (events/audit-chain.subscriber.ts), never inside the same
+// transaction as a journal post/money-account write/etc. A ledger commit
+// can never fail because this table (or its trigger) failed. The
+// necessary corollary -- a process crash between a financial commit and
+// this table's write means one audit row is simply never written -- is
+// an accepted possibility, but it leaves NO numeric trace: `sequence` is
+// computed from the chain's own current tip inside the same transaction
+// as the insert (never a native SEQUENCE), so an attempt that never
+// commits never consumes a number either -- the next successful write
+// just reuses it. That means, counterintuitively, a sequence GAP found by
+// `verify:audit-trail` is not this benign case at all -- under normal
+// operation this table can never show one. A gap means a row was deleted
+// (most likely paired with re-chaining everything after it to also keep
+// prevHash/hash checks clean -- exactly why sequence continuity is its
+// own separate check, not folded into the hash checks) or a numbering
+// bug. Both are FAIL-level findings.
+// ─────────────────────────────────────────────────────────────
+
+model AuditEvent {
+  id String @id @db.Uuid
+
+  /// Gap-free by construction (see model comment) -- NOT a native
+  /// Postgres SERIAL. Global position in the single monotonic chain.
+  sequence BigInt @unique
+
+  /// Mirrors an EventType string from the Event Platform's catalog
+  /// (catalog.ts) -- kept as a plain String here, not a Prisma enum, so a
+  /// new domain event type joining the audit allowlist never needs a
+  /// migration (same reasoning as EntityTag.entityType above).
+  eventType String @map("event_type")
+
+  /// What this event is ABOUT, for Trace (AT-05) -- e.g. "journal-entry" /
+  /// "money-account" / "tag" / "founder". Null for events with no single
+  /// clear subject.
+  entityType String? @map("entity_type")
+  entityId   String? @map("entity_id") @db.Uuid
+
+  /// The founder who caused this event, when resolvable from the source
+  /// domain event's own payload -- null where the payload genuinely
+  /// carries no founder (e.g. money-account.created has no founder field
+  /// today; this is a real, documented scoping limit, not a bug).
+  founderId String? @map("founder_id") @db.Uuid
+
+  /// The source domain event's own payload, verbatim (Development
+  /// Specification §2.4 payload discipline already applies at the source
+  /// -- identifiers and bare facts, never a duplicated financial figure).
+  /// Never contains a password, token, or other authentication material
+  /// (founder decision 2026-07-20) -- enforced by construction: the three
+  /// new auth.* event payloads that feed this table are hand-written to
+  /// carry only a founder id / attempted name, nothing else.
+  payload Json
+
+  /// Server-assigned (AT-07) -- copied from the source DomainEvent's own
+  /// `occurredAt`, never a client-supplied or locally-computed time.
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+
+  requestId     String? @map("request_id")
+  correlationId String? @map("correlation_id")
+
+  /// Null only for the chain's very first row ever (see model comment).
+  prevHash String? @map("prev_hash")
+  hash     String
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([entityType, entityId])
+  @@index([eventType])
+  @@index([founderId])
+  @@map("audit_events")
+}

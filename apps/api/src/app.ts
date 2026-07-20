@@ -14,6 +14,7 @@ import requestContextPlugin from './plugins/request-context.js';
 import securityPlugin from './plugins/security.js';
 import websocketPlugin from './plugins/websocket.js';
 import accountRoutes from './routes/accounts.js';
+import auditEventRoutes from './routes/audit-events.js';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
 import financialRoutes from './routes/financial.js';
@@ -75,6 +76,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(financialRoutes, { prefix: '/api/v1' });
   await app.register(dashboardRoutes, { prefix: '/api/v1' });
   await app.register(tagRoutes, { prefix: '/api/v1' });
+  await app.register(auditEventRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

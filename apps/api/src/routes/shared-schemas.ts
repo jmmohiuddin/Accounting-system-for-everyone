@@ -151,6 +151,21 @@ export const EntityTagDtoSchema = z.object({
   tag: TagDtoSchema,
 });
 
+export const AuditEventDtoSchema = z.object({
+  id: UuidString,
+  sequence: z.string(),
+  eventType: z.string(),
+  entityType: z.string().nullable(),
+  entityId: z.string().nullable(),
+  founderId: UuidString.nullable(),
+  payload: z.unknown(),
+  occurredAt: IsoDateString,
+  requestId: z.string().nullable(),
+  correlationId: z.string().nullable(),
+  prevHash: z.string().nullable(),
+  hash: z.string(),
+});
+
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */
 export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });

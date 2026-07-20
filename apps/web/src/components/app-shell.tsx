@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { to: '/chart-of-accounts', label: 'Chart of Accounts' },
   { to: '/reports', label: 'Reports' },
   { to: '/tags', label: 'Tags' },
+  { to: '/audit-trail', label: 'Audit Trail' },
 ];
 
 /**
