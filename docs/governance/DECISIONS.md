@@ -453,6 +453,60 @@ rule (Financial Reports module) extends to structural data as much as financial 
 before any consumer existed to depend on the wrong shape.
 **Date:** 2026-07-19
 
+### MFA recovery is CLI-only break-glass — no recovery codes
+
+**Decision:** The only way to recover a founder locked out of TOTP is `npm run auth:reset-mfa --
+"<founder name>"` (new CLI, mirrors `auth:set-password` exactly — clears the encrypted secret and
+the enabled flag; the founder re-enrolls from scratch). No recovery codes are generated, stored, or
+shown anywhere.
+**Reason:** Architecture §24 explicitly left MFA-recovery design as a "build-time decision," not
+specified. The roadmap's own item-2 entry offered two options (recovery codes, or a CLI break-glass
+reset); the founder chose the CLI path explicitly, matching the already-locked precedent that
+passwords are CLI-only too (a private 2-founder system has no self-service identity lifecycle to
+secure, and a stored/downloadable recovery code is itself a credential that can leak).
+**Date:** 2026-07-20
+
+### Disabling MFA requires password AND a current TOTP code — a session token alone is insufficient
+
+**Decision:** `POST /auth/mfa/disable` re-verifies the founder's current password (Argon2id, same
+timing-safe path as login) AND a current TOTP code against the still-enabled secret, both required,
+before clearing `mfaEnabled`/`mfaSecretEncrypted`. An already-authenticated access token
+(`mfaVerified: true`) is not, by itself, sufficient to turn MFA off.
+**Reason:** Founder's explicit instruction: the exact lever a stolen/hijacked session would pull to
+strip the account's second factor must not be a single ambient credential — the same reasoning
+already applied to refresh-token replay defense (a compromised long-lived credential should not
+compound into further privilege loss unchecked).
+**Date:** 2026-07-20
+
+### TOTP secrets: application-level encryption, not plaintext, not a hash
+
+**Decision:** `Founder.mfaSecretEncrypted` stores `<ivBase64>.<authTagBase64>.<ciphertextBase64>`
+(AES-256-GCM, random IV per encryption call) via a new `lib/mfa-encryption.ts`, keyed by a
+dedicated `MFA_ENCRYPTION_KEY` env var (32 bytes, hex) — not derived from or shared with
+`JWT_ACCESS_SECRET`/`JWT_REFRESH_SECRET`.
+**Reason:** A TOTP secret is a live credential the server must recover verbatim to check a 6-digit
+code, so — unlike a password — it cannot be a one-way hash. Founder's explicit instruction ruled
+out plaintext-at-rest (relying on general DB/disk encryption alone) in favor of column-level
+encryption specifically. A dedicated key (not reusing a JWT secret) was chosen because the two have
+different rotation contracts: rotating a JWT secret invalidates sessions (cheap, expected);
+rotating an encryption key without re-encrypting existing secrets would strand them permanently
+undecryptable (expensive, surprising) — conflating the two would make JWT-secret rotation
+unexpectedly dangerous.
+**Date:** 2026-07-20
+
+### MFA rollout is opt-in per founder, never a forced cutover
+
+**Decision:** A founder without MFA enrolled keeps logging in with password only — `authenticate`
+only requires `mfaVerified: true`, which a non-enrolled founder's login already satisfies
+unconditionally. MFA becomes mandatory for a specific founder only once they complete enrollment
+themselves; nothing in this shipment force-locks either founder out.
+**Reason:** Architecture SEC-02 says MFA is "mandatory," but literally enforcing that at the moment
+this shipped would have locked out both founders immediately (neither had it enrolled, and neither
+even has a password set yet — a pre-existing, documented operational prerequisite this agent does
+not perform). Founder's explicit rollout instruction: enroll first, enforce per-founder from that
+point on, never a system-wide hard cutover with no path to compliance already built.
+**Date:** 2026-07-20
+
 ---
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-07-20

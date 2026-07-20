@@ -33,133 +33,143 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      9f4f793 (HEAD) — working tree CLEAN
+Current Git Commit      218f106 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 2 of 18, Tags (Architecture §20),
-                        COMPLETE. Per explicit founder directive:
-                        "Follow the roadmap exactly."
-Current Step            Tags COMPLETE: a generic, entity-agnostic
-                        tagging system, built as shared infrastructure
-                        for future modules (Company Asset Register,
-                        Documents Vault, Client/Vendor Due -- none of
-                        which exist yet), per explicit founder
-                        instruction to avoid entity-specific
-                        shortcuts. Researched first: confirmed no
-                        tagging backend existed anywhere (schema,
-                        repositories, services, routes, DTOs, event
-                        catalog, frontend SDK/query layer all checked
-                        directly, not assumed). Backend: `Tag` +
-                        `EntityTag` Prisma models (entityType is a
-                        plain string, not an enum -- new taggable
-                        modules never need a migration here), one new
-                        migration (reviewed before apply, purely
-                        additive), a hand-written rollback.sql
-                        (verify:rollback drill extended to cover it,
-                        still PASS), TagRepository +
-                        EntityTagRepository, TagService (create/list/
-                        rename/archive the vocabulary; attach/detach/
-                        listAttachmentsForEntity generically), 6 new
-                        routes, 5 new events, TAG-02's 8-tag starter
-                        set seeded idempotently. Frontend: SDK
-                        endpoints, query hooks, a `/tags` management
-                        page (list/create/rename/archive -- reuses
-                        Table/Dialog/ConfirmDialog/Badge, no new
-                        Design System primitives), and a generic
-                        `EntityTagPicker` component ready for the
-                        first real consumer -- deliberately NOT wired
-                        into any existing entity (Money Accounts,
-                        Journal, Timeline), since none of them were
-                        ever specified as taggable and doing so would
-                        have been exactly the entity-specific shortcut
-                        the directive warned against. Two scope
-                        decisions recorded in DECISIONS.md: no color
-                        field (not in the Dev Spec's schema), and the
-                        no-premature-UI-integration choice above. One
-                        mid-build redesign: EntityTagDto nests the
-                        full tag (name, status), not just tagId, so a
-                        picker never needs a second lookup to render a
-                        chip -- caught before any consumer depended on
-                        the wrong shape.
-Last Completed Task     Tags module. New: `apps/api/prisma/migrations/
-                        20260719225149_phase2_tags/` (+ rollback.sql),
-                        `apps/api/src/repositories/{tag,entity-tag}-
-                        repository/`, `apps/api/src/services/tag-
-                        service/`, `apps/api/src/api-contracts/tag.ts`,
-                        `apps/api/src/routes/tags.ts`,
-                        `packages/shared/src/dto/tag.ts`,
-                        `apps/web/src/api/endpoints/tags.ts`,
-                        `apps/web/src/query/hooks/use-tags.ts`,
-                        `apps/web/src/pages/tags-page.tsx`,
-                        `apps/web/src/components/tags/` (table, create
-                        dialog, rename dialog, EntityTagPicker). 20 new
-                        backend tests (3 mapper, 15 service, 2 API
-                        integration -- one proving genericity with a
-                        synthetic entityType), 18 new frontend tests.
-                        504 baseline + 20 backend + 16 frontend (2 of
-                        the 18 are the pre-existing app-shell test file
-                        extended, not new files) = 286 backend / 253
-                        frontend, 0 regressions. Live-verified in a
-                        real authenticated browser session: create,
-                        rename, archive, and duplicate-name rejection
-                        (409, correct message) all confirmed via real
-                        network requests and resulting DOM/DB state.
-                        Docker Desktop went unresponsive for roughly 40
-                        minutes mid-round (same "Inference manager"-
-                        class symptom as the earlier documented
-                        incident) -- flagged to the founder, no
-                        recovery action taken, all DB-independent work
-                        continued in the meantime, DB-dependent work
-                        resumed once it recovered on its own; real
-                        database confirmed untouched throughout
-                        (`audit:db` before and after, identical). A
-                        real bug was found and fixed during test
-                        writing: several service-test fixtures reused
-                        TAG-02's own starter tag names (Tax, Client,
-                        etc.), which collided with the newly-enforced
-                        uniqueness constraint against the seeded rows
-                        -- renamed to non-colliding fixture names. One
-                        environment limitation: this session's Browser
-                        pane developed a stuck-animation/stale-context
-                        issue (screenshot timeouts, one dialog's exit
-                        transition never completing, `activeElement`
-                        reads returning stale results) independent of
-                        anything in this module's code -- confirmed
-                        via DOM/network inspection that every actual
-                        state change worked correctly regardless, and
-                        a fresh navigation always cleared it. Live
-                        keyboard-focus walkthrough could not be
-                        completed as a result; keyboard correctness
-                        instead rests on 100% reuse of already
-                        keyboard-verified Design System components
-                        (no custom focus/tabIndex code anywhere in
-                        this module) plus the accessibility tree
-                        confirming correct semantic roles throughout.
-Next Planned Task       Roadmap item 3: MFA / TOTP (Architecture §24
-                        SEC-02). Awaiting the founder's next directive.
-Current Blockers        None. (One operational prerequisite, not a
-                        blocker: founders must run auth:set-password
-                        once each before first real login — this
-                        agent does not perform that step, by policy.)
-Test Status             286 backend + 253 frontend passing live (539
+                        item 3 of 18, MFA / TOTP (Architecture §24
+                        SEC-02), COMPLETE. Per explicit founder
+                        directive: "Follow the roadmap exactly."
+Current Step            MFA / TOTP COMPLETE. Researched the existing
+                        auth system first, per instruction, before
+                        writing any code: login flow, JWT lifecycle
+                        (`mfaVerified` had already been scaffolded
+                        into the access-token payload since Phase 1C
+                        but was dead code, always `false`, never
+                        checked anywhere), refresh-token rotation/
+                        replay defense, `lib/mfa.ts`'s unwired otplib
+                        primitives, the event catalog, DTOs, routes,
+                        and Architecture §24. Reported three genuinely
+                        undefined security decisions before
+                        implementing, per instruction to stop rather
+                        than guess: the recovery mechanism, what
+                        re-authenticates an MFA-disable, and how the
+                        secret is stored at rest. Founder resolved all
+                        three plus a rollout policy (full reasoning:
+                        DECISIONS.md's four new MFA entries):
+                        (1) CLI-only break-glass reset (new
+                        `auth:reset-mfa`, mirrors `auth:set-password`)
+                        -- no recovery codes, no recovery-code storage
+                        or UI; (2) disabling MFA requires the current
+                        password AND a current TOTP code, a session
+                        token alone is insufficient; (3) the secret is
+                        application-level encrypted (AES-256-GCM, its
+                        own `MFA_ENCRYPTION_KEY`, never plaintext,
+                        never hashed); (4) rollout is opt-in per
+                        founder -- nobody is force-locked out, MFA
+                        becomes mandatory for a founder only once they
+                        enroll. SEC-07 (new-device detection) stayed
+                        explicitly out of scope. Backend: 2 new
+                        `Founder` columns + migration
+                        (`20260720043317_mfa_totp`, additive, hand-
+                        written rollback.sql); `lib/mfa-encryption.ts`;
+                        Auth Service gained enroll/confirm/verify/
+                        disable + `verifyCredentialsById`; login now
+                        returns a discriminated `mfaRequired` response
+                        (a 5-minute provisional token instead of real
+                        tokens, when enrolled); new
+                        `POST /auth/mfa/login-verify`/`enroll`/
+                        `enroll/verify`/`disable`;
+                        `plugins/auth.ts`'s `authenticate` now
+                        actually enforces `mfaVerified` (closing the
+                        Phase-1C-era dead-code gap); new CLI
+                        `auth:reset-mfa`; `FounderSummaryDto` gained
+                        `mfaEnabled` (every consumer updated); two new
+                        `founder.updated` change values. Frontend:
+                        `AuthContext` gained a discriminated login
+                        outcome + `completeMfaLogin`; the login page
+                        grew a second (TOTP code) step, shown only
+                        when required; Founder Settings gained a
+                        Two-Factor Authentication section (status
+                        badge, QR enrollment via a new `qrcode`
+                        dependency, password+code disable form),
+                        reading live status via `useFounder` rather
+                        than the session-scoped `useAuth().founder`.
+Last Completed Task     MFA / TOTP module. New:
+                        `apps/api/prisma/migrations/
+                        20260720043317_mfa_totp/` (+ rollback.sql),
+                        `apps/api/src/lib/mfa-encryption.ts`,
+                        `apps/api/src/cli/reset-mfa.ts`,
+                        `apps/web/src/query/hooks/use-mfa.ts`,
+                        `apps/web/src/pages/login-page.test.tsx`,
+                        `apps/api/test/lib/mfa-encryption.test.ts`,
+                        `apps/api/test/services/auth-service/
+                        auth.service.mfa.test.ts`,
+                        `apps/api/test/api/mfa-flow.test.ts`. 12 new
+                        backend tests (encryption round-trip/tamper-
+                        detection; full AuthServiceImpl MFA behavior
+                        against in-memory fakes using real otplib/
+                        argon2, no DB; a live-DB HTTP integration
+                        suite covering the whole enroll -> gated-login
+                        -> disable lifecycle including every rejection
+                        path) + 18 new frontend tests. 286 backend /
+                        253 frontend baseline + 19 backend / 18
+                        frontend (backend count includes 5 existing
+                        auth-related test files updated for the new
+                        `mfaVerified` enforcement, not just new files)
+                        = 305 backend / 261 frontend, 0 regressions.
+                        One real cross-suite bug caught writing the
+                        live-DB test: it originally reused Maruf's row
+                        like `auth-flow.test.ts` already does, which
+                        raced against that suite's own concurrent
+                        password set/clear (vitest runs test files in
+                        parallel) -- moved to Mohiuddin's row instead.
+                        `npm run verify:rollback` extended to cover the
+                        new migration and PASSes across all 4
+                        migrations. Typecheck/lint clean across apps/api +
+                        apps/web + packages/shared. `audit:db` clean
+                        after live testing (0 journal entries, 33
+                        accounts, 2 founders unchanged, 8 tags,
+                        6 passed / 1 pre-existing warning -- no money
+                        accounts configured yet, unrelated to this
+                        module). Browser-verified the login page
+                        renders correctly and surfaces the backend's
+                        real 401 (confirmed via network inspection,
+                        real request to the real backend) for a
+                        founder with no password set -- full
+                        interactive click-through of enroll/TOTP/
+                        disable was not possible without setting a
+                        real founder password, which this agent does
+                        not do by standing project policy; the live-DB
+                        integration test exercises the identical HTTP
+                        flow instead.
+Next Planned Task       Roadmap item 4: Audit Trail hash-chain +
+                        Trace (Tier 1, item 3). Awaiting the founder's
+                        next directive.
+Current Blockers        None. (Same operational prerequisite as
+                        before, unchanged by this module: founders
+                        must run auth:set-password once each before
+                        first real login — this agent does not
+                        perform that step, by policy. A founder who
+                        also wants to try MFA live in the browser
+                        would need to do that first, then enroll from
+                        Settings themselves.)
+Test Status             305 backend + 261 frontend passing live (566
                         total, 0 regressions to either suite) / 3
                         backend stress tests under RUN_STRESS_TESTS=1 /
                         1 permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
                         shared, including test/. Lint clean.
-                        `npm run verify:rollback` PASS, now covering
-                        all 3 migrations. DB confirmed untouched by
-                        verification work: 0 journal entries, 33
-                        accounts, 2 founders, 8 tags (the TAG-02
-                        starter set, seeded), 0 money accounts, 0
-                        active refresh tokens (this round's tokens
-                        revoked after use).
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 1
+                        DB confirmed untouched by verification work
+                        beyond the live-DB MFA test's own self-
+                        contained, self-resetting use of Mohiuddin's
+                        row: 0 journal entries, 33 accounts, 2
+                        founders, 8 tags, 0 money accounts.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 3
                         marked DONE with outcome notes) and
-                        DECISIONS.md (2 new entries) updated this
+                        DECISIONS.md (4 new entries) updated this
                         round.
-Last Updated Timestamp  2026-07-19
+Last Updated Timestamp  2026-07-20
 ==================================================
 ```
 
@@ -447,10 +457,19 @@ that's actually informative:
 | Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions                    |
 | V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2       |
 | V1 Roadmap item 2 (Tags)                              | Complete — 286 backend / 253 frontend tests, 0 regressions |
+| V1 Roadmap item 3 (MFA / TOTP)                        | Complete — 305 backend / 261 frontend tests, 0 regressions |
 
 ---
 
-**Last Updated:** 2026-07-19 (this session — Phase 2 Module 7, Founder Settings, built and
+**Last Updated:** 2026-07-20 (this session — MFA / TOTP, roadmap item 3, researched then built and
+verified per the Dashboard block above; see there and DECISIONS.md for the full research findings,
+the three security decisions the founder resolved, and the rollout policy. Full interactive
+click-through of enroll/TOTP/disable was not live-browser-verified — this agent does not set a
+founder's real password by standing policy, and neither founder has one set yet — the live-DB
+integration test (`test/api/mfa-flow.test.ts`) exercises the identical real HTTP flow against the
+real database instead.)
+
+**Previous entry, unchanged below — 2026-07-19 (Phase 2 Module 7, Founder Settings, built and
 verified: the final Phase 2 module. Researched the Founder Service, Founder Repository, routes,
 DTOs, and Auth Service before writing any code, per explicit founder instruction not to assume
 update functionality exists. Confirmed no founder update/edit endpoint, no password-change API
@@ -480,10 +499,10 @@ passing. A full documentation reconciliation ran 2026-07-19, before RC1, produci
 [`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) and
 [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (an 18-item, tiered,
 dependency-ordered plan for everything still DEFERRED/PARTIAL). The founder approved the roadmap
-and directed: "Follow the roadmap exactly." Item 1, the Rollback Verification Test, and item 2,
-Tags (Architecture §20 — generic entity-tagging infrastructure for future modules), are both now
-complete: 286 backend / 253 frontend tests passing, 0 regressions, `npm run verify:rollback`
-covering all 3 migrations. 16 roadmap items remain, next up MFA/TOTP. The project is still NOT YET
-Feature Complete against the Architecture's full locked V1 scope — that is expected and being
-worked through the roadmap, one founder-directed item at a time, not a gap requiring immediate
-alarm.**
+and directed: "Follow the roadmap exactly." Items 1-3 are now complete — Rollback Verification
+Test, Tags (Architecture §20), and MFA/TOTP (Architecture §24 SEC-02, see the 2026-07-20 entry
+above): 305 backend / 261 frontend tests passing, 0 regressions, `npm run verify:rollback` covering
+all 4 migrations. 15 roadmap items remain, next up the Audit Trail hash-chain + Trace. The project
+is still NOT YET Feature Complete against the Architecture's full locked V1 scope — that is
+expected and being worked through the roadmap, one founder-directed item at a time, not a gap
+requiring immediate alarm.**

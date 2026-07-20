@@ -52,7 +52,7 @@ dependency of Asset Register's full spec.
   for the first real consumer to import. 6 new backend endpoints, 5 new events, 20 new backend
   tests, 18 new frontend tests, 0 regressions (286 backend / 253 frontend total).
 
-### 2. MFA / TOTP (Architecture §24, SEC-02)
+### 2. MFA / TOTP (Architecture §24, SEC-02) — ✅ DONE (2026-07-20)
 
 - **Backend:** add TOTP secret + enabled-flag storage to `Founder` (or a small companion table),
   enrollment/verify/disable endpoints, recovery codes, and a change to the login flow so a token
@@ -72,6 +72,38 @@ dependency of Asset Register's full spec.
   recovery-path design before backend work starts, since getting locked out of the system holding
   the ledger has real operational cost.
 - **Suggested order:** Second, in parallel with Tags.
+- **Outcome:** Researched the existing auth system first (login flow, JWT lifecycle — `mfaVerified`
+  had already been scaffolded into the access-token payload but was dead code, always `false`,
+  never checked — refresh-token rotation/replay, `lib/mfa.ts`'s unwired otplib primitives) and
+  reported three genuinely undefined security decisions before writing code, per instruction: the
+  recovery mechanism, what re-authenticates an MFA-disable, and how the secret is stored at rest.
+  Founder resolved all three plus a rollout policy: **(1) CLI-only break-glass reset** (new
+  `npm run auth:reset-mfa`, mirroring `auth:set-password` exactly) — no recovery codes, no
+  recovery-code storage or UI. **(2) Disabling MFA requires the current password AND a current TOTP
+  code** — a valid session token alone is insufficient. **(3) The TOTP secret is application-level
+  encrypted** (`lib/mfa-encryption.ts`, AES-256-GCM, random IV per call, `MFA_ENCRYPTION_KEY` env,
+  its own key rather than reusing a JWT secret) — never plaintext, never hashed (a hash can't be
+  reversed to check a live code). **(4) Rollout is opt-in**: a founder without MFA enrolled keeps
+  logging in with password only; enrolling is what makes password + TOTP mandatory for that founder
+  from then on — nobody is force-locked out by this shipping. **SEC-07** (new-device detection +
+  notify-the-other-founder) stayed explicitly out of scope, per the founder's own item split.
+  Shipped: 2 new `Founder` columns (`mfaSecretEncrypted`, `mfaEnabled`) + migration; login now
+  returns a discriminated `mfaRequired` response — a short-lived provisional token
+  (`mfaVerified: false`) when enrolled, refused by `authenticate` everywhere else, exchanged via a
+  new `POST /auth/mfa/login-verify`; enroll/enroll-verify/disable endpoints; enrollment QR (new
+  `qrcode` dependency, client-rendered from the returned `otpauth://` URI) and a management section
+  in Founder Settings (status badge, enroll flow, password+code disable form). 12 new backend tests
+  (encryption round-trip/tamper, full service-layer MFA behavior against in-memory fakes, a live-DB
+  HTTP integration suite covering the entire enroll → gated-login → disable lifecycle including
+  every rejection path) + 18 new frontend tests, 0 regressions (305 backend / 261 frontend total).
+  Live-verified against the real backend: the login page correctly renders and surfaces the
+  backend's own 401 for an unenrolled founder with no password set. Full interactive click-through
+  of the enroll/TOTP/disable path was **not** live-browser-verified — per this project's own
+  standing rule, this agent does not set a founder's real password (`auth:set-password` is
+  founder-run only), and no founder currently has one set; the live-DB integration test exercises
+  the identical real HTTP flow against the real database instead, temporarily on Mohiuddin's row
+  (chosen specifically so it wouldn't race with `auth-flow.test.ts`'s use of Maruf's row), cleanly
+  reset afterward.
 
 ### 3. Full Audit Trail hash-chain + Trace UI (Architecture §22, AT-02 / AT-05)
 
@@ -358,7 +390,7 @@ a rigid mandate):
  1. Rollback Verification Test        (Tier 2, item 15 — pulled forward: cheap,
                                         de-risks every migration below it) — ✅ DONE 2026-07-19
  2. Tags                              (Tier 1, item 1) — ✅ DONE 2026-07-19
- 3. MFA / TOTP                        (Tier 1, item 2) — next up, awaiting founder directive
+ 3. MFA / TOTP                        (Tier 1, item 2) — ✅ DONE 2026-07-20
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3)
  5. Bank Reconciliation Engine        (Tier 1, item 4)
  6. Client Due                        (Tier 1, item 5)

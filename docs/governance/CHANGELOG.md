@@ -7,6 +7,57 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-20 — `feat(auth): implement MFA / TOTP — V1 roadmap item 3`
+
+Founder directive following approval of Tags: "Proceed to the next roadmap item... ROADMAP ITEM 3
+— MFA / TOTP (SEC-02)." Instructed to research the existing auth system first and report before
+writing code — see [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 2's outcome
+note and [`DECISIONS.md`](DECISIONS.md)'s four new MFA entries for the full research findings and
+the founder's resolution of the three security questions the Architecture deliberately left open
+(recovery mechanism, MFA-disable re-authentication, secret-at-rest storage) plus the rollout
+policy.
+
+**Backend:** `Founder.mfaSecretEncrypted` / `Founder.mfaEnabled` (migration
+`20260720043317_mfa_totp`, purely additive, hand-written `rollback.sql`, `verify:rollback` drill
+extended to cover it — still PASS, now across all 4 migrations); `lib/mfa-encryption.ts`
+(AES-256-GCM, `MFA_ENCRYPTION_KEY` env, its own key — never shared with a JWT secret); Auth Service
+gained `startMfaEnrollment`/`confirmMfaEnrollment`/`verifyMfaLoginCode`/`disableMfa` plus
+`verifyCredentialsById` (re-auth by id, for disable); `POST /auth/login` now returns a
+discriminated `mfaRequired` response — a short-lived (5m) provisional token
+(`mfaVerified: false`) for an enrolled founder instead of real tokens; new
+`POST /auth/mfa/login-verify` exchanges that + a TOTP code for a full session;
+`plugins/auth.ts`'s `authenticate` now refuses any token with `mfaVerified !== true` (closing the
+gap where that field had been scaffolded into the JWT payload since Phase 1C but never actually
+checked); new `POST /auth/mfa/enroll` / `/enroll/verify` / `/disable`; new CLI
+`npm run auth:reset-mfa` (break-glass recovery, mirrors `auth:set-password`); `FounderSummaryDto`
+gained `mfaEnabled` (every existing founder-summary consumer updated); new `founder.updated` change
+values `mfa-enabled`/`mfa-disabled`.
+
+**Frontend:** `AuthContext.login()` now returns a discriminated outcome and a new
+`completeMfaLogin()`; the login page grew a second step (6-digit code prompt) shown only when
+`mfaRequired`; Founder Settings gained a "Two-factor authentication" section (status badge, enroll
+flow with a client-rendered QR from the returned `otpauth://` URI — new `qrcode` dependency — and a
+password+code disable form), reading live status via `useFounder` rather than the (session-scoped,
+not auto-refreshing) `useAuth().founder`.
+
+**Tests:** 12 new backend (encryption round-trip/tamper-detection, full AuthServiceImpl MFA
+behavior against in-memory fakes using real otplib/argon2 — no DB needed, a live-DB HTTP
+integration suite covering the whole enroll → gated-login → disable lifecycle including every
+rejection path) + 18 new frontend (login-page two-step flow, AuthContext MFA outcome, Settings
+enroll/disable forms). 305 backend / 261 frontend total, 0 regressions. One real cross-suite bug
+caught while writing the live-DB test: it originally reused Maruf's row like `auth-flow.test.ts`
+already does, which raced against that suite's own concurrent password set/clear (vitest runs test
+files in parallel) — moved to Mohiuddin's row instead.
+
+**Verification:** typecheck/lint clean across `apps/api` + `apps/web` + `packages/shared`.
+`audit:db` clean after live testing. Browser-verified the login page renders and correctly surfaces
+the backend's real 401 for a founder with no password set (confirmed via network inspection, real
+request to the real backend) — full interactive click-through of enroll/TOTP/disable was not
+possible without setting a real founder password, which this agent does not do by standing project
+policy; the live-DB integration test exercises the identical HTTP flow instead.
+
+---
+
 ## 8f9f54b — 2026-07-19 — `feat(tags): build generic entity-tagging infrastructure — V1 roadmap item 2`
 
 Founder directive, following approval of the Rollback Verification Test: "Proceed to the next
