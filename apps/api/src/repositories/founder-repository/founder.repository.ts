@@ -21,6 +21,24 @@ export class PrismaFounderRepository implements FounderRepository {
   async setPasswordHash(id: string, passwordHash: string): Promise<void> {
     await this.db.founder.update({ where: { id }, data: { passwordHash } });
   }
+
+  async setPendingMfaSecret(id: string, encryptedSecret: string): Promise<void> {
+    await this.db.founder.update({
+      where: { id },
+      data: { mfaSecretEncrypted: encryptedSecret },
+    });
+  }
+
+  async enableMfa(id: string): Promise<void> {
+    await this.db.founder.update({ where: { id }, data: { mfaEnabled: true } });
+  }
+
+  async disableMfa(id: string): Promise<void> {
+    await this.db.founder.update({
+      where: { id },
+      data: { mfaEnabled: false, mfaSecretEncrypted: null },
+    });
+  }
 }
 
 export const founderRepository = new PrismaFounderRepository();

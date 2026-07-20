@@ -40,7 +40,7 @@ const MONEY_ACCOUNT: MoneyAccountDto = {
   balance: '0.00',
   archivedAt: null,
 };
-const FOUNDER: FounderSummaryDto = { id: 'f1', name: 'Abul Bashar Maruf' };
+const FOUNDER: FounderSummaryDto = { id: 'f1', name: 'Abul Bashar Maruf', mfaEnabled: false };
 
 const LINES: JournalLineDto[] = [
   {

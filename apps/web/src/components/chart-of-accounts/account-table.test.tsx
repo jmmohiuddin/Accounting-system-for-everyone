@@ -10,7 +10,7 @@ vi.mock('@/api', async () => {
   return { ...actual, foundersApi: { listFounders: listFoundersMock } };
 });
 
-const FOUNDERS: FounderSummaryDto[] = [{ id: 'f1', name: 'Rafiq' }];
+const FOUNDERS: FounderSummaryDto[] = [{ id: 'f1', name: 'Rafiq', mfaEnabled: false }];
 
 function account(overrides: Partial<AccountSummaryDto> = {}): AccountSummaryDto {
   return {

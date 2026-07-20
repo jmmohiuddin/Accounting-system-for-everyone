@@ -62,6 +62,7 @@ export const AccountSummaryDtoSchema = z.object({
 export const FounderSummaryDtoSchema = z.object({
   id: UuidString,
   name: z.string(),
+  mfaEnabled: z.boolean(),
 });
 
 export const FounderProfileDtoSchema = z.object({

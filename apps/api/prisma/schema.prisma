@@ -143,6 +143,23 @@ model Founder {
   /// been set; login is refused until one is.
   passwordHash String? @map("password_hash")
 
+  /// TOTP secret (Architecture SEC-02), application-level encrypted
+  /// (AES-256-GCM, apps/api/src/lib/mfa-encryption.ts) — never plaintext,
+  /// never a one-way hash (the raw secret must be recoverable to verify a
+  /// 6-digit code). Set the moment enrollment starts (POST /auth/mfa/enroll)
+  /// and stays set — including while `mfaEnabled` is still false — so the
+  /// same pending secret is what enrollment-verify checks; disabling MFA
+  /// clears it back to null. Format: `<ivB64>.<authTagB64>.<ciphertextB64>`.
+  mfaSecretEncrypted String? @map("mfa_secret_encrypted")
+
+  /// True only once enrollment-verify has confirmed a real TOTP code
+  /// against the pending secret (Architecture SEC-02). While false, login
+  /// does not require a second factor (rollout policy: existing founders
+  /// keep working until they choose to enroll — MFA is never force-enabled
+  /// by this system). Recovery is CLI-only (`auth:reset-mfa`, mirroring
+  /// `auth:set-password`) — there are deliberately no recovery codes.
+  mfaEnabled Boolean @default(false) @map("mfa_enabled")
+
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 

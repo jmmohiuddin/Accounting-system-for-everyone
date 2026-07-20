@@ -5,7 +5,7 @@ import { toMoneyString } from './common.js';
 export type { FounderProfileDto, FounderSummaryDto };
 
 export function toFounderSummaryDto(founder: FounderSummary): FounderSummaryDto {
-  return { id: founder.id, name: founder.name };
+  return { id: founder.id, name: founder.name, mfaEnabled: founder.mfaEnabled };
 }
 
 export function toFounderProfileDto(profile: FounderProfile): FounderProfileDto {

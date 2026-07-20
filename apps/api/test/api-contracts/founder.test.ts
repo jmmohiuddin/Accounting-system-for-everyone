@@ -4,10 +4,13 @@ import { toFounderProfileDto, toFounderSummaryDto } from '../../src/api-contract
 
 describe('toFounderSummaryDto', () => {
   it('passes through id and name unchanged', () => {
-    expect(toFounderSummaryDto({ id: 'f1', name: 'Abul Bashar Maruf' })).toEqual({
-      id: 'f1',
-      name: 'Abul Bashar Maruf',
-    });
+    expect(toFounderSummaryDto({ id: 'f1', name: 'Abul Bashar Maruf', mfaEnabled: false })).toEqual(
+      {
+        id: 'f1',
+        name: 'Abul Bashar Maruf',
+        mfaEnabled: false,
+      },
+    );
   });
 });
 

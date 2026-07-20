@@ -25,7 +25,7 @@ describe.skipIf(!dbAvailable || !optedIn)('API ledger writes (PERMANENT, opt-in)
   beforeAll(async () => {
     app = await buildApp();
     const { maruf } = await getSeededFounders(prisma);
-    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: false });
+    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: true });
   });
 
   afterAll(async () => {

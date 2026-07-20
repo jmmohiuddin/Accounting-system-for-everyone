@@ -31,7 +31,7 @@ describe.skipIf(!dbAvailable)('API security & contract', () => {
   });
 
   function tokenFor(founderId: string): string {
-    return app.jwt.sign({ founderId, mfaVerified: false });
+    return app.jwt.sign({ founderId, mfaVerified: true });
   }
 
   describe('authentication gate', () => {
@@ -90,8 +90,9 @@ describe.skipIf(!dbAvailable)('API security & contract', () => {
       expect(res.statusCode).toBe(200);
       const body = res.json();
       expect(body).toHaveLength(2);
-      // DTO leak check: only id + name, never passwordHash/createdAt.
-      expect(Object.keys(body[0]).sort()).toEqual(['id', 'name']);
+      // DTO leak check: only id + name + mfaEnabled, never
+      // passwordHash/mfaSecretEncrypted/createdAt.
+      expect(Object.keys(body[0]).sort()).toEqual(['id', 'mfaEnabled', 'name']);
     });
   });
 

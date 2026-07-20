@@ -21,6 +21,16 @@ const envSchema = z.object({
   JWT_REFRESH_TTL: z.string().default('30d'),
 
   MFA_ISSUER: z.string().default('Nimikh FOS'),
+  /// AES-256-GCM key for encrypting TOTP secrets at rest (lib/mfa-encryption.ts)
+  /// — 64 hex characters (32 bytes). Generate with `openssl rand -hex 32`.
+  /// Deliberately its own key, not reused from JWT_ACCESS_SECRET/
+  /// JWT_REFRESH_SECRET: those are signing keys with a different failure
+  /// mode (rotation invalidates sessions, not stored data) than an
+  /// encryption key (rotation without re-encrypting existing secrets would
+  /// strand them undecryptable).
+  MFA_ENCRYPTION_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'MFA_ENCRYPTION_KEY must be exactly 64 hex characters (32 bytes)'),
 
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW: z.string().default('1 minute'),

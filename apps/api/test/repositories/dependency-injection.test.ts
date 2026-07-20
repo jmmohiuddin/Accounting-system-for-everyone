@@ -23,6 +23,8 @@ function fakeFounder(id: string, name: string): Founder {
     id,
     name,
     passwordHash: null,
+    mfaSecretEncrypted: null,
+    mfaEnabled: false,
     createdAt: new Date('2026-01-01'),
     updatedAt: new Date('2026-01-01'),
   };
@@ -59,6 +61,28 @@ class InMemoryFounderRepository implements FounderRepository {
     const founder = this.founders.find((f) => f.id === id);
     if (founder) {
       founder.passwordHash = passwordHash;
+    }
+  }
+
+  async setPendingMfaSecret(id: string, encryptedSecret: string): Promise<void> {
+    const founder = this.founders.find((f) => f.id === id);
+    if (founder) {
+      founder.mfaSecretEncrypted = encryptedSecret;
+    }
+  }
+
+  async enableMfa(id: string): Promise<void> {
+    const founder = this.founders.find((f) => f.id === id);
+    if (founder) {
+      founder.mfaEnabled = true;
+    }
+  }
+
+  async disableMfa(id: string): Promise<void> {
+    const founder = this.founders.find((f) => f.id === id);
+    if (founder) {
+      founder.mfaEnabled = false;
+      founder.mfaSecretEncrypted = null;
     }
   }
 }
@@ -115,8 +139,8 @@ describe('Dependency Injection — Service Layer works against fake, non-Prisma 
 
     const list = await service.listFounders();
     expect(list).toEqual([
-      { id: 'f1', name: 'Alice' },
-      { id: 'f2', name: 'Bob' },
+      { id: 'f1', name: 'Alice', mfaEnabled: false },
+      { id: 'f2', name: 'Bob', mfaEnabled: false },
     ]);
 
     await expect(service.getFounderById('unknown-id')).rejects.toBeInstanceOf(NotFoundError);

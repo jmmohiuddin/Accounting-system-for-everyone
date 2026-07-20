@@ -18,7 +18,7 @@ vi.mock('@/api', async () => {
   };
 });
 
-const FOUNDERS: FounderSummaryDto[] = [{ id: 'f1', name: 'Rafiq' }];
+const FOUNDERS: FounderSummaryDto[] = [{ id: 'f1', name: 'Rafiq', mfaEnabled: false }];
 const MONEY_ACCOUNTS: MoneyAccountDto[] = [
   { id: 'ma1', type: 'BANK', name: 'Main Bank', balance: '0.00', archivedAt: null },
 ];

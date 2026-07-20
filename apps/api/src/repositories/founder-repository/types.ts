@@ -18,4 +18,17 @@ export interface FounderRepository {
   /** Persists a new Argon2id password hash. Storage only -- hashing and
    * password policy live in the Auth Service / set-password CLI. */
   setPasswordHash(id: string, passwordHash: string): Promise<void>;
+
+  /** Stores a pending (not-yet-confirmed) encrypted TOTP secret, without
+   * enabling MFA -- enrollment-verify flips `mfaEnabled` separately once a
+   * real code has been checked against it. Overwrites any previous pending
+   * secret (Storage only; encryption lives in lib/mfa-encryption.ts). */
+  setPendingMfaSecret(id: string, encryptedSecret: string): Promise<void>;
+  /** Marks MFA enabled for a founder that already has an encrypted secret
+   * stored (enrollment-verify's success path). */
+  enableMfa(id: string): Promise<void>;
+  /** Clears both the encrypted secret and the enabled flag -- used by
+   * MFA-disable (password + TOTP re-verification) and the CLI break-glass
+   * reset (auth:reset-mfa). There are deliberately no recovery codes. */
+  disableMfa(id: string): Promise<void>;
 }

@@ -12,8 +12,16 @@ import { AuthenticationError } from '../errors/AppError.js';
  * needs to know which founder acted (for BR-03's "who did it" requirement,
  * and for routing dual-approval confirmations, BR-07) goes through here.
  *
+ * `mfaVerified` gate (Architecture SEC-02): a token is only ever signed
+ * with `mfaVerified: false` for a founder whose MFA is enabled but not yet
+ * confirmed this session (the short-lived provisional token returned by
+ * `POST /auth/login`, meant only for `POST /auth/mfa/login-verify`).
+ * Accepting it here would let a bare password bypass the second factor —
+ * `authenticate` refuses it exactly like an expired token, not a
+ * lower-privilege session.
+ *
  * No founder-account business logic lives in this file — it only verifies
- * a token that Phase 1's real login flow will issue.
+ * a token that the real login flow issues.
  */
 export default fp(async function authPlugin(app: FastifyInstance) {
   app.decorate(
@@ -23,6 +31,9 @@ export default fp(async function authPlugin(app: FastifyInstance) {
         await request.jwtVerify();
       } catch {
         throw new AuthenticationError('Invalid or expired access token');
+      }
+      if (!request.user.mfaVerified) {
+        throw new AuthenticationError('MFA verification required');
       }
     },
   );

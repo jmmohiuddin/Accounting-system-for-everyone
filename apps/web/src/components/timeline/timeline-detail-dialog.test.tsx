@@ -11,7 +11,7 @@ vi.mock('@/api', async () => {
   return { ...actual, foundersApi: { getFounder: getFounderMock } };
 });
 
-const FOUNDER: FounderSummaryDto = { id: 'f1', name: 'Rafiq' };
+const FOUNDER: FounderSummaryDto = { id: 'f1', name: 'Rafiq', mfaEnabled: false };
 
 function entry(overrides: Partial<TimelineEntryDto> = {}): TimelineEntryDto {
   return {

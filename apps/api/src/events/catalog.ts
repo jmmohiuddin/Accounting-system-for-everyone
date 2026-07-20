@@ -45,7 +45,7 @@ export interface MoneyAccountRenamedPayload {
 
 export interface FounderUpdatedPayload {
   founderId: string;
-  change: 'password-set';
+  change: 'password-set' | 'mfa-enabled' | 'mfa-disabled';
 }
 
 export interface EquityChangedPayload {

@@ -28,7 +28,7 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
   beforeAll(async () => {
     app = await buildApp();
     const { maruf } = await getSeededFounders(prisma);
-    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: false });
+    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: true });
   });
 
   afterAll(async () => {

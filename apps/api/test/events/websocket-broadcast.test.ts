@@ -32,7 +32,7 @@ describe.skipIf(!dbAvailable)('WebSocket transport (Event Bus subscriber)', () =
     port = typeof address === 'object' && address ? address.port : 0;
 
     const { maruf } = await getSeededFounders(prisma);
-    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: false });
+    token = app.jwt.sign({ founderId: maruf.id, mfaVerified: true });
 
     socket = new WebSocket(`ws://127.0.0.1:${port}/api/v1/ws?token=${token}`);
     await new Promise<void>((resolve, reject) => {

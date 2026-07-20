@@ -18,7 +18,7 @@ export class FounderServiceImpl implements FounderService {
 
   async listFounders(): Promise<FounderSummary[]> {
     const founders = await this.founders.findAll();
-    return founders.map(({ id, name }) => ({ id, name }));
+    return founders.map(({ id, name, mfaEnabled }) => ({ id, name, mfaEnabled }));
   }
 
   async getFounderById(id: string): Promise<FounderSummary> {
@@ -26,7 +26,7 @@ export class FounderServiceImpl implements FounderService {
     if (!founder) {
       throw new NotFoundError(`Founder ${id} does not exist`);
     }
-    return { id: founder.id, name: founder.name };
+    return { id: founder.id, name: founder.name, mfaEnabled: founder.mfaEnabled };
   }
 
   async getFounderProfile(id: string): Promise<FounderProfile> {

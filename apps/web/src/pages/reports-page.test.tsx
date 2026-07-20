@@ -13,8 +13,8 @@ vi.mock('@/api', async () => {
 });
 
 const FOUNDERS: FounderSummaryDto[] = [
-  { id: 'f1', name: 'Abul Bashar Maruf' },
-  { id: 'f2', name: 'Mohiuddin R' },
+  { id: 'f1', name: 'Abul Bashar Maruf', mfaEnabled: false },
+  { id: 'f2', name: 'Mohiuddin R', mfaEnabled: false },
 ];
 
 function renderPage() {

@@ -1,12 +1,218 @@
+import { useState, type FormEvent } from 'react';
 import { Info, LogOut, Scale, User } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useAuth } from '@/auth';
-import { useFounderProfile } from '@/query';
+import { ApiError } from '@/api';
+import {
+  useFounder,
+  useFounderProfile,
+  useMfaDisable,
+  useMfaEnrollStart,
+  useMfaEnrollVerify,
+} from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { Button } from '@/components/ui/button.js';
+import { Input } from '@/components/ui/input.js';
+import { Label } from '@/components/ui/label.js';
+import { Badge } from '@/components/ui/badge.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { formatMoney } from '@/lib/format-money.js';
+
+/**
+ * Two-factor authentication management (Architecture SEC-02). Reads
+ * `mfaEnabled` via `useFounder` (not `useAuth().founder`) so it reflects
+ * the latest state right after an enroll/disable mutation invalidates that
+ * cache entry — `useAuth().founder` is only refreshed on the next login or
+ * token refresh, which would make this section lag behind its own actions.
+ */
+function MfaSection({ founderId }: { founderId: string | undefined }) {
+  const { data: founder } = useFounder(founderId);
+  const enrollStart = useMfaEnrollStart();
+  const enrollVerify = useMfaEnrollVerify(founderId);
+  const disableMfa = useMfaDisable(founderId);
+
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
+  const [enrollCode, setEnrollCode] = useState('');
+  const [enrollError, setEnrollError] = useState<string | null>(null);
+
+  const [disabling, setDisabling] = useState(false);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [disableError, setDisableError] = useState<string | null>(null);
+
+  function resetEnrollState() {
+    setQrDataUrl(null);
+    setSecret(null);
+    setEnrollCode('');
+    setEnrollError(null);
+  }
+
+  function resetDisableState() {
+    setDisabling(false);
+    setDisablePassword('');
+    setDisableCode('');
+    setDisableError(null);
+  }
+
+  async function handleStartEnroll() {
+    setEnrollError(null);
+    try {
+      const result = await enrollStart.mutateAsync();
+      setSecret(result.secret);
+      setQrDataUrl(await QRCode.toDataURL(result.otpauthUrl));
+    } catch (err) {
+      setEnrollError(err instanceof ApiError ? err.message : 'Could not start enrollment.');
+    }
+  }
+
+  async function handleConfirmEnroll(event: FormEvent) {
+    event.preventDefault();
+    setEnrollError(null);
+    try {
+      await enrollVerify.mutateAsync(enrollCode);
+      resetEnrollState();
+    } catch (err) {
+      setEnrollError(err instanceof ApiError ? err.message : 'Could not verify that code.');
+    }
+  }
+
+  async function handleDisable(event: FormEvent) {
+    event.preventDefault();
+    setDisableError(null);
+    try {
+      await disableMfa.mutateAsync({ password: disablePassword, code: disableCode });
+      resetDisableState();
+    } catch (err) {
+      setDisableError(
+        err instanceof ApiError ? err.message : 'Could not disable two-factor authentication.',
+      );
+    }
+  }
+
+  if (!founder) {
+    return <Skeleton className="h-20 w-full" />;
+  }
+
+  return (
+    <div className="space-y-4 border-t border-border pt-4">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-foreground">Two-factor authentication</p>
+          <p className="text-sm text-muted-foreground">
+            {founder.mfaEnabled
+              ? 'A code from your authenticator app is required on every sign-in.'
+              : 'Required for this account (Architecture SEC-02) — set it up from an authenticator app.'}
+          </p>
+        </div>
+        <Badge variant={founder.mfaEnabled ? 'success' : 'warning'}>
+          {founder.mfaEnabled ? 'Enabled' : 'Not set up'}
+        </Badge>
+      </div>
+
+      {!founder.mfaEnabled && !qrDataUrl && (
+        <Button onClick={() => void handleStartEnroll()} disabled={enrollStart.isPending}>
+          {enrollStart.isPending ? 'Starting…' : 'Set up two-factor authentication'}
+        </Button>
+      )}
+
+      {qrDataUrl && (
+        <form
+          className="space-y-3 rounded-md border border-border p-4"
+          onSubmit={handleConfirmEnroll}
+        >
+          {enrollError && (
+            <Alert variant="destructive">
+              <AlertDescription>{enrollError}</AlertDescription>
+            </Alert>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Scan this with your authenticator app, then enter the 6-digit code it shows.
+          </p>
+          <img src={qrDataUrl} alt="Two-factor authentication QR code" className="h-40 w-40" />
+          {secret && (
+            <p className="break-all text-xs text-muted-foreground">
+              Can&apos;t scan? Enter this key manually: <span className="font-mono">{secret}</span>
+            </p>
+          )}
+          <div className="space-y-2">
+            <Label htmlFor="enroll-code">6-digit code</Label>
+            <Input
+              id="enroll-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={enrollCode}
+              onChange={(e) => setEnrollCode(e.target.value.replace(/\D/g, ''))}
+              required
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={enrollVerify.isPending || enrollCode.length !== 6}>
+              {enrollVerify.isPending ? 'Confirming…' : 'Confirm'}
+            </Button>
+            <Button type="button" variant="outline" onClick={resetEnrollState}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {founder.mfaEnabled && !disabling && (
+        <Button variant="outline" onClick={() => setDisabling(true)}>
+          Disable two-factor authentication
+        </Button>
+      )}
+
+      {founder.mfaEnabled && disabling && (
+        <form className="space-y-3 rounded-md border border-border p-4" onSubmit={handleDisable}>
+          {disableError && (
+            <Alert variant="destructive">
+              <AlertDescription>{disableError}</AlertDescription>
+            </Alert>
+          )}
+          <p className="text-sm text-muted-foreground">
+            Confirm with your password and a current code — a signed-in session alone isn&apos;t
+            enough to turn this off.
+          </p>
+          <div className="space-y-2">
+            <Label htmlFor="disable-password">Password</Label>
+            <Input
+              id="disable-password"
+              type="password"
+              autoComplete="current-password"
+              value={disablePassword}
+              onChange={(e) => setDisablePassword(e.target.value)}
+              required
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="disable-code">6-digit code</Label>
+            <Input
+              id="disable-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={disableCode}
+              onChange={(e) => setDisableCode(e.target.value.replace(/\D/g, ''))}
+              required
+            />
+          </div>
+          <div className="flex gap-2">
+            <Button type="submit" variant="destructive" disabled={disableMfa.isPending}>
+              {disableMfa.isPending ? 'Disabling…' : 'Disable'}
+            </Button>
+            <Button type="button" variant="outline" onClick={resetDisableState}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
 
 function SettingsSkeleton() {
   return (
@@ -31,6 +237,11 @@ function SettingsSkeleton() {
  * update/archive path), and passwords are set only via a local CLI, never
  * an API endpoint, by deliberate architectural decision (see
  * docs/governance/DECISIONS.md, "Passwords are set only via a local CLI").
+ *
+ * Two-factor authentication (Architecture SEC-02) IS managed here — unlike
+ * the password, it's a founder-initiated, self-service action with no
+ * "who resets it if you forget" problem the CLI-only pattern exists to
+ * avoid (recovery, if ever needed, is still CLI-only: `auth:reset-mfa`).
  */
 export function FounderSettingsPage() {
   const { founder, logout } = useAuth();
@@ -119,6 +330,8 @@ export function FounderSettingsPage() {
                   <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Sign out
                 </Button>
+
+                <MfaSection founderId={founder.id} />
               </CardContent>
             </Card>
           </div>

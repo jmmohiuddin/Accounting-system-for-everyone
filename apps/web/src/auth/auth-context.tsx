@@ -8,16 +8,25 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { FounderSummaryDto } from '@nfos/shared';
+import type { AuthTokensDto, FounderSummaryDto } from '@nfos/shared';
 import { authApi, configureAuth, isAuthenticationError } from '@/api';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from './session-storage.js';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
+/** What `login()` resolved to: either a completed session, or — when the
+ * founder has MFA enrolled (Architecture SEC-02) — a challenge the caller
+ * must complete via `completeMfaLogin` before any session exists. */
+export type LoginOutcome = { mfaRequired: true; mfaToken: string } | { mfaRequired: false };
+
 export interface AuthContextValue {
   status: AuthStatus;
   founder: FounderSummaryDto | null;
-  login: (name: string, password: string) => Promise<void>;
+  login: (name: string, password: string) => Promise<LoginOutcome>;
+  /** Second step of an MFA-gated login: exchanges the challenge token +
+   * TOTP code from `login()`'s `mfaRequired: true` result for a real
+   * session. */
+  completeMfaLogin: (mfaToken: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -44,16 +53,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [founder, setFounder] = useState<FounderSummaryDto | null>(null);
 
-  const applySession = useCallback(
-    (tokens: { accessToken: string; refreshToken: string; founder: FounderSummaryDto }) => {
-      accessTokenRef.current = tokens.accessToken;
-      refreshTokenRef.current = tokens.refreshToken;
-      saveRefreshToken(tokens.refreshToken);
-      setFounder(tokens.founder);
-      setStatus('authenticated');
-    },
-    [],
-  );
+  const applySession = useCallback((tokens: AuthTokensDto) => {
+    accessTokenRef.current = tokens.accessToken;
+    refreshTokenRef.current = tokens.refreshToken;
+    saveRefreshToken(tokens.refreshToken);
+    setFounder(tokens.founder);
+    setStatus('authenticated');
+  }, []);
 
   const clearSession = useCallback(() => {
     accessTokenRef.current = null;
@@ -123,8 +129,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback(
-    async (name: string, password: string) => {
-      const tokens = await authApi.login(name, password);
+    async (name: string, password: string): Promise<LoginOutcome> => {
+      const result = await authApi.login(name, password);
+      if (result.mfaRequired) {
+        // No session yet — the caller (LoginPage) must collect a TOTP code
+        // and call completeMfaLogin with this challenge token.
+        return { mfaRequired: true, mfaToken: result.mfaToken };
+      }
+      applySession(result);
+      return { mfaRequired: false };
+    },
+    [applySession],
+  );
+
+  const completeMfaLogin = useCallback(
+    async (mfaToken: string, code: string) => {
+      const tokens = await authApi.mfaLoginVerify(mfaToken, code);
       applySession(tokens);
     },
     [applySession],
@@ -147,8 +167,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearSession]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ status, founder, login, logout }),
-    [status, founder, login, logout],
+    () => ({ status, founder, login, completeMfaLogin, logout }),
+    [status, founder, login, completeMfaLogin, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

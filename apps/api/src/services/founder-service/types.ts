@@ -3,6 +3,10 @@ import type { FounderEquityBalance } from '../balance-engine/types.js';
 export interface FounderSummary {
   id: string;
   name: string;
+  /** Architecture SEC-02 — surfaced so the frontend can show enrollment
+   * status without a second request; owned by the Auth Service, this is a
+   * read-only projection of it. */
+  mfaEnabled: boolean;
 }
 
 /**

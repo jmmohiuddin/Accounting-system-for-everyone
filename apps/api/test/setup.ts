@@ -21,4 +21,5 @@ process.env.NODE_ENV = 'test';
 process.env.DATABASE_URL ??= 'postgresql://test:test@localhost:5432/nfos_test?schema=public';
 process.env.JWT_ACCESS_SECRET ??= 'test_access_secret_at_least_16_chars';
 process.env.JWT_REFRESH_SECRET ??= 'test_refresh_secret_at_least_16_chars';
+process.env.MFA_ENCRYPTION_KEY ??= '0'.repeat(64);
 process.env.LOG_LEVEL = 'fatal';

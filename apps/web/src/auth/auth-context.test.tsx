@@ -1,11 +1,12 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AuthTokensDto } from '@nfos/shared';
+import type { AuthTokensDto, FullLoginDto } from '@nfos/shared';
 import { AuthProvider, useAuth } from './auth-context.js';
 
-const { loginMock, refreshMock, logoutMock } = vi.hoisted(() => ({
+const { loginMock, mfaLoginVerifyMock, refreshMock, logoutMock } = vi.hoisted(() => ({
   loginMock: vi.fn(),
+  mfaLoginVerifyMock: vi.fn(),
   refreshMock: vi.fn(),
   logoutMock: vi.fn(),
 }));
@@ -14,7 +15,12 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    authApi: { login: loginMock, refresh: refreshMock, logout: logoutMock },
+    authApi: {
+      login: loginMock,
+      mfaLoginVerify: mfaLoginVerifyMock,
+      refresh: refreshMock,
+      logout: logoutMock,
+    },
   };
 });
 
@@ -25,18 +31,23 @@ function tokens(overrides: Partial<AuthTokensDto> = {}): AuthTokensDto {
     expiresIn: 900,
     refreshToken: 'refresh-1',
     refreshTokenExpiresAt: new Date(Date.now() + 1000).toISOString(),
-    founder: { id: 'f1', name: 'Abul Bashar Maruf' },
+    founder: { id: 'f1', name: 'Abul Bashar Maruf', mfaEnabled: false },
     ...overrides,
   };
 }
 
+function fullLogin(overrides: Partial<AuthTokensDto> = {}): FullLoginDto {
+  return { mfaRequired: false, ...tokens(overrides) };
+}
+
 function Probe() {
-  const { status, founder, login, logout } = useAuth();
+  const { status, founder, login, completeMfaLogin, logout } = useAuth();
   return (
     <div>
       <span data-testid="status">{status}</span>
       <span data-testid="founder">{founder?.name ?? 'none'}</span>
       <button onClick={() => void login('Abul Bashar Maruf', 'password')}>login</button>
+      <button onClick={() => void completeMfaLogin('mfa-token-1', '123456')}>verify-mfa</button>
       <button onClick={() => void logout()}>logout</button>
     </div>
   );
@@ -46,6 +57,7 @@ describe('AuthProvider', () => {
   beforeEach(() => {
     sessionStorage.clear();
     loginMock.mockReset();
+    mfaLoginVerifyMock.mockReset();
     refreshMock.mockReset();
     logoutMock.mockReset();
   });
@@ -55,7 +67,7 @@ describe('AuthProvider', () => {
 
   it('starts unauthenticated with no stored session, then logs in successfully', async () => {
     const user = userEvent.setup();
-    loginMock.mockResolvedValue(tokens());
+    loginMock.mockResolvedValue(fullLogin());
 
     render(
       <AuthProvider>
@@ -72,9 +84,37 @@ describe('AuthProvider', () => {
     expect(sessionStorage.getItem('nfos.refreshToken')).toBe('refresh-1');
   });
 
+  it('MFA-gated login: password alone does not establish a session, completeMfaLogin does', async () => {
+    const user = userEvent.setup();
+    loginMock.mockResolvedValue({ mfaRequired: true, mfaToken: 'mfa-token-1', expiresIn: 300 });
+    mfaLoginVerifyMock.mockResolvedValue(
+      tokens({ founder: { id: 'f1', name: 'Mohiuddin R', mfaEnabled: true } }),
+    );
+
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated'));
+
+    await user.click(screen.getByText('login'));
+    // Password alone was enough to satisfy the mock, but MFA is required —
+    // status must stay unauthenticated, no session applied.
+    await waitFor(() => expect(loginMock).toHaveBeenCalled());
+    expect(screen.getByTestId('status')).toHaveTextContent('unauthenticated');
+
+    await user.click(screen.getByText('verify-mfa'));
+    await waitFor(() => expect(screen.getByTestId('status')).toHaveTextContent('authenticated'));
+    expect(mfaLoginVerifyMock).toHaveBeenCalledWith('mfa-token-1', '123456');
+    expect(screen.getByTestId('founder')).toHaveTextContent('Mohiuddin R');
+  });
+
   it('session restore: a stored refresh token silently re-authenticates on mount', async () => {
     sessionStorage.setItem('nfos.refreshToken', 'stored-refresh');
-    refreshMock.mockResolvedValue(tokens({ founder: { id: 'f1', name: 'Mohiuddin R' } }));
+    refreshMock.mockResolvedValue(
+      tokens({ founder: { id: 'f1', name: 'Mohiuddin R', mfaEnabled: false } }),
+    );
 
     render(
       <AuthProvider>
@@ -103,7 +143,7 @@ describe('AuthProvider', () => {
 
   it('logout clears session state and storage, and calls the API best-effort', async () => {
     const user = userEvent.setup();
-    loginMock.mockResolvedValue(tokens());
+    loginMock.mockResolvedValue(fullLogin());
     logoutMock.mockResolvedValue(undefined);
 
     render(
@@ -124,7 +164,7 @@ describe('AuthProvider', () => {
 
   it('single-flight refresh: three concurrent 401s trigger exactly one /auth/refresh call', async () => {
     const user = userEvent.setup();
-    loginMock.mockResolvedValue(tokens());
+    loginMock.mockResolvedValue(fullLogin());
 
     render(
       <AuthProvider>
@@ -147,16 +187,14 @@ describe('AuthProvider', () => {
     );
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(
-            JSON.stringify({
-              error: { code: 'AUTHENTICATION_ERROR', message: 'x', requestId: 'r' },
-            }),
-            { status: 401, headers: { 'Content-Type': 'application/json' } },
-          ),
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            error: { code: 'AUTHENTICATION_ERROR', message: 'x', requestId: 'r' },
+          }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } },
         ),
+      ),
     );
 
     const { request } = await import('@/api/http.js');
