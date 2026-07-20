@@ -507,6 +507,71 @@ not perform). Founder's explicit rollout instruction: enroll first, enforce per-
 point on, never a system-wide hard cutover with no path to compliance already built.
 **Date:** 2026-07-20
 
+### Audit Trail: a new, separate `audit_events` table — never columns on `journal_entries`
+
+**Decision:** The hash chain (Architecture §22 AT-02) lives in a brand-new `AuditEvent` table,
+cross-referenced to the journal by `entityId`, not as new columns on `journal_entries`/
+`journal_lines`.
+**Reason:** AT-03 says explicitly: "the financial trail (reversal-only journal) and the behavioral
+trail (event log) are separate but cross-referenced." §31's own schema sketch independently lists
+`audit_events` as its own planned table under Governance & Docs. The roadmap item's own scope
+description says the same. This resolves the one place the roadmap directive's plain-language
+framing ("every journal entry must participate in a hash chain") could have been read as requiring
+a schema change to the ledger itself — it doesn't; every journal action gets a corresponding
+`audit_events` row instead, which is what all three sources actually specify.
+**Date:** 2026-07-20
+
+### Audit chain: single global monotonic sequence, not per-entity
+
+**Decision:** One `sequence` column, one chain, covering every audited action regardless of type.
+**Reason:** Founder's explicit instruction. A per-entity-type chain would let an attacker delete or
+reorder rows within one entity's own sub-history without disturbing any other entity's chain —
+a single global chain means any tampering anywhere breaks verification from that point forward,
+which is the stronger guarantee.
+**Date:** 2026-07-20
+
+### Audit writes are best-effort and independent of financial writes — wired via the event bus
+
+**Decision:** `audit_events` rows are appended by an ordinary event-bus subscriber
+(`events/audit-chain.subscriber.ts`), POST-COMMIT, exactly like the WebSocket broadcast and
+derived-events subscribers already are — never inside the same transaction as a journal post or
+other business write. A failure here is isolated by the bus's own existing per-subscriber error
+handling (log and drop) and can never fail or roll back the operation that triggered it.
+**Reason:** Founder's explicit instruction: "Financial writes must remain independent from audit
+writes. Ledger commit must never fail because the audit subsystem failed." This also matches an
+extension point the codebase had already anticipated — `plugins/event-platform.ts`'s own comment
+named "audit streams" as a future subscriber before this module existed.
+**Date:** 2026-07-20
+
+### Sequence gaps are FAIL-level tampering evidence, not a benign "missed write" — correcting an initial assumption
+
+**Decision:** `verify:audit-trail`'s sequence-continuity check reports FAIL on any gap, not WARNING.
+**Reason:** The initial design (and its own code comments) assumed a gap could legitimately arise
+from the same best-effort-delivery corollary as the decision above — a dropped write leaving a
+"hole." Writing this check's own test suite disproved that: because `sequence` is computed by
+reading the chain's current tip inside the SAME transaction as the insert (never a native Postgres
+SEQUENCE — the identical reasoning already applied to `ReferenceNumberCounter`, since a real
+SEQUENCE's `nextval()` isn't transactional and permanently burns a value on rollback), an
+attempt that never commits never consumes a number either — the next real write simply reuses it.
+There is therefore no such thing as a benign gap under normal operation; a gap can only mean a row
+was deleted (typically paired with re-chaining everything downstream to also keep the hash checks
+clean, which is exactly why sequence continuity is its own independent check) or a numbering bug.
+Both are FAIL-level, same as a broken hash link. All three places this reasoning had been written
+down incorrectly (schema.prisma, the subscriber, the CLI) were corrected before this was reported
+done — this is recorded here specifically so a future session doesn't "fix" the FAIL back to WARNING
+based on the same wrong intuition the original comments had.
+**Date:** 2026-07-20
+
+### TOTP secret precedent extended: SHA-256 via node:crypto, no new dependency, for the audit hash chain too
+
+**Decision:** `lib/audit-hash.ts` uses `crypto.createHash('sha256')`, the same built-in module
+already used for refresh-token hashing and MFA-secret encryption.
+**Reason:** No cryptographic requirement here calls for anything other than a standard, fast,
+collision-resistant hash — SHA-256 is the unsurprising choice and keeps the project's "crypto lives
+in `lib/`, in TypeScript, unit-tested directly" convention consistent across every security-adjacent
+feature so far.
+**Date:** 2026-07-20
+
 ---
 
 **Last Updated:** 2026-07-20

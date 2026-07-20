@@ -7,7 +7,73 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
-## [Unreleased] — 2026-07-20 — `feat(auth): implement MFA / TOTP — V1 roadmap item 3`
+## [Unreleased] — 2026-07-20 — `feat(audit): implement Audit Trail hash-chain + Trace UI — V1 roadmap item 4`
+
+Founder directive following approval of MFA/TOTP: "Proceed to the next roadmap item... ROADMAP ITEM
+4 — AUDIT TRAIL HASH CHAIN + TRACE." Instructed to research the existing audit/journal/event
+infrastructure first and report before writing code — see
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 3's outcome note and
+[`DECISIONS.md`](DECISIONS.md)'s six new entries for the full research findings, the resolved
+design questions, and a genuine correction to an initial assumption caught while writing this
+module's own tests.
+
+**Research finding worth restating here:** the directive's plain-language framing ("every journal
+entry must participate in a hash chain") and the locked Architecture could have been read as
+conflicting — AT-03 explicitly keeps the financial trail (the journal) and the behavioral trail (an
+event log) separate but cross-referenced, and §31's schema sketch independently names `audit_events`
+as its own new table. Resolved by building the hash chain as that separate, cross-referenced table,
+matching all three sources, not by adding hash columns to `journal_entries` itself.
+
+**Backend:** new `AuditEvent` model + migration (`20260720124815_audit_trail_hash_chain`, additive,
+hand-written `rollback.sql`, `verify:rollback` extended to all 5 migrations) + **Trigger 7**
+(unconditional UPDATE/DELETE rejection on `audit_events`, same pattern as Trigger 5);
+`lib/audit-hash.ts` (SHA-256 via `node:crypto`, canonical JSON via recursive key-sorting so the hash
+is reproducible regardless of JS object insertion order or Postgres JSONB's own internal key
+reordering); `AuditEventRepository` + `AuditChainUnitOfWork` (mirrors `JournalUnitOfWork`);
+`AuditTrailService` (the hash-chain rule only); a new `events/audit-chain.subscriber.ts` — an
+explicit allowlist of 14 event types (the exact "audit streams later" extension point
+`event-platform.ts`'s own comment had already named), wired as an ordinary best-effort, post-commit
+subscriber so a broken audit write can never fail or roll back a financial/business operation
+(founder decision); three new `auth.login.succeeded`/`auth.login.failed`/`auth.logout` domain
+events, carrying only a founder id / attempted name, never a password or token; `GET /audit-events`
+(paginated, filterable) / `GET /audit-events/:id` / `GET /audit-events/trace/:entityType/:entityId`;
+a new `verify:audit-trail` CLI (sequence continuity / prevHash linkage / hash integrity as three
+independent findings) wired into `audit:db`'s combined report.
+
+**A real design correction, caught while writing this module's own tests, not guessed:** because
+`sequence` is computed from the chain's own tip inside the same transaction as the insert (never a
+native Postgres SEQUENCE — the same reasoning already applied to `ReferenceNumberCounter`), a
+dropped best-effort write can never consume a sequence number, so a persisted gap is NOT the benign
+"missed write" the initial code comments assumed — under normal operation this table can never show
+one. A gap now correctly reports FAIL (evidence of row deletion or a numbering bug), same severity
+as a broken hash link, not WARNING. Fixed everywhere this reasoning had been written down (three
+files) before reporting the module done, and recorded in DECISIONS.md specifically so it isn't
+"fixed" back based on the same wrong intuition later.
+
+**Frontend:** a `TraceDialog` component (Architecture AT-05, "three taps, always") wired onto both
+the Journal Detail page and the Timeline Detail dialog; a standalone `/audit-trail` page — the raw,
+technical hash-chain log, distinct from every founder-facing plain-language view (Timeline, Trace)
+that already sits over the same underlying data.
+
+**Tests:** 36 new backend (hash determinism + tamper-sensitivity, the verification engine against
+constructed fixtures including a genuine deletion-and-partial-forgery scenario, `AuditTrailService`
+against in-memory fakes, the subscriber's allowlist/entity-extraction logic, Trigger 7's own
+dedicated suite matching Trigger 5's precedent, a live-DB HTTP integration test proving a real tag
+create→rename→archive lifecycle produces three self-consistent, correctly-ordered chained rows) +
+22 new frontend tests. 341 backend / 270 frontend total, 0 regressions.
+
+**Verification:** typecheck/lint clean across `apps/api` + `apps/web` + `packages/shared`.
+`verify:rollback` PASS across all 5 migrations. `verify:audit-trail` and `audit:db` both PASS
+against the real database (73 real rows accumulated from this session's own live testing — zero
+gaps, zero hash breaks). Verified live against the running dev server with a directly-minted access
+token (`curl` against `GET /audit-events`), independent of the test framework, as an extra
+confirmation. Full interactive click-through of the Trace UI in a browser was not possible for the
+same standing reason as the MFA round: this agent does not set a founder's real password by policy,
+and neither founder has one set.
+
+---
+
+## 218f106 — 2026-07-20 — `feat(auth): implement MFA / TOTP — V1 roadmap item 3`
 
 Founder directive following approval of Tags: "Proceed to the next roadmap item... ROADMAP ITEM 3
 — MFA / TOTP (SEC-02)." Instructed to research the existing auth system first and report before

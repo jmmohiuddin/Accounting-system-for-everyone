@@ -105,7 +105,7 @@ dependency of Asset Register's full spec.
   (chosen specifically so it wouldn't race with `auth-flow.test.ts`'s use of Maruf's row), cleanly
   reset afterward.
 
-### 3. Full Audit Trail hash-chain + Trace UI (Architecture §22, AT-02 / AT-05)
+### 3. Full Audit Trail hash-chain + Trace UI (Architecture §22, AT-02 / AT-05) — ✅ DONE (2026-07-20)
 
 - **Backend:** replace/extend the current server-log-only `audit-log.ts` plugin with a persisted
   `audit_events` table (already named in the Dev Spec's schema list, never built), each row storing
@@ -127,6 +127,65 @@ dependency of Asset Register's full spec.
   though it isn't a DB trigger.
 - **Suggested order:** Third — before Bank Reconciliation and Client/Vendor Due add many more
   write paths that would otherwise start life outside the chain.
+- **Outcome:** Researched first, per instruction: confirmed no hash chain existed anywhere
+  (`plugins/audit-log.ts` is process-log output only, unqueryable, unpersisted), that
+  `journal_entries`/`journal_lines` immutability (Trigger 5) protects the ledger specifically and
+  says nothing about behavioral events, and that Architecture §22 AT-03 + §31's own schema sketch
+  both already specify `audit_events` as a NEW, SEPARATE table cross-referenced to the journal —
+  not columns added to `journal_entries` itself, resolving the one place this item's plain-language
+  framing ("every journal entry must participate in a hash chain") could have been read as
+  conflicting with the locked Architecture. New `AuditEvent` model + migration
+  (`20260720124815_audit_trail_hash_chain`, additive, hand-written rollback.sql, `verify:rollback`
+  extended to all 5 migrations) + **Trigger 7** (unconditional UPDATE/DELETE rejection, same pattern
+  as Trigger 5). Founder decisions: single global monotonic chain (not per-entity); financial writes
+  independent of audit writes (a broken audit-chain write can never fail or roll back a
+  ledger/business operation — enforced by wiring the chain as a best-effort event-bus subscriber,
+  the exact "audit streams later" extension point `event-platform.ts` had already named); SHA-256
+  via `node:crypto`; auth events (`auth.login.succeeded`/`.failed`, `auth.logout`) included, carrying
+  only a founder id / attempted name, never a password or token.
+
+  **A real design correction, caught while writing this module's own tests, not guessed or assumed:**
+  because `sequence` is computed from the chain's own tip inside the same SERIALIZABLE transaction
+  as the insert (never a native Postgres SEQUENCE — same reasoning already established for
+  `ReferenceNumberCounter`), a dropped/failed best-effort write can never consume a sequence number;
+  the next successful write just reuses it. This means a sequence gap is NOT the benign "missed
+  write" the initial design comments assumed — under normal operation this table can never show one
+  at all. A gap only ever means a row was deleted (most likely paired with re-chaining everything
+  after it to also keep prevHash/hash checks clean, which is exactly why sequence continuity is
+  checked as its own independent finding) or a numbering bug — both FAIL-level, same severity as a
+  broken hash link. Corrected in all three places this reasoning appeared (schema.prisma,
+  `audit-chain.subscriber.ts`, `verify-audit-trail.ts`) before this was reported as done, not left
+  inconsistent. What best-effort delivery genuinely cannot detect — an action whose subscriber
+  handler never ran at all (a crash between the financial commit and delivery) — leaves NO numeric
+  trace either, so it's an honest, permanent blind spot of any best-effort log, not something either
+  check claims to cover.
+
+  Backend: `lib/audit-hash.ts` (canonical JSON via recursive key-sorting — deterministic regardless
+  of JS object insertion order or Postgres JSONB's own internal reordering, proven by a round-trip
+  test), `AuditEventRepository` + `AuditChainUnitOfWork` (mirrors `JournalUnitOfWork`'s shape
+  exactly), `AuditTrailService` (hash-chain rule only — knows nothing about which domain events are
+  audit-worthy), a new `events/audit-chain.subscriber.ts` (explicit allowlist of 14 event types,
+  entity/founder extraction per type — deliberately excludes derived/byproduct events like
+  `dashboard.changed`/`equity.changed`/`reference-number.assigned`), `GET /audit-events` (paginated,
+  filterable) / `GET /audit-events/:id` / `GET /audit-events/trace/:entityType/:entityId`, and a new
+  `verify:audit-trail` CLI (sequence continuity / prevHash linkage / hash integrity, each its own
+  finding) wired into `audit:db`'s combined report too. Frontend: a `TraceDialog` component (AT-05's
+  "three taps, always") wired onto both the Journal Detail page and the Timeline Detail dialog, plus
+  a standalone `/audit-trail` page (the raw, technical log — every founder-facing screen elsewhere
+  stays the plain-language view over the same data).
+
+  36 new backend tests (hash determinism/tamper-sensitivity, the verification engine against
+  constructed fixtures including a genuine deletion-forgery scenario, `AuditTrailServiceImpl`
+  against in-memory fakes, the subscriber's allowlist/extraction logic, Trigger 7's own dedicated
+  suite matching Trigger 5's precedent, and a live-DB HTTP integration test proving a real tag
+  create→rename→archive lifecycle produces three self-consistent, correctly-ordered chained rows) +
+  22 new frontend tests. 341 backend / 270 frontend total, 0 regressions. `verify:rollback` PASS
+  across all 5 migrations; `verify:audit-trail` and `audit:db` both PASS against the real database
+  (73 real rows accumulated from this session's own live testing — zero gaps, zero hash breaks).
+  Verified live against the running dev server with a directly-minted token (`curl` against
+  `GET /audit-events`) as an extra, test-framework-independent confirmation — full interactive
+  click-through of the Trace UI in a browser was not possible for the same standing reason as the
+  MFA round: this agent does not set a founder's real password, and neither founder has one set.
 
 ### 4. Bank Reconciliation Engine (Architecture §12)
 
@@ -391,7 +450,7 @@ a rigid mandate):
                                         de-risks every migration below it) — ✅ DONE 2026-07-19
  2. Tags                              (Tier 1, item 1) — ✅ DONE 2026-07-19
  3. MFA / TOTP                        (Tier 1, item 2) — ✅ DONE 2026-07-20
- 4. Audit Trail hash-chain + Trace    (Tier 1, item 3)
+ 4. Audit Trail hash-chain + Trace    (Tier 1, item 3) — ✅ DONE 2026-07-20
  5. Bank Reconciliation Engine        (Tier 1, item 4)
  6. Client Due                        (Tier 1, item 5)
  7. Vendor Due                        (Tier 1, item 6)

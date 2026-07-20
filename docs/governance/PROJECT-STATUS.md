@@ -33,141 +33,168 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      218f106 (HEAD) — working tree CLEAN
+Current Git Commit      0902274 (HEAD) — working tree CLEAN
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 3 of 18, MFA / TOTP (Architecture §24
-                        SEC-02), COMPLETE. Per explicit founder
-                        directive: "Follow the roadmap exactly."
-Current Step            MFA / TOTP COMPLETE. Researched the existing
-                        auth system first, per instruction, before
-                        writing any code: login flow, JWT lifecycle
-                        (`mfaVerified` had already been scaffolded
-                        into the access-token payload since Phase 1C
-                        but was dead code, always `false`, never
-                        checked anywhere), refresh-token rotation/
-                        replay defense, `lib/mfa.ts`'s unwired otplib
-                        primitives, the event catalog, DTOs, routes,
-                        and Architecture §24. Reported three genuinely
-                        undefined security decisions before
-                        implementing, per instruction to stop rather
-                        than guess: the recovery mechanism, what
-                        re-authenticates an MFA-disable, and how the
-                        secret is stored at rest. Founder resolved all
-                        three plus a rollout policy (full reasoning:
-                        DECISIONS.md's four new MFA entries):
-                        (1) CLI-only break-glass reset (new
-                        `auth:reset-mfa`, mirrors `auth:set-password`)
-                        -- no recovery codes, no recovery-code storage
-                        or UI; (2) disabling MFA requires the current
-                        password AND a current TOTP code, a session
-                        token alone is insufficient; (3) the secret is
-                        application-level encrypted (AES-256-GCM, its
-                        own `MFA_ENCRYPTION_KEY`, never plaintext,
-                        never hashed); (4) rollout is opt-in per
-                        founder -- nobody is force-locked out, MFA
-                        becomes mandatory for a founder only once they
-                        enroll. SEC-07 (new-device detection) stayed
-                        explicitly out of scope. Backend: 2 new
-                        `Founder` columns + migration
-                        (`20260720043317_mfa_totp`, additive, hand-
-                        written rollback.sql); `lib/mfa-encryption.ts`;
-                        Auth Service gained enroll/confirm/verify/
-                        disable + `verifyCredentialsById`; login now
-                        returns a discriminated `mfaRequired` response
-                        (a 5-minute provisional token instead of real
-                        tokens, when enrolled); new
-                        `POST /auth/mfa/login-verify`/`enroll`/
-                        `enroll/verify`/`disable`;
-                        `plugins/auth.ts`'s `authenticate` now
-                        actually enforces `mfaVerified` (closing the
-                        Phase-1C-era dead-code gap); new CLI
-                        `auth:reset-mfa`; `FounderSummaryDto` gained
-                        `mfaEnabled` (every consumer updated); two new
-                        `founder.updated` change values. Frontend:
-                        `AuthContext` gained a discriminated login
-                        outcome + `completeMfaLogin`; the login page
-                        grew a second (TOTP code) step, shown only
-                        when required; Founder Settings gained a
-                        Two-Factor Authentication section (status
-                        badge, QR enrollment via a new `qrcode`
-                        dependency, password+code disable form),
-                        reading live status via `useFounder` rather
-                        than the session-scoped `useAuth().founder`.
-Last Completed Task     MFA / TOTP module. New:
+                        item 4 of 18, Audit Trail hash-chain + Trace
+                        UI (Architecture §22 AT-02/AT-05), COMPLETE.
+                        Per explicit founder directive: "Follow the
+                        roadmap exactly."
+Current Step            Audit Trail hash-chain + Trace COMPLETE.
+                        Researched first, per instruction: confirmed
+                        no hash chain existed anywhere
+                        (`plugins/audit-log.ts` is process-log output
+                        only, unqueryable, unpersisted); that Trigger
+                        5's journal immutability protects the ledger
+                        specifically, not behavioral events; and that
+                        Architecture AT-03 + §31's own schema sketch
+                        both already specify `audit_events` as a NEW,
+                        SEPARATE table cross-referenced to the journal
+                        -- resolving the one place the directive's
+                        plain-language framing could have read as
+                        conflicting with the locked Architecture (see
+                        DECISIONS.md). New `AuditEvent` model +
+                        migration (`20260720124815_
+                        audit_trail_hash_chain`, additive, hand-
+                        written rollback.sql) + Trigger 7
+                        (unconditional UPDATE/DELETE rejection, same
+                        pattern as Trigger 5). Founder decisions:
+                        single global monotonic chain (not
+                        per-entity); financial writes independent of
+                        audit writes (wired as a best-effort
+                        event-bus subscriber -- the exact "audit
+                        streams later" extension point
+                        `event-platform.ts` had already named, so a
+                        broken audit write can never fail or roll
+                        back a ledger/business operation); SHA-256
+                        via `node:crypto`; three new
+                        `auth.login.succeeded`/`.failed`/`.logout`
+                        events, carrying only a founder id / attempted
+                        name, never a password or token.
+
+                        **A real design correction, caught while
+                        writing this module's own tests, not
+                        guessed:** because `sequence` is computed from
+                        the chain's own tip inside the same
+                        SERIALIZABLE transaction as the insert (never
+                        a native Postgres SEQUENCE -- the identical
+                        reasoning already applied to
+                        `ReferenceNumberCounter`), a dropped
+                        best-effort write can never consume a
+                        sequence number -- the next real write just
+                        reuses it. This means a persisted sequence gap
+                        is NOT the benign "missed write" the initial
+                        code comments assumed; under normal operation
+                        this table can never show one. A gap now
+                        correctly reports FAIL (row deletion or a
+                        numbering bug), same severity as a broken hash
+                        link, not WARNING. Corrected in all three
+                        places this reasoning had been written down
+                        (schema.prisma, the subscriber, the CLI)
+                        before reporting this module done, and
+                        recorded in DECISIONS.md specifically so it
+                        is not "fixed" back later on the same wrong
+                        intuition.
+
+                        Backend: `lib/audit-hash.ts` (canonical JSON
+                        via recursive key-sorting, deterministic
+                        regardless of JS object insertion order or
+                        Postgres JSONB's own internal reordering);
+                        `AuditEventRepository` + `AuditChainUnitOfWork`
+                        (mirrors `JournalUnitOfWork`); `AuditTrailService`
+                        (the hash-chain rule only, knows nothing about
+                        which events are audit-worthy);
+                        `events/audit-chain.subscriber.ts` (explicit
+                        allowlist of 14 event types, entity/founder
+                        extraction per type -- deliberately excludes
+                        derived/byproduct events like
+                        `dashboard.changed`/`equity.changed`/
+                        `reference-number.assigned`);
+                        `GET /audit-events` (paginated, filterable) /
+                        `GET /audit-events/:id` /
+                        `GET /audit-events/trace/:entityType/:entityId`;
+                        new `verify:audit-trail` CLI (sequence
+                        continuity / prevHash linkage / hash integrity,
+                        each its own finding) wired into `audit:db`'s
+                        combined report. Frontend: a `TraceDialog`
+                        component (AT-05's "three taps, always") on
+                        both Journal Detail and Timeline Detail; a
+                        standalone `/audit-trail` page (the raw,
+                        technical log -- every founder-facing screen
+                        elsewhere stays the plain-language view over
+                        the same data).
+Last Completed Task     Audit Trail hash-chain + Trace module. New:
                         `apps/api/prisma/migrations/
-                        20260720043317_mfa_totp/` (+ rollback.sql),
-                        `apps/api/src/lib/mfa-encryption.ts`,
-                        `apps/api/src/cli/reset-mfa.ts`,
-                        `apps/web/src/query/hooks/use-mfa.ts`,
-                        `apps/web/src/pages/login-page.test.tsx`,
-                        `apps/api/test/lib/mfa-encryption.test.ts`,
-                        `apps/api/test/services/auth-service/
-                        auth.service.mfa.test.ts`,
-                        `apps/api/test/api/mfa-flow.test.ts`. 12 new
-                        backend tests (encryption round-trip/tamper-
-                        detection; full AuthServiceImpl MFA behavior
-                        against in-memory fakes using real otplib/
-                        argon2, no DB; a live-DB HTTP integration
-                        suite covering the whole enroll -> gated-login
-                        -> disable lifecycle including every rejection
-                        path) + 18 new frontend tests. 286 backend /
-                        253 frontend baseline + 19 backend / 18
-                        frontend (backend count includes 5 existing
-                        auth-related test files updated for the new
-                        `mfaVerified` enforcement, not just new files)
-                        = 305 backend / 261 frontend, 0 regressions.
-                        One real cross-suite bug caught writing the
-                        live-DB test: it originally reused Maruf's row
-                        like `auth-flow.test.ts` already does, which
-                        raced against that suite's own concurrent
-                        password set/clear (vitest runs test files in
-                        parallel) -- moved to Mohiuddin's row instead.
-                        `npm run verify:rollback` extended to cover the
-                        new migration and PASSes across all 4
-                        migrations. Typecheck/lint clean across apps/api +
-                        apps/web + packages/shared. `audit:db` clean
-                        after live testing (0 journal entries, 33
-                        accounts, 2 founders unchanged, 8 tags,
-                        6 passed / 1 pre-existing warning -- no money
-                        accounts configured yet, unrelated to this
-                        module). Browser-verified the login page
-                        renders correctly and surfaces the backend's
-                        real 401 (confirmed via network inspection,
-                        real request to the real backend) for a
-                        founder with no password set -- full
-                        interactive click-through of enroll/TOTP/
-                        disable was not possible without setting a
-                        real founder password, which this agent does
-                        not do by standing project policy; the live-DB
-                        integration test exercises the identical HTTP
-                        flow instead.
-Next Planned Task       Roadmap item 4: Audit Trail hash-chain +
-                        Trace (Tier 1, item 3). Awaiting the founder's
-                        next directive.
+                        20260720124815_audit_trail_hash_chain/`
+                        (+ rollback.sql), `apps/api/src/lib/
+                        audit-hash.ts`, `apps/api/src/repositories/
+                        {audit-event-repository,
+                        audit-chain-unit-of-work}/`,
+                        `apps/api/src/services/audit-trail-service/`,
+                        `apps/api/src/events/audit-chain.subscriber.ts`,
+                        `apps/api/src/routes/audit-events.ts`,
+                        `apps/api/src/verification/
+                        audit-trail-verification.ts`,
+                        `apps/api/src/cli/verify-audit-trail.ts`,
+                        `apps/web/src/components/audit/`,
+                        `apps/web/src/pages/audit-trail-page.tsx`.
+                        36 new backend tests (hash determinism +
+                        tamper-sensitivity; the verification engine
+                        against constructed fixtures including a
+                        genuine deletion-and-partial-forgery scenario;
+                        AuditTrailService against in-memory fakes;
+                        the subscriber's allowlist/extraction logic;
+                        Trigger 7's own dedicated suite matching
+                        Trigger 5's precedent; a live-DB HTTP
+                        integration test proving a real tag
+                        create->rename->archive lifecycle produces
+                        three self-consistent, correctly-ordered
+                        chained rows) + 22 new frontend tests. 305
+                        backend / 261 frontend baseline + 36 backend /
+                        22 frontend (backend count includes 2 CLI
+                        files -- verify-rollback.ts, audit-db.ts --
+                        updated to cover the new migration/engine, not
+                        just new files) = 341 backend / 270 frontend,
+                        0 regressions. `npm run verify:rollback`
+                        extended to cover the new migration and
+                        PASSes across all 5 migrations. Typecheck/
+                        lint clean across apps/api + apps/web +
+                        packages/shared. `verify:audit-trail` and
+                        `audit:db` both PASS against the real
+                        database (73 real rows accumulated from this
+                        session's own live testing -- zero gaps, zero
+                        hash breaks). Verified live against the
+                        running dev server with a directly-minted
+                        access token (`curl` against
+                        `GET /audit-events`), independent of the test
+                        framework, as an extra confirmation -- full
+                        interactive click-through of the Trace UI in
+                        a browser was not possible for the same
+                        standing reason as the MFA round: this agent
+                        does not set a founder's real password by
+                        policy, and neither founder has one set.
+Next Planned Task       Roadmap item 5: Bank Reconciliation Engine
+                        (Tier 1, item 4). Awaiting the founder's next
+                        directive.
 Current Blockers        None. (Same operational prerequisite as
                         before, unchanged by this module: founders
                         must run auth:set-password once each before
                         first real login — this agent does not
-                        perform that step, by policy. A founder who
-                        also wants to try MFA live in the browser
-                        would need to do that first, then enroll from
-                        Settings themselves.)
-Test Status             305 backend + 261 frontend passing live (566
+                        perform that step, by policy.)
+Test Status             341 backend + 270 frontend passing live (611
                         total, 0 regressions to either suite) / 3
                         backend stress tests under RUN_STRESS_TESTS=1 /
                         1 permanent-write API suite under
                         RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
                         clean across apps/api + apps/web + packages/
                         shared, including test/. Lint clean.
-                        DB confirmed untouched by verification work
-                        beyond the live-DB MFA test's own self-
-                        contained, self-resetting use of Mohiuddin's
-                        row: 0 journal entries, 33 accounts, 2
-                        founders, 8 tags, 0 money accounts.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 3
+                        DB confirmed healthy: `audit:db` PASS/WARNING
+                        (only pre-existing "no money accounts yet"
+                        warning), `verify:audit-trail` PASS (73 rows,
+                        0 gaps, 0 hash breaks).
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 4
                         marked DONE with outcome notes) and
-                        DECISIONS.md (4 new entries) updated this
+                        DECISIONS.md (6 new entries) updated this
                         round.
 Last Updated Timestamp  2026-07-20
 ==================================================
@@ -458,18 +485,27 @@ that's actually informative:
 | V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2       |
 | V1 Roadmap item 2 (Tags)                              | Complete — 286 backend / 253 frontend tests, 0 regressions |
 | V1 Roadmap item 3 (MFA / TOTP)                        | Complete — 305 backend / 261 frontend tests, 0 regressions |
+| V1 Roadmap item 4 (Audit Trail hash-chain + Trace)    | Complete — 341 backend / 270 frontend tests, 0 regressions |
 
 ---
 
-**Last Updated:** 2026-07-20 (this session — MFA / TOTP, roadmap item 3, researched then built and
-verified per the Dashboard block above; see there and DECISIONS.md for the full research findings,
-the three security decisions the founder resolved, and the rollout policy. Full interactive
-click-through of enroll/TOTP/disable was not live-browser-verified — this agent does not set a
-founder's real password by standing policy, and neither founder has one set yet — the live-DB
-integration test (`test/api/mfa-flow.test.ts`) exercises the identical real HTTP flow against the
-real database instead.)
+**Last Updated:** 2026-07-20 (this session — Audit Trail hash-chain + Trace, roadmap item 4,
+researched then built and verified per the Dashboard block above; see there and DECISIONS.md for
+the full research findings, the resolved design questions, and a genuine correction to an initial
+assumption about sequence gaps caught while writing this module's own tests. Full interactive
+click-through of the Trace UI was not live-browser-verified, for the same standing reason as the
+MFA round — this agent does not set a founder's real password, and neither founder has one set —
+but was verified against the live running dev server via a directly-minted token and `curl`,
+independent of the automated test suite.)
 
-**Previous entry, unchanged below — 2026-07-19 (Phase 2 Module 7, Founder Settings, built and
+**Previous entry, unchanged below — 2026-07-20 (MFA / TOTP, roadmap item 3, researched then built
+and verified; see the DECISIONS.md entries for the full reasoning and rollout policy. Full
+interactive click-through of enroll/TOTP/disable was not live-browser-verified — this agent does
+not set a founder's real password by standing policy, and neither founder has one set yet — the
+live-DB integration test (`test/api/mfa-flow.test.ts`) exercises the identical real HTTP flow
+against the real database instead.)
+
+**Earlier entry, unchanged below — 2026-07-19 (Phase 2 Module 7, Founder Settings, built and
 verified: the final Phase 2 module. Researched the Founder Service, Founder Repository, routes,
 DTOs, and Auth Service before writing any code, per explicit founder instruction not to assume
 update functionality exists. Confirmed no founder update/edit endpoint, no password-change API
@@ -499,10 +535,11 @@ passing. A full documentation reconciliation ran 2026-07-19, before RC1, produci
 [`VERSION-1-FEATURE-COVERAGE.md`](VERSION-1-FEATURE-COVERAGE.md) and
 [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) (an 18-item, tiered,
 dependency-ordered plan for everything still DEFERRED/PARTIAL). The founder approved the roadmap
-and directed: "Follow the roadmap exactly." Items 1-3 are now complete — Rollback Verification
-Test, Tags (Architecture §20), and MFA/TOTP (Architecture §24 SEC-02, see the 2026-07-20 entry
-above): 305 backend / 261 frontend tests passing, 0 regressions, `npm run verify:rollback` covering
-all 4 migrations. 15 roadmap items remain, next up the Audit Trail hash-chain + Trace. The project
-is still NOT YET Feature Complete against the Architecture's full locked V1 scope — that is
-expected and being worked through the roadmap, one founder-directed item at a time, not a gap
-requiring immediate alarm.**
+and directed: "Follow the roadmap exactly." Items 1-4 are now complete — Rollback Verification
+Test, Tags (Architecture §20), MFA/TOTP (Architecture §24 SEC-02), and Audit Trail hash-chain +
+Trace (Architecture §22 AT-02/AT-05, see the 2026-07-20 entries above): 341 backend / 270 frontend
+tests passing, 0 regressions, `npm run verify:rollback` covering all 5 migrations,
+`npm run verify:audit-trail` PASS against the real database. 14 roadmap items remain, next up the
+Bank Reconciliation Engine. The project is still NOT YET Feature Complete against the Architecture's
+full locked V1 scope — that is expected and being worked through the roadmap, one founder-directed
+item at a time, not a gap requiring immediate alarm.**
