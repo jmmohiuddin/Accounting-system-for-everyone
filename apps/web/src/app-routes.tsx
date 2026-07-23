@@ -3,6 +3,7 @@ import { ProtectedRoute } from '@/auth';
 import { AppShell } from '@/components/app-shell.js';
 import { AccountDetailPage } from '@/pages/account-detail-page.js';
 import { AuditTrailPage } from '@/pages/audit-trail-page.js';
+import { BillDetailPage } from '@/pages/bill-detail-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { ClientDetailPage } from '@/pages/client-detail-page.js';
 import { ClientsPage } from '@/pages/clients-page.js';
@@ -25,6 +26,8 @@ import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
 import { TrialBalanceReportPage } from '@/pages/trial-balance-report-page.js';
 import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
+import { VendorDetailPage } from '@/pages/vendor-detail-page.js';
+import { VendorsPage } from '@/pages/vendors-page.js';
 
 /**
  * The full route tree — public (`/login`, `/unauthorized`), protected
@@ -58,6 +61,9 @@ export function AppRoutes() {
           <Route path="clients" element={<ClientsPage />} />
           <Route path="clients/:id" element={<ClientDetailPage />} />
           <Route path="invoices/:id" element={<InvoiceDetailPage />} />
+          <Route path="vendors" element={<VendorsPage />} />
+          <Route path="vendors/:id" element={<VendorDetailPage />} />
+          <Route path="bills/:id" element={<BillDetailPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>

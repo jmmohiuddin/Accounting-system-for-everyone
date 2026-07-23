@@ -18,7 +18,10 @@ import type {
   ReceiptWriteContext,
 } from '../../../src/repositories/receipt-unit-of-work/types.js';
 import type { ReceiptRepository } from '../../../src/repositories/receipt-repository/types.js';
-import type { JournalPostingService } from '../../../src/services/journal-posting/types.js';
+import type {
+  JournalLineInput,
+  JournalPostingService,
+} from '../../../src/services/journal-posting/types.js';
 
 /**
  * Service-level orchestration rules NOT already covered by
@@ -230,7 +233,7 @@ describe('ClientDueServiceImpl', () => {
           reason: input.reason ?? null,
           reversalOfEntryId: null,
           sourceEntryId: null,
-          lines: input.lines.map((l) => ({ ...l, id: generateId() })),
+          lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
     };

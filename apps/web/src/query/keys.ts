@@ -67,4 +67,13 @@ export const queryKeys = {
     invoice: (id: string) => ['client-due', 'invoices', id] as const,
     report: () => ['client-due', 'report'] as const,
   },
+  vendorDue: {
+    vendors: (includeArchived?: boolean) =>
+      ['vendor-due', 'vendors', includeArchived ?? false] as const,
+    vendor: (id: string) => ['vendor-due', 'vendors', id] as const,
+    bills: (filter: { vendorId?: string; includeArchived?: boolean } = {}) =>
+      ['vendor-due', 'bills', filter] as const,
+    bill: (id: string) => ['vendor-due', 'bills', id] as const,
+    report: () => ['vendor-due', 'report'] as const,
+  },
 };

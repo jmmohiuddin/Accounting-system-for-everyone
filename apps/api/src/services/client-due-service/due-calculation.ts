@@ -1,6 +1,13 @@
 import { Prisma } from '@prisma/client';
 import type { Invoice, Receipt } from '@prisma/client';
-import type { AgingBucket, AgingBucketLabel, InvoiceDue, InvoiceDueStatus } from './types.js';
+import {
+  bucketForDate,
+  buildAgingBuckets as buildSharedAgingBuckets,
+  computeDue,
+  computeLineTotal,
+} from '../due-tracking/due-calculation.js';
+import type { AgingBucket, AgingBucketLabel } from '../due-tracking/types.js';
+import type { InvoiceDue } from './types.js';
 
 /** BR-15/RV-08: flat 5%, no other tax model (founder decision 2026-07-23). */
 export const VAT_RATE = new Prisma.Decimal('0.05');
@@ -15,10 +22,7 @@ export function computeDueDate(issueDate: Date): Date {
 }
 
 export function computeSubtotal(lines: { amount: string | number }[]): Prisma.Decimal {
-  return lines.reduce(
-    (sum, line) => sum.plus(new Prisma.Decimal(line.amount)),
-    new Prisma.Decimal(0),
-  );
+  return computeLineTotal(lines);
 }
 
 /** Zero when exempt (a founder-supplied reason is validated at the
@@ -28,30 +32,26 @@ export function computeVatAmount(subtotal: Prisma.Decimal, vatExempt: boolean): 
   return subtotal.times(VAT_RATE).toDecimalPlaces(2);
 }
 
-/** Pure, testable in isolation (mirrors matching-engine.ts/correction.ts's
- * own "no DB access, plain data in/out" discipline for the highest-risk
- * business logic). `asOf` is injected rather than read from `new Date()`
- * internally so overdue/aging are exercised deterministically in tests. */
+/** The Client-shaped wrapper around the shared, domain-agnostic
+ * computeDue — VAT is added into totalAmount here (Vendor Due has no
+ * VAT at all, so this addition step is exactly what stays Client-only;
+ * everything past that point is the shared calculation). */
 export function computeInvoiceDue(invoice: Invoice, receipts: Receipt[], asOf: Date): InvoiceDue {
   const totalAmount = invoice.subtotal.plus(invoice.vatAmount);
   const totalReceived = receipts.reduce(
     (sum, receipt) => sum.plus(receipt.amount),
     new Prisma.Decimal(0),
   );
-  const outstandingAmount = totalAmount.minus(totalReceived);
+  const due = computeDue(totalAmount, totalReceived, invoice.dueDate, asOf);
 
-  let status: InvoiceDueStatus;
-  if (outstandingAmount.lessThanOrEqualTo(0)) {
-    status = 'PAID';
-  } else if (totalReceived.greaterThan(0)) {
-    status = 'PARTIALLY_PAID';
-  } else {
-    status = 'UNPAID';
-  }
-
-  const overdue = outstandingAmount.greaterThan(0) && asOf.getTime() > invoice.dueDate.getTime();
-
-  return { invoice, totalAmount, totalReceived, outstandingAmount, status, overdue };
+  return {
+    invoice,
+    totalAmount: due.totalAmount,
+    totalReceived: due.totalPaid,
+    outstandingAmount: due.outstandingAmount,
+    status: due.status,
+    overdue: due.overdue,
+  };
 }
 
 /** Splits one receipt's gross amount into its revenue and VAT portions,
@@ -59,7 +59,10 @@ export function computeInvoiceDue(invoice: Invoice, receipts: Receipt[], asOf: D
  * "scale by a factor, round to 2dp" discipline
  * services/reconciliation-service/correction.ts already established for
  * proportional money splits in this codebase. A VAT-exempt invoice (or
- * one with a zero VAT amount) always returns a zero VAT portion. */
+ * one with a zero VAT amount) always returns a zero VAT portion. Vendor
+ * Due has no equivalent — bills carry no VAT (founder decision
+ * 2026-07-23) — so this stays Client-only, unlike the due/aging math
+ * below it. */
 export function splitReceiptAmount(
   receiptAmount: Prisma.Decimal,
   invoice: Invoice,
@@ -76,30 +79,13 @@ export function splitReceiptAmount(
   return { revenuePortion, vatPortion };
 }
 
-/** Standard AR aging: CURRENT for anything not yet past its due date,
- * then 1-30/31-60/61-90/90+ days past due. Only outstanding invoices
- * (outstandingAmount > 0) ever appear here — a fully paid invoice
- * contributes nothing to aging or Client Due. */
 export function bucketForInvoice(due: InvoiceDue, asOf: Date): AgingBucketLabel {
-  const daysPastDue = Math.floor((asOf.getTime() - due.invoice.dueDate.getTime()) / MS_PER_DAY);
-  if (daysPastDue <= 0) return 'CURRENT';
-  if (daysPastDue <= 30) return '1-30';
-  if (daysPastDue <= 60) return '31-60';
-  if (daysPastDue <= 90) return '61-90';
-  return '90+';
+  return bucketForDate(due.invoice.dueDate, asOf);
 }
 
 export function buildAgingBuckets(dues: InvoiceDue[], asOf: Date): AgingBucket[] {
-  const labels: AgingBucketLabel[] = ['CURRENT', '1-30', '31-60', '61-90', '90+'];
-  const totals = new Map<AgingBucketLabel, Prisma.Decimal>(
-    labels.map((label) => [label, new Prisma.Decimal(0)]),
+  return buildSharedAgingBuckets(
+    dues.map((due) => ({ outstandingAmount: due.outstandingAmount, dueDate: due.invoice.dueDate })),
+    asOf,
   );
-
-  for (const due of dues) {
-    if (due.outstandingAmount.lessThanOrEqualTo(0)) continue;
-    const label = bucketForInvoice(due, asOf);
-    totals.set(label, totals.get(label)!.plus(due.outstandingAmount));
-  }
-
-  return labels.map((label) => ({ label, amount: totals.get(label)! }));
 }

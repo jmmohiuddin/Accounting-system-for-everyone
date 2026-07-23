@@ -28,6 +28,7 @@ import reconciliationRoutes from './routes/reconciliation.js';
 import reportRoutes from './routes/reports.js';
 import tagRoutes from './routes/tags.js';
 import timelineRoutes from './routes/timeline.js';
+import vendorDueRoutes from './routes/vendor-due.js';
 import wsRoutes from './routes/ws.js';
 
 /**
@@ -83,6 +84,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(auditEventRoutes, { prefix: '/api/v1' });
   await app.register(reconciliationRoutes, { prefix: '/api/v1' });
   await app.register(clientDueRoutes, { prefix: '/api/v1' });
+  await app.register(vendorDueRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

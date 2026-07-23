@@ -10,8 +10,8 @@ import type {
   ReceiptDto,
 } from '@nfos/shared';
 import { toIsoString, toMoneyString } from './common.js';
+import type { AgingBucket } from '../services/due-tracking/types.js';
 import type {
-  AgingBucket,
   ClientDue,
   ClientDueReport,
   InvoiceDue,

@@ -1,11 +1,12 @@
-import { useClientDueReport, useDashboard, useTimeline } from '@/query';
+import { Building2, Users } from 'lucide-react';
+import { useClientDueReport, useDashboard, useTimeline, useVendorDueReport } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { MoneySnapshotWidget } from '@/components/dashboard/money-snapshot-widget.js';
 import { FounderEquityWidget } from '@/components/dashboard/founder-equity-widget.js';
 import { RunwayWidget } from '@/components/dashboard/runway-widget.js';
 import { RecentActivityWidget } from '@/components/dashboard/recent-activity-widget.js';
-import { ClientDueWidget } from '@/components/dashboard/client-due-widget.js';
+import { DueWidget } from '@/components/due-tracking/due-widget.js';
 
 /**
  * Founder Home (Architecture §28) — the first real business screen.
@@ -28,6 +29,7 @@ export function DashboardPage() {
   const dashboard = useDashboard();
   const timeline = useTimeline({ limit: 5 });
   const clientDue = useClientDueReport();
+  const vendorDue = useVendorDueReport();
 
   return (
     <div className="space-y-8 p-6">
@@ -53,7 +55,37 @@ export function DashboardPage() {
         isError={clientDue.isError}
         error={clientDue.error}
       >
-        {clientDue.data && <ClientDueWidget report={clientDue.data} />}
+        {clientDue.data && (
+          <DueWidget
+            headingId="client-due-heading"
+            title="Client Due"
+            viewAllHref="/clients"
+            viewAllLabel="View all clients"
+            totalLabel="Total Client Due"
+            overdueTrendLabel="Past 15-day terms (BR-10)"
+            icon={Users}
+            report={clientDue.data}
+          />
+        )}
+      </QueryBoundary>
+
+      <QueryBoundary
+        isLoading={vendorDue.isLoading}
+        isError={vendorDue.isError}
+        error={vendorDue.error}
+      >
+        {vendorDue.data && (
+          <DueWidget
+            headingId="vendor-due-heading"
+            title="Vendor Due"
+            viewAllHref="/vendors"
+            viewAllLabel="View all vendors"
+            totalLabel="Total Vendor Due"
+            overdueTrendLabel="Founder-supplied due dates"
+            icon={Building2}
+            report={vendorDue.data}
+          />
+        )}
       </QueryBoundary>
 
       <QueryBoundary

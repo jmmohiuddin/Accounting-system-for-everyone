@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table.js';
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateInvoiceDialog } from '@/components/clients/create-invoice-dialog.js';
-import { InvoiceStatusBadge } from '@/components/clients/invoice-status-badge.js';
+import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -135,7 +135,7 @@ export function ClientDetailPage() {
                         <TableCell>{formatMoney(invoice.totalAmount)}</TableCell>
                         <TableCell>{formatMoney(invoice.outstandingAmount)}</TableCell>
                         <TableCell>
-                          <InvoiceStatusBadge status={invoice.status} overdue={invoice.overdue} />
+                          <DueStatusBadge status={invoice.status} overdue={invoice.overdue} />
                         </TableCell>
                       </TableRow>
                     ))}

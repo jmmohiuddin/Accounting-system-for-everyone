@@ -16,7 +16,7 @@ import {
   TableRow,
 } from '@/components/ui/table.js';
 import { formatMoney } from '@/lib/format-money.js';
-import { InvoiceStatusBadge } from '@/components/clients/invoice-status-badge.js';
+import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { RecordReceiptDialog } from '@/components/clients/record-receipt-dialog.js';
 import { useNotify } from '@/providers';
 
@@ -69,7 +69,7 @@ export function InvoiceDetailPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-xl font-semibold text-foreground">{invoice.invoiceNumber}</h1>
-                  <InvoiceStatusBadge status={invoice.status} overdue={invoice.overdue} />
+                  <DueStatusBadge status={invoice.status} overdue={invoice.overdue} />
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Issued {new Date(invoice.issueDate).toLocaleDateString()} — due{' '}

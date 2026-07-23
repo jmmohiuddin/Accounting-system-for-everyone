@@ -1,4 +1,5 @@
 import type { IsoDateString, MoneyString } from '../common.js';
+import type { AgingBucketDto, DueStatus } from './due-tracking.js';
 
 /** Client Due (Architecture §14.1, founder decisions 2026-07-23). V1
  * minimal scope: Clients, Invoices, Invoice Lines, Receipts only — no
@@ -31,7 +32,10 @@ export interface ReceiptDto {
   createdAt: IsoDateString;
 }
 
-export type InvoiceDueStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+/** Client Due and Vendor Due share the exact same three values (see
+ * ./due-tracking.js) — kept as a distinctly-named alias here so
+ * existing imports of `InvoiceDueStatus` from this file keep working. */
+export type InvoiceDueStatus = DueStatus;
 
 export interface InvoiceDto {
   id: string;
@@ -62,13 +66,6 @@ export interface InvoiceDto {
 export interface InvoiceWithDetailsDto extends InvoiceDto {
   lines: InvoiceLineDto[];
   receipts: ReceiptDto[];
-}
-
-export type AgingBucketLabel = 'CURRENT' | '1-30' | '31-60' | '61-90' | '90+';
-
-export interface AgingBucketDto {
-  label: AgingBucketLabel;
-  amount: MoneyString;
 }
 
 export interface ClientDueDto {

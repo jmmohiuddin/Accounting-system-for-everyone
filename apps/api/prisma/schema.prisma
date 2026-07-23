@@ -172,6 +172,8 @@ model Founder {
   reconciliationReports ReconciliationReport[]
   invoicesCreated       Invoice[] @relation("InvoiceCreator")
   receiptsRecorded      Receipt[] @relation("ReceiptRecorder")
+  billsCreated          Bill[] @relation("BillCreator")
+  paymentsRecorded      Payment[] @relation("PaymentRecorder")
 
   @@map("founders")
 }
@@ -241,6 +243,7 @@ model Account {
 
   journalLines JournalLine[]
   invoices     Invoice[]
+  bills        Bill[]
 
   @@map("accounts")
 }
@@ -270,6 +273,7 @@ model MoneyAccount {
   statementImports      StatementImport[]
   reconciliationMatches ReconciliationMatch[]
   receipts              Receipt[]
+  payments              Payment[]
 
   @@map("money_accounts")
 }
@@ -398,6 +402,11 @@ model JournalEntry {
   /// Architecture §14.1) posted atomically with — the inverse side of
   /// Receipt.journalEntryId's unique FK.
   receipt Receipt?
+
+  /// Set only when this entry is the one a Payment (Vendor Due,
+  /// Architecture §14.2) posted atomically with — the inverse side of
+  /// Payment.journalEntryId's unique FK.
+  payment Payment?
 
   @@map("journal_entries")
 }
@@ -1011,4 +1020,144 @@ model Receipt {
 
   @@index([invoiceId])
   @@map("receipts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Vendor Due (Architecture §14.2, founder decisions 2026-07-23). V1
+// minimal scope, mirroring Client Due exactly where the rules match and
+// deliberately diverging where they don't:
+//   - No VAT anywhere (Architecture has no VAT rule for vendor bills —
+//     BR-15/RV-08 are revenue-side only).
+//   - Bill.dueDate is founder-supplied, never computed — unlike
+//     Invoice.dueDate (always issueDate + 15 days, BR-10), Architecture
+//     names no fixed vendor payment term at all.
+//   - Bills carry BOTH an internal, system-assigned, gap-free
+//     `billNumber` (Trigger 9, symmetric with Invoice's BR-05
+//     numbering) AND a free-text `vendorReferenceNumber` — the vendor's
+//     own invoice/reference number as printed on their bill, never
+//     validated or auto-assigned.
+//
+// A Bill is pure due-tracking metadata and never posts to the ledger
+// itself, same as an Invoice — a Payment is the only place money
+// moves, atomically with its journal entry (founder decision
+// 2026-07-23, identical requirement to Receipt). Vendor Due/aging/
+// overdue are computed live via the shared services/due-tracking/
+// module — the exact same due/status/bucket logic Client Due uses,
+// never a second implementation (founder decision 2026-07-23: "Extract
+// only the genuinely shared infrastructure: Due calculation, Aging
+// calculation... Keep repositories, CRUD services and UnitOfWork
+// separate").
+// ─────────────────────────────────────────────────────────────
+
+// Bill number counter (founder decision 2026-07-23: same gap-free
+// numbering discipline as Invoices, even though no BR-05-style rule
+// names bills specifically) — its own independent counter, same
+// reasoning as InvoiceNumberCounter: sharing one counter across
+// journal entries/invoices/bills would leak each series' volume into
+// the others.
+model BillNumberCounter {
+  year         Int @id
+  lastSequence Int @default(0) @map("last_sequence")
+
+  @@map("bill_number_counters")
+}
+
+model Vendor {
+  id          String  @id @db.Uuid
+  name        String
+  contactInfo String? @map("contact_info")
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  bills Bill[]
+
+  @@map("vendors")
+}
+
+model Bill {
+  id       String @id @db.Uuid
+  vendorId String @map("vendor_id") @db.Uuid
+  vendor   Vendor @relation(fields: [vendorId], references: [id])
+
+  /// Internal, sequential, human-readable (BILL-2026-000001) — assigned
+  /// by Trigger 9, never supplied by application code. Same
+  /// `@default("")` Prisma-satisfying placeholder pattern as
+  /// Invoice.invoiceNumber/JournalEntry.referenceNumber.
+  billNumber String @unique @default("") @map("bill_number")
+
+  /// The vendor's OWN invoice/reference number, exactly as printed on
+  /// their bill — free text, founder-supplied, never validated or
+  /// auto-assigned (founder decision 2026-07-23).
+  vendorReferenceNumber String? @map("vendor_reference_number")
+
+  billDate DateTime @map("bill_date") @db.Date
+  /// Founder-supplied, never computed (founder decision 2026-07-23:
+  /// "Bills use a founder-supplied due date. Do not assume a default
+  /// payment term.") — the one deliberate divergence from
+  /// Invoice.dueDate's BR-10 auto-computation.
+  dueDate DateTime @map("due_date") @db.Date
+
+  /// The expense category every Payment against this bill posts to —
+  /// chosen once at bill creation, same "one category per bill, not per
+  /// line" scope as Invoice.revenueAccountId.
+  categoryAccountId String  @map("category_account_id") @db.Uuid
+  categoryAccount   Account @relation(fields: [categoryAccountId], references: [id])
+
+  /// Sum of bill_lines. No VAT fields at all — see this section's own
+  /// header comment.
+  subtotal Decimal @db.Decimal(18, 2)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("BillCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lines    BillLine[]
+  payments Payment[]
+
+  @@index([vendorId])
+  @@map("bills")
+}
+
+model BillLine {
+  id          String  @id @db.Uuid
+  billId      String  @map("bill_id") @db.Uuid
+  bill        Bill    @relation(fields: [billId], references: [id])
+  description String
+  amount      Decimal @db.Decimal(18, 2)
+
+  @@map("bill_lines")
+}
+
+/// The one place a Vendor Due payment actually moves money. Always
+/// created together with its journal entry, in the same database
+/// transaction (founder decision 2026-07-23) — `journalEntryId` is
+/// mandatory and unique, identical discipline to Receipt.journalEntryId.
+model Payment {
+  id     String @id @db.Uuid
+  billId String @map("bill_id") @db.Uuid
+  bill   Bill   @relation(fields: [billId], references: [id])
+
+  /// Amount actually paid out of the Money Account this payment names.
+  /// No gateway-fee tracking in V1, same deferred scope as Receipt
+  /// (founder decision 2026-07-23).
+  amount Decimal @db.Decimal(18, 2)
+
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  paidDate DateTime @map("paid_date") @db.Date
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("PaymentRecorder", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([billId])
+  @@map("payments")
 }

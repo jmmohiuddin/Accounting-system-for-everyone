@@ -211,6 +211,48 @@ export interface ClientReceiptRecordedPayload {
   recordedByFounderId: string;
 }
 
+/** Vendor Due (Architecture §14.2, founder decisions 2026-07-23). Same
+ * shape as Client Due's own events, mirrored — added to the Audit
+ * Trail's chain subscriber allowlist, reusing existing infrastructure. */
+export interface VendorCreatedPayload {
+  vendorId: string;
+  name: string;
+}
+
+export interface VendorUpdatedPayload {
+  vendorId: string;
+  name: string;
+}
+
+export interface VendorArchivedPayload {
+  vendorId: string;
+}
+
+export interface BillCreatedPayload {
+  billId: string;
+  billNumber: string;
+  vendorId: string;
+  createdByFounderId: string;
+}
+
+export interface BillArchivedPayload {
+  billId: string;
+}
+
+/** Fired alongside `journal.posted` for the same entry — recordPayment
+ * uses JournalPostingService.postWithinTransaction (never the public
+ * post()), so it owns publishing its own post-commit events, same as
+ * journal.reverse() and client.receiptRecorded already do for their own
+ * composed writes. */
+export interface VendorPaymentRecordedPayload {
+  paymentId: string;
+  billId: string;
+  vendorId: string;
+  journalEntryId: string;
+  amount: string;
+  recordedByFounderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -241,6 +283,12 @@ export interface EventPayloadMap {
   'invoice.created': InvoiceCreatedPayload;
   'invoice.archived': InvoiceArchivedPayload;
   'client.receiptRecorded': ClientReceiptRecordedPayload;
+  'vendor.created': VendorCreatedPayload;
+  'vendor.updated': VendorUpdatedPayload;
+  'vendor.archived': VendorArchivedPayload;
+  'bill.created': BillCreatedPayload;
+  'bill.archived': BillArchivedPayload;
+  'vendor.paymentRecorded': VendorPaymentRecordedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

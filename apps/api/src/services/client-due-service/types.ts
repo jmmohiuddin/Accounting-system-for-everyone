@@ -1,4 +1,5 @@
 import type { Client, Invoice, InvoiceLine, Prisma, Receipt } from '@prisma/client';
+import type { AgingBucket, DueStatus } from '../due-tracking/types.js';
 
 export interface CreateClientInput {
   name: string;
@@ -37,7 +38,12 @@ export interface RecordReceiptInput {
   receivedDate?: Date;
 }
 
-export type InvoiceDueStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID';
+/** The shared due-tracking module (services/due-tracking/) owns the
+ * DueStatus/AgingBucketLabel/AgingBucket definitions — Client Due and
+ * Vendor Due both use the exact same three values and bucket labels
+ * (founder decision 2026-07-23: due/aging calculation is genuinely
+ * shared infrastructure). */
+export type InvoiceDueStatus = DueStatus;
 
 export interface InvoiceDue {
   invoice: Invoice;
@@ -58,13 +64,6 @@ export interface ClientDue {
   client: Client;
   totalDue: Prisma.Decimal;
   invoices: InvoiceDue[];
-}
-
-export type AgingBucketLabel = 'CURRENT' | '1-30' | '31-60' | '61-90' | '90+';
-
-export interface AgingBucket {
-  label: AgingBucketLabel;
-  amount: Prisma.Decimal;
 }
 
 export interface ClientDueReport {

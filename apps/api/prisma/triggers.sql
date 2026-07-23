@@ -34,6 +34,14 @@
 --                                        independent counter so invoice
 --                                        numbering never shares sequence
 --                                        state with journal entries)
+--   Trigger 9 — Bill Number Assignment (founder decision 2026-07-23, added
+--                                        for Vendor Due; identical pattern
+--                                        to Trigger 8, its own independent
+--                                        counter — distinct from the
+--                                        vendor's own external reference
+--                                        number, which is plain founder-
+--                                        supplied text, never trigger-
+--                                        assigned)
 -- Triggers 1 and 5 are not optional extras — journal balance and
 -- immutability enforcement are pre-existing Architecture promises (§31
 -- Integrity Mechanics: "journal balance enforced at commit," "posted rows
@@ -428,3 +436,47 @@ CREATE TRIGGER trg_8_invoice_number
   BEFORE INSERT ON invoices
   FOR EACH ROW
   EXECUTE FUNCTION assign_invoice_number();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 9 — Bill Number Assignment (founder decision 2026-07-23, Vendor
+-- Due, Architecture §14.2)
+-- Identical shape to Trigger 8 (Invoice Number Assignment): a plain
+-- counter table (bill_number_counters), not a Postgres SEQUENCE object,
+-- updated inside the SAME transaction as the bill INSERT so numbering
+-- stays gap-free even under concurrent inserts. Its own independent
+-- counter -- journal entries, invoices, and bills are numbered on three
+-- entirely separate scales (JE-YYYY-NNNNNN, INV-YYYY-NNNNNN,
+-- BILL-YYYY-NNNNNN); sharing any one counter would leak that series'
+-- volume into the others. This is distinct from bills.vendor_reference_
+-- number, which is plain founder-supplied text (the vendor's own
+-- invoice number) and is never touched by this trigger.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- bill_number_counters is already created by Prisma's own migration
+-- (the BillNumberCounter model in schema.prisma) before this trigger
+-- SQL is pasted in -- no CREATE TABLE needed here.
+
+CREATE OR REPLACE FUNCTION assign_bill_number()
+RETURNS TRIGGER AS $$
+DECLARE
+  bill_year INT;
+  next_seq INT;
+BEGIN
+  bill_year := EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'UTC'));
+
+  INSERT INTO bill_number_counters (year, last_sequence)
+    VALUES (bill_year, 1)
+    ON CONFLICT (year) DO UPDATE
+      SET last_sequence = bill_number_counters.last_sequence + 1
+    RETURNING last_sequence INTO next_seq;
+
+  NEW.bill_number := 'BILL-' || bill_year::text || '-' || LPAD(next_seq::text, 6, '0');
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_9_bill_number
+  BEFORE INSERT ON bills
+  FOR EACH ROW
+  EXECUTE FUNCTION assign_bill_number();

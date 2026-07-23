@@ -7,14 +7,17 @@ import type {
   DashboardDto,
   PaginatedResponseDto,
   TimelineEntryDto,
+  VendorDueReportDto,
 } from '@nfos/shared';
 import { DashboardPage } from './dashboard-page.js';
 
-const { getDashboardMock, getTimelineMock, getClientDueReportMock } = vi.hoisted(() => ({
-  getDashboardMock: vi.fn(),
-  getTimelineMock: vi.fn(),
-  getClientDueReportMock: vi.fn(),
-}));
+const { getDashboardMock, getTimelineMock, getClientDueReportMock, getVendorDueReportMock } =
+  vi.hoisted(() => ({
+    getDashboardMock: vi.fn(),
+    getTimelineMock: vi.fn(),
+    getClientDueReportMock: vi.fn(),
+    getVendorDueReportMock: vi.fn(),
+  }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
@@ -22,6 +25,7 @@ vi.mock('@/api', async () => {
     dashboardApi: { getDashboard: getDashboardMock },
     timelineApi: { getTimeline: getTimelineMock },
     clientDueApi: { getClientDueReport: getClientDueReportMock },
+    vendorDueApi: { getVendorDueReport: getVendorDueReportMock },
   };
 });
 
@@ -37,6 +41,21 @@ function clientDueReport(): ClientDueReportDto {
       { label: '90+', amount: '0.00' },
     ],
     clients: [],
+  };
+}
+
+function vendorDueReport(): VendorDueReportDto {
+  return {
+    companyTotalDue: '0.00',
+    overdueTotal: '0.00',
+    aging: [
+      { label: 'CURRENT', amount: '0.00' },
+      { label: '1-30', amount: '0.00' },
+      { label: '31-60', amount: '0.00' },
+      { label: '61-90', amount: '0.00' },
+      { label: '90+', amount: '0.00' },
+    ],
+    vendors: [],
   };
 }
 
@@ -83,6 +102,7 @@ describe('DashboardPage', () => {
   it('renders both sections once both reads succeed', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
+    getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getTimelineMock.mockResolvedValue(
       timelinePage([
         {
@@ -104,11 +124,13 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Abul Bashar Maruf')).toBeInTheDocument();
     expect(screen.getByText('Not enough history yet')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('Capital invested')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Vendor Due')).toBeInTheDocument());
   });
 
   it('the two sections load and fail independently', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
+    getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getTimelineMock.mockRejectedValue(new Error('boom'));
 
     renderPage();
@@ -130,6 +152,7 @@ describe('DashboardPage', () => {
       runway: { liquidBalance: '0.00', avgMonthlyExpense: '0.00', runwayMonths: null },
     } satisfies DashboardDto);
     getClientDueReportMock.mockResolvedValue(clientDueReport());
+    getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getTimelineMock.mockResolvedValue(timelinePage([]));
 
     renderPage();

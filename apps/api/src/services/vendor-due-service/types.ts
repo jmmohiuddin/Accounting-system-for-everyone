@@ -1,0 +1,120 @@
+import type { Bill, BillLine, Payment, Prisma, Vendor } from '@prisma/client';
+import type { AgingBucket, DueStatus } from '../due-tracking/types.js';
+
+export interface CreateVendorInput {
+  name: string;
+  contactInfo?: string;
+}
+
+export interface UpdateVendorInput {
+  name?: string;
+  contactInfo?: string;
+}
+
+export interface CreateBillLineInput {
+  description: string;
+  amount: string;
+}
+
+export interface CreateBillInput {
+  vendorId: string;
+  categoryAccountCode: string;
+  createdByFounderId: string;
+  /** Defaults to today. */
+  billDate?: Date;
+  /** Mandatory, founder-supplied — never defaulted or computed (founder
+   * decision 2026-07-23: "Bills use a founder-supplied due date. Do not
+   * assume a default payment term." — unlike Invoice.dueDate, which is
+   * always issueDate + 15 days, BR-10). */
+  dueDate: Date;
+  /** The vendor's own invoice/reference number, exactly as printed on
+   * their bill — free text, never validated (founder decision
+   * 2026-07-23). */
+  vendorReferenceNumber?: string;
+  lines: CreateBillLineInput[];
+}
+
+export interface RecordPaymentInput {
+  billId: string;
+  amount: string;
+  moneyAccountId: string;
+  createdByFounderId: string;
+  /** Defaults to today. */
+  paidDate?: Date;
+}
+
+/** The shared due-tracking module (services/due-tracking/) owns the
+ * DueStatus/AgingBucketLabel/AgingBucket definitions — Client Due and
+ * Vendor Due both use the exact same three values and bucket labels
+ * (founder decision 2026-07-23: due/aging calculation is genuinely
+ * shared infrastructure). */
+export type BillDueStatus = DueStatus;
+
+export interface BillDue {
+  bill: Bill;
+  totalAmount: Prisma.Decimal;
+  totalPaid: Prisma.Decimal;
+  outstandingAmount: Prisma.Decimal;
+  status: BillDueStatus;
+  /** True only when outstandingAmount > 0 AND past dueDate. */
+  overdue: boolean;
+}
+
+export interface BillWithDue extends BillDue {
+  lines: BillLine[];
+  payments: Payment[];
+}
+
+export interface VendorDue {
+  vendor: Vendor;
+  totalDue: Prisma.Decimal;
+  bills: BillDue[];
+}
+
+export interface VendorDueReport {
+  companyTotalDue: Prisma.Decimal;
+  overdueTotal: Prisma.Decimal;
+  aging: AgingBucket[];
+  vendors: VendorDue[];
+}
+
+export interface BillListFilter {
+  vendorId?: string;
+  includeArchived?: boolean;
+}
+
+/**
+ * Vendor Due (Architecture §14.2). V1 minimal scope, mirroring Client
+ * Due exactly where the rules match: no VAT/withholding model anywhere
+ * (founder decision 2026-07-23 — bills carry no VAT at all, unlike
+ * Invoices), Bill.dueDate is always founder-supplied (no BR-10-style
+ * fixed term exists for bills), and a Bill carries both an internal
+ * system-assigned billNumber AND a free-text vendorReferenceNumber.
+ * Every due/aging/overdue figure is computed live on every call, never
+ * stored, via the same shared services/due-tracking/ module Client Due
+ * uses (founder decision 2026-07-23: "Extract only the genuinely shared
+ * infrastructure: Due calculation, Aging calculation... Keep
+ * repositories, CRUD services and UnitOfWork separate").
+ */
+export interface VendorDueService {
+  createVendor(input: CreateVendorInput): Promise<Vendor>;
+  listVendors(includeArchived?: boolean): Promise<Vendor[]>;
+  /** Throws NotFoundError when no such Vendor exists. */
+  getVendor(id: string): Promise<Vendor>;
+  updateVendor(id: string, input: UpdateVendorInput): Promise<Vendor>;
+  archiveVendor(id: string): Promise<void>;
+
+  createBill(input: CreateBillInput): Promise<BillWithDue>;
+  listBills(filter?: BillListFilter): Promise<BillDue[]>;
+  /** Throws NotFoundError when no such Bill exists. */
+  getBill(id: string): Promise<BillWithDue>;
+  archiveBill(id: string): Promise<void>;
+
+  /** Atomic: creates the payment AND posts its journal entry in one
+   * database transaction (founder decision 2026-07-23). Unlike a
+   * Receipt, this is an outflow — subject to the Two-Check Rule/BR-19,
+   * so this can legitimately reject with an insufficient-funds error. */
+  recordPayment(input: RecordPaymentInput): Promise<Payment>;
+
+  getVendorDueReport(): Promise<VendorDueReport>;
+}

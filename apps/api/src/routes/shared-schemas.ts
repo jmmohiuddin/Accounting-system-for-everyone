@@ -322,6 +322,72 @@ export const ClientDueReportDtoSchema = z.object({
   clients: z.array(ClientDueDtoSchema),
 });
 
+// ── Vendor Due (Architecture §14.2, founder decisions 2026-07-23) ──────
+
+export const VendorDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  contactInfo: z.string().nullable(),
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+export const BillLineDtoSchema = z.object({
+  id: UuidString,
+  description: z.string(),
+  amount: MoneyString,
+});
+
+export const PaymentDtoSchema = z.object({
+  id: UuidString,
+  billId: UuidString,
+  amount: MoneyString,
+  moneyAccountId: UuidString,
+  paidDate: IsoDateString,
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+const BillDueStatusSchema = z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID']);
+
+export const BillDtoSchema = z.object({
+  id: UuidString,
+  vendorId: UuidString,
+  billNumber: z.string(),
+  vendorReferenceNumber: z.string().nullable(),
+  billDate: IsoDateString,
+  dueDate: IsoDateString,
+  categoryAccountId: UuidString,
+  subtotal: MoneyString,
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+  totalAmount: MoneyString,
+  totalPaid: MoneyString,
+  outstandingAmount: MoneyString,
+  status: BillDueStatusSchema,
+  overdue: z.boolean(),
+});
+
+export const BillWithDetailsDtoSchema = BillDtoSchema.extend({
+  lines: z.array(BillLineDtoSchema),
+  payments: z.array(PaymentDtoSchema),
+});
+
+export const VendorDueDtoSchema = z.object({
+  vendor: VendorDtoSchema,
+  totalDue: MoneyString,
+  bills: z.array(BillDtoSchema),
+});
+
+export const VendorDueReportDtoSchema = z.object({
+  companyTotalDue: MoneyString,
+  overdueTotal: MoneyString,
+  aging: z.array(AgingBucketDtoSchema),
+  vendors: z.array(VendorDueDtoSchema),
+});
+
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */
 export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });

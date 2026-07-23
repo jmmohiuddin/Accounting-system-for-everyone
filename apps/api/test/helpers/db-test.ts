@@ -275,3 +275,45 @@ export async function insertInvoice(
     },
   });
 }
+
+// ── Vendor Due (Architecture §14.2) — vendors/bills are never seeded
+//    (real vendor names are founder-provided), same convention as
+//    Clients/Invoices above. ──────────────────────────────────────────
+
+export async function createTestVendor(tx: Prisma.TransactionClient, opts: { name?: string } = {}) {
+  return tx.vendor.create({
+    data: { id: generateId(), name: opts.name ?? 'Test Vendor' },
+  });
+}
+
+/** Low-level, minimal-field bill insert — for trigger tests that want
+ * precise control over exactly what gets inserted (mirrors
+ * insertInvoice above). Service-level tests use VendorDueService
+ * instead. Bill.dueDate is always caller-supplied here, never defaulted
+ * to an offset from billDate — unlike Invoice, a Bill has no BR-10-style
+ * fixed term (founder decision 2026-07-23). */
+export async function insertBill(
+  client: Prisma.TransactionClient,
+  params: {
+    vendorId: string;
+    categoryAccountId: string;
+    createdByFounderId: string;
+    billDate?: Date;
+    dueDate: Date;
+    subtotal?: string | number;
+    vendorReferenceNumber?: string;
+  },
+) {
+  return client.bill.create({
+    data: {
+      id: generateId(),
+      vendorId: params.vendorId,
+      categoryAccountId: params.categoryAccountId,
+      createdByFounderId: params.createdByFounderId,
+      billDate: params.billDate ?? new Date(),
+      dueDate: params.dueDate,
+      subtotal: params.subtotal ?? '1000.00',
+      vendorReferenceNumber: params.vendorReferenceNumber,
+    },
+  });
+}

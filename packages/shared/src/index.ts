@@ -23,4 +23,6 @@ export * from './dto/dashboard.js';
 export * from './dto/tag.js';
 export * from './dto/audit-event.js';
 export * from './dto/reconciliation.js';
+export * from './dto/due-tracking.js';
 export * from './dto/client-due.js';
+export * from './dto/vendor-due.js';
