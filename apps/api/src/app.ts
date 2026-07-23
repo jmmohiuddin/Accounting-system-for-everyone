@@ -17,6 +17,7 @@ import websocketPlugin from './plugins/websocket.js';
 import accountRoutes from './routes/accounts.js';
 import auditEventRoutes from './routes/audit-events.js';
 import authRoutes from './routes/auth.js';
+import clientDueRoutes from './routes/client-due.js';
 import dashboardRoutes from './routes/dashboard.js';
 import financialRoutes from './routes/financial.js';
 import founderRoutes from './routes/founders.js';
@@ -81,6 +82,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(tagRoutes, { prefix: '/api/v1' });
   await app.register(auditEventRoutes, { prefix: '/api/v1' });
   await app.register(reconciliationRoutes, { prefix: '/api/v1' });
+  await app.register(clientDueRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

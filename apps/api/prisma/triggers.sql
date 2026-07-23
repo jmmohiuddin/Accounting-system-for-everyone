@@ -28,6 +28,12 @@
 --                                        for the Audit Trail Hash Chain
 --                                        module, not part of the original
 --                                        Phase 1A set above)
+--   Trigger 8 — Invoice Number Assignment (BR-05 — new, 2026-07-23, added
+--                                        for Client Due; same exact
+--                                        pattern as Trigger 6, its own
+--                                        independent counter so invoice
+--                                        numbering never shares sequence
+--                                        state with journal entries)
 -- Triggers 1 and 5 are not optional extras — journal balance and
 -- immutability enforcement are pre-existing Architecture promises (§31
 -- Integrity Mechanics: "journal balance enforced at commit," "posted rows
@@ -379,3 +385,46 @@ CREATE TRIGGER trg_7_immutable_audit_events
   BEFORE UPDATE OR DELETE ON audit_events
   FOR EACH ROW
   EXECUTE FUNCTION prevent_audit_event_mutation();
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- TRIGGER 8 — Invoice Number Assignment (Architecture BR-05, founder
+-- decision 2026-07-23)
+-- Identical shape to Trigger 6 (Reference Number Assignment): a plain
+-- counter table (invoice_number_counters), not a Postgres SEQUENCE
+-- object, updated inside the SAME transaction as the invoice INSERT so
+-- numbering stays gap-free even under concurrent inserts and an aborted
+-- transaction never consumes a number. Deliberately its own counter,
+-- independent of reference_number_counters -- journal entries and
+-- invoices are numbered on entirely separate scales (JE-YYYY-NNNNNN vs
+-- INV-YYYY-NNNNNN); sharing one counter would make each series leak the
+-- other's volume.
+-- ═══════════════════════════════════════════════════════════════════════
+
+-- invoice_number_counters is already created by Prisma's own migration
+-- (the InvoiceNumberCounter model in schema.prisma) before this trigger
+-- SQL is pasted in -- no CREATE TABLE needed here.
+
+CREATE OR REPLACE FUNCTION assign_invoice_number()
+RETURNS TRIGGER AS $$
+DECLARE
+  inv_year INT;
+  next_seq INT;
+BEGIN
+  inv_year := EXTRACT(YEAR FROM (NOW() AT TIME ZONE 'UTC'));
+
+  INSERT INTO invoice_number_counters (year, last_sequence)
+    VALUES (inv_year, 1)
+    ON CONFLICT (year) DO UPDATE
+      SET last_sequence = invoice_number_counters.last_sequence + 1
+    RETURNING last_sequence INTO next_seq;
+
+  NEW.invoice_number := 'INV-' || inv_year::text || '-' || LPAD(next_seq::text, 6, '0');
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_8_invoice_number
+  BEFORE INSERT ON invoices
+  FOR EACH ROW
+  EXECUTE FUNCTION assign_invoice_number();

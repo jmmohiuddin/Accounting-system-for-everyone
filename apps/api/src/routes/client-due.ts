@@ -1,0 +1,278 @@
+import type { FastifyInstance } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
+import { z } from 'zod';
+import {
+  toClientDto,
+  toClientDueReportDto,
+  toInvoiceDto,
+  toInvoiceWithDetailsDto,
+  toReceiptDto,
+} from '../api-contracts/client-due.js';
+import { clientDueService } from '../services/client-due-service/client-due.service.js';
+import {
+  ClientDtoSchema,
+  ClientDueReportDtoSchema,
+  InvoiceDtoSchema,
+  InvoiceWithDetailsDtoSchema,
+  ReceiptDtoSchema,
+  UuidString,
+} from './shared-schemas.js';
+
+/**
+ * Client Due endpoints (Architecture §14.1, founder decisions
+ * 2026-07-23). Controller responsibilities only — every RULE (VAT
+ * computation, invoice numbering, due/aging/overdue, the atomic
+ * receipt-plus-journal write) lives in ClientDueService.
+ */
+
+const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
+const DecimalString = z.string().regex(/^\d+(\.\d{1,2})?$/, 'Expected a positive decimal amount');
+
+function toUtcDate(dateOnly: string): Date {
+  return new Date(`${dateOnly}T00:00:00.000Z`);
+}
+
+const CreateClientBody = z.object({
+  name: z.string().min(1),
+  contactInfo: z.string().optional(),
+});
+
+const UpdateClientBody = z.object({
+  name: z.string().min(1).optional(),
+  contactInfo: z.string().optional(),
+});
+
+const CreateInvoiceBody = z.object({
+  clientId: UuidString,
+  revenueAccountCode: z.string().min(1),
+  issueDate: DateOnly.optional(),
+  vatExempt: z.boolean(),
+  vatExemptReason: z.string().optional(),
+  lines: z.array(z.object({ description: z.string().min(1), amount: DecimalString })).min(1),
+});
+
+const RecordReceiptBody = z.object({
+  amount: DecimalString,
+  moneyAccountId: UuidString,
+  receivedDate: DateOnly.optional(),
+});
+
+export default async function clientDueRoutes(app: FastifyInstance) {
+  const r = app.withTypeProvider<ZodTypeProvider>();
+
+  r.post(
+    '/clients',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Create a Client',
+        security: [{ bearerAuth: [] }],
+        body: CreateClientBody,
+        response: { 201: ClientDtoSchema },
+      },
+    },
+    async (request, reply) => {
+      const client = await clientDueService.createClient(request.body);
+      return reply.status(201).send(toClientDto(client));
+    },
+  );
+
+  r.get(
+    '/clients',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'List every Client',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({ includeArchived: z.coerce.boolean().optional() }),
+        response: { 200: z.array(ClientDtoSchema) },
+      },
+    },
+    async (request) => {
+      const clients = await clientDueService.listClients(request.query.includeArchived);
+      return clients.map(toClientDto);
+    },
+  );
+
+  r.get(
+    '/clients/:id',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Get one Client',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        response: { 200: ClientDtoSchema },
+      },
+    },
+    async (request) => {
+      const client = await clientDueService.getClient(request.params.id);
+      return toClientDto(client);
+    },
+  );
+
+  r.patch(
+    '/clients/:id',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: "Update a Client's name/contact info",
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        body: UpdateClientBody,
+        response: { 200: ClientDtoSchema },
+      },
+    },
+    async (request) => {
+      const client = await clientDueService.updateClient(request.params.id, request.body);
+      return toClientDto(client);
+    },
+  );
+
+  r.post(
+    '/clients/:id/archive',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Archive a Client (DL-01 soft-delete)',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        response: { 204: z.void() },
+      },
+    },
+    async (request, reply) => {
+      await clientDueService.archiveClient(request.params.id);
+      return reply.status(204).send();
+    },
+  );
+
+  r.post(
+    '/invoices',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Create an Invoice (BR-05 numbering, BR-10 due date, BR-15 VAT)',
+        security: [{ bearerAuth: [] }],
+        body: CreateInvoiceBody,
+        response: { 201: InvoiceWithDetailsDtoSchema },
+      },
+    },
+    async (request, reply) => {
+      const invoice = await clientDueService.createInvoice({
+        clientId: request.body.clientId,
+        revenueAccountCode: request.body.revenueAccountCode,
+        issueDate: request.body.issueDate ? toUtcDate(request.body.issueDate) : undefined,
+        vatExempt: request.body.vatExempt,
+        vatExemptReason: request.body.vatExemptReason,
+        lines: request.body.lines,
+        createdByFounderId: request.user.founderId,
+      });
+      return reply.status(201).send(toInvoiceWithDetailsDto(invoice));
+    },
+  );
+
+  r.get(
+    '/invoices',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'List invoices, each with its live-computed due/aging/overdue status',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({
+          clientId: UuidString.optional(),
+          includeArchived: z.coerce.boolean().optional(),
+        }),
+        response: { 200: z.array(InvoiceDtoSchema) },
+      },
+    },
+    async (request) => {
+      const dues = await clientDueService.listInvoices(request.query);
+      return dues.map(toInvoiceDto);
+    },
+  );
+
+  r.get(
+    '/invoices/:id',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Get one Invoice with its lines and receipts',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        response: { 200: InvoiceWithDetailsDtoSchema },
+      },
+    },
+    async (request) => {
+      const invoice = await clientDueService.getInvoice(request.params.id);
+      return toInvoiceWithDetailsDto(invoice);
+    },
+  );
+
+  r.post(
+    '/invoices/:id/archive',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Archive an Invoice (DL-01 soft-delete)',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        response: { 204: z.void() },
+      },
+    },
+    async (request, reply) => {
+      await clientDueService.archiveInvoice(request.params.id);
+      return reply.status(204).send();
+    },
+  );
+
+  r.post(
+    '/invoices/:id/receipts',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Record a Receipt — atomically posts its journal entry too',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        body: RecordReceiptBody,
+        response: { 201: ReceiptDtoSchema },
+      },
+    },
+    async (request, reply) => {
+      const receipt = await clientDueService.recordReceipt({
+        invoiceId: request.params.id,
+        amount: request.body.amount,
+        moneyAccountId: request.body.moneyAccountId,
+        receivedDate: request.body.receivedDate ? toUtcDate(request.body.receivedDate) : undefined,
+        createdByFounderId: request.user.founderId,
+      });
+      return reply.status(201).send(toReceiptDto(receipt));
+    },
+  );
+
+  r.get(
+    '/client-due',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary: 'Company-wide Client Due report — per client, aging buckets, overdue total',
+        security: [{ bearerAuth: [] }],
+        response: { 200: ClientDueReportDtoSchema },
+      },
+    },
+    async () => {
+      const report = await clientDueService.getClientDueReport();
+      return toClientDueReportDto(report);
+    },
+  );
+}

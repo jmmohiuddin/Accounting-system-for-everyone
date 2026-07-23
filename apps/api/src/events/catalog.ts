@@ -169,6 +169,48 @@ export interface ReconciliationReopenedPayload {
   reopenedByFounderId: string;
 }
 
+/** Client Due (Architecture §14.1, founder decisions 2026-07-23). Added
+ * to the Audit Trail's chain subscriber allowlist, same as every prior
+ * module's events — reusing existing infrastructure, never a parallel
+ * audit mechanism. */
+export interface ClientCreatedPayload {
+  clientId: string;
+  name: string;
+}
+
+export interface ClientUpdatedPayload {
+  clientId: string;
+  name: string;
+}
+
+export interface ClientArchivedPayload {
+  clientId: string;
+}
+
+export interface InvoiceCreatedPayload {
+  invoiceId: string;
+  invoiceNumber: string;
+  clientId: string;
+  createdByFounderId: string;
+}
+
+export interface InvoiceArchivedPayload {
+  invoiceId: string;
+}
+
+/** Fired alongside `journal.posted` for the same entry — recordReceipt
+ * uses JournalPostingService.postWithinTransaction (never the public
+ * post()), so it owns publishing its own post-commit events, same as
+ * journal.reverse() already does for its own composed write. */
+export interface ClientReceiptRecordedPayload {
+  receiptId: string;
+  invoiceId: string;
+  clientId: string;
+  journalEntryId: string;
+  amount: string;
+  recordedByFounderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -193,6 +235,12 @@ export interface EventPayloadMap {
   'reconciliation.matchResolved': ReconciliationMatchResolvedPayload;
   'reconciliation.completed': ReconciliationCompletedPayload;
   'reconciliation.reopened': ReconciliationReopenedPayload;
+  'client.created': ClientCreatedPayload;
+  'client.updated': ClientUpdatedPayload;
+  'client.archived': ClientArchivedPayload;
+  'invoice.created': InvoiceCreatedPayload;
+  'invoice.archived': InvoiceArchivedPayload;
+  'client.receiptRecorded': ClientReceiptRecordedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

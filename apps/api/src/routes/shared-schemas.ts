@@ -247,6 +247,81 @@ export const ImportStatementResultDtoSchema = z.object({
   outstanding: z.number().int(),
 });
 
+// ── Client Due (Architecture §14.1, founder decisions 2026-07-23) ──────
+
+export const ClientDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  contactInfo: z.string().nullable(),
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+export const InvoiceLineDtoSchema = z.object({
+  id: UuidString,
+  description: z.string(),
+  amount: MoneyString,
+});
+
+export const ReceiptDtoSchema = z.object({
+  id: UuidString,
+  invoiceId: UuidString,
+  amount: MoneyString,
+  moneyAccountId: UuidString,
+  receivedDate: IsoDateString,
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+const InvoiceDueStatusSchema = z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID']);
+
+export const InvoiceDtoSchema = z.object({
+  id: UuidString,
+  clientId: UuidString,
+  invoiceNumber: z.string(),
+  issueDate: IsoDateString,
+  dueDate: IsoDateString,
+  revenueAccountId: UuidString,
+  subtotal: MoneyString,
+  vatExempt: z.boolean(),
+  vatExemptReason: z.string().nullable(),
+  vatAmount: MoneyString,
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+  totalAmount: MoneyString,
+  totalReceived: MoneyString,
+  outstandingAmount: MoneyString,
+  status: InvoiceDueStatusSchema,
+  overdue: z.boolean(),
+});
+
+export const InvoiceWithDetailsDtoSchema = InvoiceDtoSchema.extend({
+  lines: z.array(InvoiceLineDtoSchema),
+  receipts: z.array(ReceiptDtoSchema),
+});
+
+const AgingBucketLabelSchema = z.enum(['CURRENT', '1-30', '31-60', '61-90', '90+']);
+
+export const AgingBucketDtoSchema = z.object({
+  label: AgingBucketLabelSchema,
+  amount: MoneyString,
+});
+
+export const ClientDueDtoSchema = z.object({
+  client: ClientDtoSchema,
+  totalDue: MoneyString,
+  invoices: z.array(InvoiceDtoSchema),
+});
+
+export const ClientDueReportDtoSchema = z.object({
+  companyTotalDue: MoneyString,
+  overdueTotal: MoneyString,
+  aging: z.array(AgingBucketDtoSchema),
+  clients: z.array(ClientDueDtoSchema),
+});
+
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */
 export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
   return z.object({ items: z.array(item), nextCursor: z.string().nullable() });

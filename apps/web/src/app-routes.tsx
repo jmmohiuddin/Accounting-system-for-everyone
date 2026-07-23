@@ -4,9 +4,12 @@ import { AppShell } from '@/components/app-shell.js';
 import { AccountDetailPage } from '@/pages/account-detail-page.js';
 import { AuditTrailPage } from '@/pages/audit-trail-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
+import { ClientDetailPage } from '@/pages/client-detail-page.js';
+import { ClientsPage } from '@/pages/clients-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
 import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
 import { FounderSettingsPage } from '@/pages/founder-settings-page.js';
+import { InvoiceDetailPage } from '@/pages/invoice-detail-page.js';
 import { JournalPage } from '@/pages/journal-page.js';
 import { JournalDetailPage } from '@/pages/journal-detail-page.js';
 import { JournalNewEntryPage } from '@/pages/journal-new-entry-page.js';
@@ -52,6 +55,9 @@ export function AppRoutes() {
           <Route path="reconciliation" element={<ReconciliationPage />} />
           <Route path="reconciliation/:id" element={<ReconciliationWorkspacePage />} />
           <Route path="reconciliation/:id/report" element={<ReconciliationReportPage />} />
+          <Route path="clients" element={<ClientsPage />} />
+          <Route path="clients/:id" element={<ClientDetailPage />} />
+          <Route path="invoices/:id" element={<InvoiceDetailPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>

@@ -1,5 +1,6 @@
 import type { JournalEntryType, Prisma } from '@prisma/client';
 import type { JournalEntryWithLines } from '../../repositories/journal-repository/types.js';
+import type { JournalWriteContext } from '../../repositories/journal-unit-of-work/types.js';
 
 export type { JournalEntryWithLines };
 
@@ -57,4 +58,21 @@ export interface ReversalResult {
 export interface JournalPostingService {
   post(input: PostJournalEntryInput): Promise<JournalEntryWithLines>;
   reverse(input: ReverseJournalEntryInput): Promise<ReversalResult>;
+  /**
+   * For a caller that must combine a journal post with another write in
+   * the SAME atomic database transaction — `reverse()` above uses this
+   * internally (original + linked allocation reversal, BR-26); Client Due
+   * Service's Receipt recording (founder decision 2026-07-23: "one action
+   * must create the receipt, post the journal, link journal_entry_id...
+   * do not split these into separate workflows") is the first
+   * cross-module caller. The caller owns opening the transaction (via
+   * whatever unit of work its own composed write needs) and owns its own
+   * post-commit event publishing — this method only ever inserts data,
+   * exactly like `post()`'s own internal `postWithinTransaction` step,
+   * never publishes anything itself.
+   */
+  postWithinTransaction(
+    ctx: JournalWriteContext,
+    input: PostJournalEntryInput,
+  ): Promise<JournalEntryWithLines>;
 }

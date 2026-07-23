@@ -1,10 +1,11 @@
-import { useDashboard, useTimeline } from '@/query';
+import { useClientDueReport, useDashboard, useTimeline } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { MoneySnapshotWidget } from '@/components/dashboard/money-snapshot-widget.js';
 import { FounderEquityWidget } from '@/components/dashboard/founder-equity-widget.js';
 import { RunwayWidget } from '@/components/dashboard/runway-widget.js';
 import { RecentActivityWidget } from '@/components/dashboard/recent-activity-widget.js';
+import { ClientDueWidget } from '@/components/dashboard/client-due-widget.js';
 
 /**
  * Founder Home (Architecture §28) — the first real business screen.
@@ -26,6 +27,7 @@ import { RecentActivityWidget } from '@/components/dashboard/recent-activity-wid
 export function DashboardPage() {
   const dashboard = useDashboard();
   const timeline = useTimeline({ limit: 5 });
+  const clientDue = useClientDueReport();
 
   return (
     <div className="space-y-8 p-6">
@@ -44,6 +46,14 @@ export function DashboardPage() {
             <RunwayWidget runway={dashboard.data.runway} />
           </div>
         )}
+      </QueryBoundary>
+
+      <QueryBoundary
+        isLoading={clientDue.isLoading}
+        isError={clientDue.isError}
+        error={clientDue.error}
+      >
+        {clientDue.data && <ClientDueWidget report={clientDue.data} />}
       </QueryBoundary>
 
       <QueryBoundary

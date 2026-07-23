@@ -234,3 +234,44 @@ export async function insertJournalLine(
     },
   });
 }
+
+// ── Client Due (Architecture §14.1) — clients/invoices are never seeded
+//    (real client names are founder-provided), same convention as Money
+//    Accounts above: every test that needs one creates its own, inside
+//    the rollback transaction. ────────────────────────────────────────
+
+export async function createTestClient(tx: Prisma.TransactionClient, opts: { name?: string } = {}) {
+  return tx.client.create({
+    data: { id: generateId(), name: opts.name ?? 'Test Client' },
+  });
+}
+
+/** Low-level, minimal-field invoice insert — for trigger tests that want
+ * precise control over exactly what gets inserted (mirrors
+ * insertJournalEntry above). Service-level tests use InvoiceService
+ * instead. */
+export async function insertInvoice(
+  client: Prisma.TransactionClient,
+  params: {
+    clientId: string;
+    revenueAccountId: string;
+    createdByFounderId: string;
+    issueDate?: Date;
+    dueDate?: Date;
+    subtotal?: string | number;
+  },
+) {
+  const issueDate = params.issueDate ?? new Date();
+  const dueDate = params.dueDate ?? new Date(issueDate.getTime() + 15 * 24 * 60 * 60 * 1000);
+  return client.invoice.create({
+    data: {
+      id: generateId(),
+      clientId: params.clientId,
+      revenueAccountId: params.revenueAccountId,
+      createdByFounderId: params.createdByFounderId,
+      issueDate,
+      dueDate,
+      subtotal: params.subtotal ?? '1000.00',
+    },
+  });
+}

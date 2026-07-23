@@ -13,3 +13,4 @@ export * from './hooks/use-tags.js';
 export * from './hooks/use-mfa.js';
 export * from './hooks/use-audit-events.js';
 export * from './hooks/use-reconciliation.js';
+export * from './hooks/use-client-due.js';

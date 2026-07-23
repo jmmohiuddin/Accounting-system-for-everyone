@@ -170,6 +170,8 @@ model Founder {
   statementImports      StatementImport[]
   reconciliationMatchesResolved ReconciliationMatch[]
   reconciliationReports ReconciliationReport[]
+  invoicesCreated       Invoice[] @relation("InvoiceCreator")
+  receiptsRecorded      Receipt[] @relation("ReceiptRecorder")
 
   @@map("founders")
 }
@@ -238,6 +240,7 @@ model Account {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   journalLines JournalLine[]
+  invoices     Invoice[]
 
   @@map("accounts")
 }
@@ -266,6 +269,7 @@ model MoneyAccount {
   journalLines          JournalLine[]
   statementImports      StatementImport[]
   reconciliationMatches ReconciliationMatch[]
+  receipts              Receipt[]
 
   @@map("money_accounts")
 }
@@ -389,6 +393,11 @@ model JournalEntry {
   allocationEntry JournalEntry? @relation("AllocationSweep")
 
   lines JournalLine[]
+
+  /// Set only when this entry is the one a Receipt (Client Due,
+  /// Architecture §14.1) posted atomically with — the inverse side of
+  /// Receipt.journalEntryId's unique FK.
+  receipt Receipt?
 
   @@map("journal_entries")
 }
@@ -850,4 +859,156 @@ model ReconciliationReport {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("reconciliation_reports")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Client Due (Architecture §14.1, founder decisions 2026-07-23). V1
+// minimal scope only — Engagements/Projects/Milestones/Rate Card
+// Versions, RV-06 payment-behavior scoring, RV-07 revenue concentration,
+// and RV-04 retainer auto-drafting are all explicitly deferred.
+//
+// Invoices are pure due-tracking metadata and never post to the ledger
+// themselves (RV-01 is satisfied at the cash-basis level: revenue is
+// recognized when a Receipt is recorded, not when an Invoice is issued —
+// matching the founder's locked "accounting behavior underneath never
+// changes" rule, DECISIONS.md 2026-07-16). An Invoice may sit unpaid
+// indefinitely (founder decision 2026-07-23: invoices and payments are
+// deliberately separate events), which is what makes DU-03's "overdue"
+// and BR-10's aging meaningful at all. Client Due itself (DU-02: "always
+// derived live... never manually maintained") is intentionally NOT a
+// stored column or a Postgres VIEW anywhere in this schema — it is
+// computed application-side from Invoice + Receipt rows, the same
+// "single live-computed source of truth, never cached" discipline every
+// other derived figure in this codebase already follows (Balance Engine,
+// Money Snapshot, Runway, Trial Balance).
+//
+// A Receipt is the one place real money moves, and per founder decision
+// 2026-07-23 it is created ATOMICALLY with the journal entry it
+// represents — `journalEntryId` is mandatory and unique, never a
+// same-shape-as-Reconciliation "linked after the fact" reference. See
+// services/client-due-service's ReceiptUnitOfWork for how that atomicity
+// is actually implemented (a dedicated transaction scope, not the
+// existing JournalUnitOfWork, which is intentionally narrow to Journal
+// Posting Service's own two callers).
+// ─────────────────────────────────────────────────────────────
+
+// Invoice number counter (BR-05: sequential, gap-free) — same
+// "transactional counter table, not a Postgres SEQUENCE" reasoning as
+// ReferenceNumberCounter above, kept as its own table rather than reusing
+// that one: journal entries and invoices are numbered independently
+// (JE-YYYY-NNNNNN vs INV-YYYY-NNNNNN), so sharing a counter would either
+// leak journal-entry volume into invoice numbers or vice versa.
+model InvoiceNumberCounter {
+  year         Int @id
+  lastSequence Int @default(0) @map("last_sequence")
+
+  @@map("invoice_number_counters")
+}
+
+model Client {
+  id          String  @id @db.Uuid
+  name        String
+  contactInfo String? @map("contact_info")
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  invoices Invoice[]
+
+  @@map("clients")
+}
+
+model Invoice {
+  id       String @id @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  client   Client @relation(fields: [clientId], references: [id])
+
+  /// Sequential, human-readable (INV-2026-000001) — assigned by Trigger
+  /// 8, never supplied by application code. Same `@default("")`
+  /// Prisma-satisfying placeholder pattern as JournalEntry.referenceNumber.
+  invoiceNumber String @unique @default("") @map("invoice_number")
+
+  issueDate DateTime @map("issue_date") @db.Date
+  /// issueDate + 15 days (BR-10), computed once at creation — an invoice
+  /// is never edited afterward (BR-02's spirit; only archive exists), so
+  /// this is a fixed fact about the invoice, not a live-recomputed value.
+  dueDate DateTime @map("due_date") @db.Date
+
+  /// The revenue category every Receipt against this invoice posts to —
+  /// chosen once at invoice creation (V1 minimal scope: one category per
+  /// invoice, not per line — matching the Development Specification's own
+  /// `invoice_lines (id, invoice_id, description, amount)` shape, which
+  /// carries no per-line account reference either).
+  revenueAccountId String  @map("revenue_account_id") @db.Uuid
+  revenueAccount   Account @relation(fields: [revenueAccountId], references: [id])
+
+  /// Sum of invoice_lines — the pre-VAT amount (founder decision
+  /// 2026-07-23: flat 5% VAT, computed on top of this, never inclusive).
+  subtotal Decimal @db.Decimal(18, 2)
+
+  /// BR-15/RV-08: flat 5%, computed at creation. Exempt invoices carry a
+  /// mandatory reason (service-layer enforced, matching how
+  /// FORMAL_EQUITY_ADJUSTMENT's `reason` is required — never a schema
+  /// CHECK constraint for a cross-field rule like this one).
+  vatExempt       Boolean @default(false) @map("vat_exempt")
+  vatExemptReason String? @map("vat_exempt_reason")
+  vatAmount       Decimal @default(0) @map("vat_amount") @db.Decimal(18, 2)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("InvoiceCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lines    InvoiceLine[]
+  receipts Receipt[]
+
+  @@index([clientId])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id          String  @id @db.Uuid
+  invoiceId   String  @map("invoice_id") @db.Uuid
+  invoice     Invoice @relation(fields: [invoiceId], references: [id])
+  description String
+  amount      Decimal @db.Decimal(18, 2)
+
+  @@map("invoice_lines")
+}
+
+/// The one place a Client Due payment actually moves money. Always
+/// created together with its journal entry, in the same database
+/// transaction (founder decision 2026-07-23) — `journalEntryId` is
+/// mandatory and unique (one receipt, one journal entry, never shared or
+/// deferred), unlike ReconciliationMatch.resultingJournalEntryId, which
+/// is a nullable cross-reference set after the fact.
+model Receipt {
+  id        String  @id @db.Uuid
+  invoiceId String  @map("invoice_id") @db.Uuid
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  /// Gross amount actually received into the Money Account this receipt
+  /// names. No gateway-fee tracking in V1 (BR-17 is a distinct,
+  /// not-yet-approved rule outside this roadmap item's scope — see
+  /// PROJECT-STATUS.md's outcome note) — this is the plain net figure,
+  /// same shape as every other existing posting path (recordIncome,
+  /// recordExpense) already uses.
+  amount Decimal @db.Decimal(18, 2)
+
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  receivedDate DateTime @map("received_date") @db.Date
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("ReceiptRecorder", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([invoiceId])
+  @@map("receipts")
 }

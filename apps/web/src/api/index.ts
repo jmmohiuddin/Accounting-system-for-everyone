@@ -21,3 +21,4 @@ export * as dashboardApi from './endpoints/dashboard.js';
 export * as tagsApi from './endpoints/tags.js';
 export * as reconciliationApi from './endpoints/reconciliation.js';
 export * as auditEventsApi from './endpoints/audit-events.js';
+export * as clientDueApi from './endpoints/client-due.js';

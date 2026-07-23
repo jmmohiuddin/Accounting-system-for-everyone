@@ -57,6 +57,12 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'reconciliation.matchResolved',
   'reconciliation.completed',
   'reconciliation.reopened',
+  'client.created',
+  'client.updated',
+  'client.archived',
+  'invoice.created',
+  'invoice.archived',
+  'client.receiptRecorded',
 ]);
 
 interface ExtractedEntity {
@@ -158,6 +164,30 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
         entityId: p.statementImportId,
         founderId: p.reopenedByFounderId,
       };
+    }
+    case 'client.created':
+    case 'client.updated': {
+      const p = event.payload as EventPayloadMap['client.created'];
+      // No founder field exists on this payload today — same documented
+      // scoping limit as money-account.created (Client, like Money
+      // Account, has no createdByFounderId column).
+      return { entityType: 'client', entityId: p.clientId, founderId: null };
+    }
+    case 'client.archived': {
+      const p = event.payload as EventPayloadMap['client.archived'];
+      return { entityType: 'client', entityId: p.clientId, founderId: null };
+    }
+    case 'invoice.created': {
+      const p = event.payload as EventPayloadMap['invoice.created'];
+      return { entityType: 'invoice', entityId: p.invoiceId, founderId: p.createdByFounderId };
+    }
+    case 'invoice.archived': {
+      const p = event.payload as EventPayloadMap['invoice.archived'];
+      return { entityType: 'invoice', entityId: p.invoiceId, founderId: null };
+    }
+    case 'client.receiptRecorded': {
+      const p = event.payload as EventPayloadMap['client.receiptRecorded'];
+      return { entityType: 'receipt', entityId: p.receiptId, founderId: p.recordedByFounderId };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

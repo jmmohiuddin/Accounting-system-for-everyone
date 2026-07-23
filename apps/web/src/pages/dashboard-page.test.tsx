@@ -2,12 +2,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import type { DashboardDto, PaginatedResponseDto, TimelineEntryDto } from '@nfos/shared';
+import type {
+  ClientDueReportDto,
+  DashboardDto,
+  PaginatedResponseDto,
+  TimelineEntryDto,
+} from '@nfos/shared';
 import { DashboardPage } from './dashboard-page.js';
 
-const { getDashboardMock, getTimelineMock } = vi.hoisted(() => ({
+const { getDashboardMock, getTimelineMock, getClientDueReportMock } = vi.hoisted(() => ({
   getDashboardMock: vi.fn(),
   getTimelineMock: vi.fn(),
+  getClientDueReportMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -15,8 +21,24 @@ vi.mock('@/api', async () => {
     ...actual,
     dashboardApi: { getDashboard: getDashboardMock },
     timelineApi: { getTimeline: getTimelineMock },
+    clientDueApi: { getClientDueReport: getClientDueReportMock },
   };
 });
+
+function clientDueReport(): ClientDueReportDto {
+  return {
+    companyTotalDue: '0.00',
+    overdueTotal: '0.00',
+    aging: [
+      { label: 'CURRENT', amount: '0.00' },
+      { label: '1-30', amount: '0.00' },
+      { label: '31-60', amount: '0.00' },
+      { label: '61-90', amount: '0.00' },
+      { label: '90+', amount: '0.00' },
+    ],
+    clients: [],
+  };
+}
 
 function dashboard(): DashboardDto {
   return {
@@ -60,6 +82,7 @@ function renderPage(
 describe('DashboardPage', () => {
   it('renders both sections once both reads succeed', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
+    getClientDueReportMock.mockResolvedValue(clientDueReport());
     getTimelineMock.mockResolvedValue(
       timelinePage([
         {
@@ -85,6 +108,7 @@ describe('DashboardPage', () => {
 
   it('the two sections load and fail independently', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
+    getClientDueReportMock.mockResolvedValue(clientDueReport());
     getTimelineMock.mockRejectedValue(new Error('boom'));
 
     renderPage();
@@ -105,6 +129,7 @@ describe('DashboardPage', () => {
       founderEquity: [],
       runway: { liquidBalance: '0.00', avgMonthlyExpense: '0.00', runwayMonths: null },
     } satisfies DashboardDto);
+    getClientDueReportMock.mockResolvedValue(clientDueReport());
     getTimelineMock.mockResolvedValue(timelinePage([]));
 
     renderPage();

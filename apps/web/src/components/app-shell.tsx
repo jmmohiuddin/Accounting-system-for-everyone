@@ -16,6 +16,7 @@ const NAV_LINKS = [
   { to: '/tags', label: 'Tags' },
   { to: '/audit-trail', label: 'Audit Trail' },
   { to: '/reconciliation', label: 'Reconciliation' },
+  { to: '/clients', label: 'Clients' },
 ];
 
 /**

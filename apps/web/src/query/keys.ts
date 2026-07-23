@@ -58,4 +58,13 @@ export const queryKeys = {
       ['reconciliation', 'workspace', statementImportId] as const,
     report: (statementImportId: string) => ['reconciliation', 'report', statementImportId] as const,
   },
+  clientDue: {
+    clients: (includeArchived?: boolean) =>
+      ['client-due', 'clients', includeArchived ?? false] as const,
+    client: (id: string) => ['client-due', 'clients', id] as const,
+    invoices: (filter: { clientId?: string; includeArchived?: boolean } = {}) =>
+      ['client-due', 'invoices', filter] as const,
+    invoice: (id: string) => ['client-due', 'invoices', id] as const,
+    report: () => ['client-due', 'report'] as const,
+  },
 };

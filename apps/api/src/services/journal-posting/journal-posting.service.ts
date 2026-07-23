@@ -98,14 +98,13 @@ export class JournalPostingServiceImpl implements JournalPostingService {
   }
 
   /**
-   * For callers that must combine a post() with other posts in the same
-   * atomic database transaction — reverse() below (original + linked
-   * allocation reversal, BR-26) is the only current caller, but the Equity
-   * Engine's allocation sweep will need this too once built. The caller
-   * owns opening the transaction (via JournalUnitOfWork.runSerializable);
-   * this method never does. Deliberately NOT part of the
-   * JournalPostingService public interface — only same-package callers
-   * that genuinely need transactional composition should reach for it.
+   * Part of the public JournalPostingService interface (widened
+   * 2026-07-23 for Client Due Service's atomic Receipt recording — see
+   * that interface method's own doc comment). reverse() below still uses
+   * this internally for its own composed write (original + linked
+   * allocation reversal, BR-26); the caller always owns opening the
+   * transaction and owns its own post-commit event publishing, exactly as
+   * before.
    */
   async postWithinTransaction(
     ctx: JournalWriteContext,
