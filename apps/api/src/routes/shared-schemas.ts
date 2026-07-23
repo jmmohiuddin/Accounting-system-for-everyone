@@ -1,4 +1,12 @@
-import { AccountType, EquitySubtype, JournalEntryType, MoneyAccountType } from '@prisma/client';
+import {
+  AccountType,
+  EquitySubtype,
+  JournalEntryType,
+  MoneyAccountType,
+  ReconciliationMatchType,
+  ReconciliationResolution,
+  ReconciliationStatus,
+} from '@prisma/client';
 import { z } from 'zod';
 
 /**
@@ -164,6 +172,79 @@ export const AuditEventDtoSchema = z.object({
   correlationId: z.string().nullable(),
   prevHash: z.string().nullable(),
   hash: z.string(),
+});
+
+export const StatementImportDtoSchema = z.object({
+  id: UuidString,
+  moneyAccountId: UuidString,
+  periodStart: IsoDateString,
+  periodEnd: IsoDateString,
+  openingBalance: MoneyString,
+  closingBalance: MoneyString,
+  fileName: z.string(),
+  status: z.nativeEnum(ReconciliationStatus),
+  completedAt: IsoDateString.nullable(),
+  importedByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+export const StatementLineDtoSchema = z.object({
+  id: UuidString,
+  statementImportId: UuidString,
+  date: IsoDateString,
+  amount: MoneyString,
+  description: z.string(),
+  externalReference: z.string().nullable(),
+});
+
+export const ReconciliationMatchDtoSchema = z.object({
+  id: UuidString,
+  moneyAccountId: UuidString,
+  statementLineId: UuidString.nullable(),
+  journalLineId: UuidString.nullable(),
+  matchType: z.nativeEnum(ReconciliationMatchType),
+  resolution: z.nativeEnum(ReconciliationResolution),
+  resultingJournalEntryId: UuidString.nullable(),
+  notes: z.string().nullable(),
+  resolvedByFounderId: UuidString.nullable(),
+  resolvedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+export const ReconciliationWorkspaceDtoSchema = z.object({
+  statementImport: StatementImportDtoSchema,
+  statementLines: z.array(StatementLineDtoSchema),
+  matches: z.array(ReconciliationMatchDtoSchema),
+});
+
+export const ReconciliationReportDtoSchema = z.object({
+  id: UuidString,
+  statementImportId: UuidString,
+  openingBalance: MoneyString,
+  closingBalance: MoneyString,
+  confirmedTotal: MoneyString,
+  outstandingTotal: MoneyString,
+  adjustedBookBalance: MoneyString,
+  difference: MoneyString,
+  unknownCount: z.number().int(),
+  duplicateCount: z.number().int(),
+  anomalyCount: z.number().int(),
+  correctionCount: z.number().int(),
+  generatedByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+export const ImportStatementResultDtoSchema = z.object({
+  statementImport: StatementImportDtoSchema,
+  lineCount: z.number().int(),
+  matched: z.number().int(),
+  ambiguous: z.number().int(),
+  duplicateCandidate: z.number().int(),
+  statementAnomaly: z.number().int(),
+  wrongAmount: z.number().int(),
+  wrongDate: z.number().int(),
+  unknown: z.number().int(),
+  outstanding: z.number().int(),
 });
 
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */

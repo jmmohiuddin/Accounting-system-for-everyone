@@ -28,7 +28,17 @@ export interface DebitCreditTotals {
  * type mirroring every Prisma where-clause shape two call sites already
  * need) would be an abstraction with no behavioral benefit.
  */
+/** A journal line with just enough of its owning entry to matter for
+ * matching (Bank Reconciliation, Architecture §12) — the entry's own
+ * business-effective date. Not the full `JournalEntryWithLines` shape;
+ * this is a lines-first query, the inverse of how Journal Query Service
+ * reads. */
+export type JournalLineWithEntryDate = JournalLine & { journalEntry: { entryDate: Date } };
+
 export interface JournalLineRepository {
   create(data: JournalLineCreateData): Promise<JournalLine>;
   aggregateDebitCredit(where: Prisma.JournalLineWhereInput): Promise<DebitCreditTotals>;
+  /** Same "raw Prisma filter, not a repository-invented DSL" contract as
+   * `aggregateDebitCredit` above. */
+  findManyWithEntryDate(where: Prisma.JournalLineWhereInput): Promise<JournalLineWithEntryDate[]>;
 }

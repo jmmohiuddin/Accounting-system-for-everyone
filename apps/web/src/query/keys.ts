@@ -51,4 +51,11 @@ export const queryKeys = {
     trace: (entityType: string, entityId: string) =>
       ['audit-events', 'trace', entityType, entityId] as const,
   },
+  reconciliation: {
+    listForMoneyAccount: (moneyAccountId: string) =>
+      ['reconciliation', 'list', moneyAccountId] as const,
+    workspace: (statementImportId: string) =>
+      ['reconciliation', 'workspace', statementImportId] as const,
+    report: (statementImportId: string) => ['reconciliation', 'report', statementImportId] as const,
+  },
 };

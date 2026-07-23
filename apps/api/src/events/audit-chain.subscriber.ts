@@ -53,6 +53,10 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'auth.login.succeeded',
   'auth.login.failed',
   'auth.logout',
+  'reconciliation.imported',
+  'reconciliation.matchResolved',
+  'reconciliation.completed',
+  'reconciliation.reopened',
 ]);
 
 interface ExtractedEntity {
@@ -122,6 +126,38 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
     case 'auth.logout': {
       const p = event.payload as EventPayloadMap['auth.logout'];
       return { entityType: 'founder', entityId: p.founderId, founderId: p.founderId };
+    }
+    case 'reconciliation.imported': {
+      const p = event.payload as EventPayloadMap['reconciliation.imported'];
+      return {
+        entityType: 'statement-import',
+        entityId: p.statementImportId,
+        founderId: p.importedByFounderId,
+      };
+    }
+    case 'reconciliation.matchResolved': {
+      const p = event.payload as EventPayloadMap['reconciliation.matchResolved'];
+      return {
+        entityType: 'reconciliation-match',
+        entityId: p.matchId,
+        founderId: p.resolvedByFounderId,
+      };
+    }
+    case 'reconciliation.completed': {
+      const p = event.payload as EventPayloadMap['reconciliation.completed'];
+      return {
+        entityType: 'statement-import',
+        entityId: p.statementImportId,
+        founderId: p.completedByFounderId,
+      };
+    }
+    case 'reconciliation.reopened': {
+      const p = event.payload as EventPayloadMap['reconciliation.reopened'];
+      return {
+        entityType: 'statement-import',
+        entityId: p.statementImportId,
+        founderId: p.reopenedByFounderId,
+      };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

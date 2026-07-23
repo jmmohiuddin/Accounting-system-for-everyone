@@ -34,6 +34,13 @@ export interface TrialBalanceTotals {
  */
 export interface BalanceEngine {
   getMoneyAccountBalance(moneyAccountId: string): Promise<Prisma.Decimal>;
+  /** Same computation as `getMoneyAccountBalance`, restricted to journal
+   * entries dated on or before `asOfDate` — the "book balance as of
+   * period end" the Bank Reconciliation Engine (Architecture §12) checks
+   * a statement's closing balance against. Never a second balance
+   * implementation: both methods bottom out in the same
+   * `aggregateDebitCredit` primitive, just with a different date filter. */
+  getMoneyAccountBalanceAsOf(moneyAccountId: string, asOfDate: Date): Promise<Prisma.Decimal>;
   getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]>;
   getTotalLiquidBalance(): Promise<Prisma.Decimal>;
   getAccountBalance(accountId: string): Promise<Prisma.Decimal>;

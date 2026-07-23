@@ -34,3 +34,26 @@ export type JournalEntryType =
   | 'FOUNDER_LOAN_REPAYMENT'
   | 'OPENING_BALANCE'
   | 'REVERSAL';
+
+export type ReconciliationStatus = 'IN_PROGRESS' | 'COMPLETED';
+
+export type ReconciliationMatchType =
+  | 'MATCHED'
+  | 'AMBIGUOUS'
+  | 'WRONG_AMOUNT'
+  | 'WRONG_DATE'
+  | 'DUPLICATE_CANDIDATE'
+  | 'STATEMENT_ANOMALY'
+  | 'UNKNOWN'
+  | 'OUTSTANDING';
+
+export type ReconciliationResolution =
+  | 'PENDING'
+  | 'CONFIRMED'
+  | 'CORRECTED'
+  | 'REVERSED'
+  | 'KEPT'
+  | 'CLASSIFIED'
+  | 'CARRIED_FORWARD'
+  | 'INVESTIGATED'
+  | 'IGNORED';

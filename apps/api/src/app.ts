@@ -9,6 +9,7 @@ import errorHandlerPlugin from './plugins/error-handler.js';
 import eventPlatformPlugin from './plugins/event-platform.js';
 import jwtPlugin from './plugins/jwt.js';
 import metricsPlugin from './plugins/metrics.js';
+import multipartPlugin from './plugins/multipart.js';
 import openapiPlugin from './plugins/openapi.js';
 import requestContextPlugin from './plugins/request-context.js';
 import securityPlugin from './plugins/security.js';
@@ -22,6 +23,7 @@ import founderRoutes from './routes/founders.js';
 import healthRoutes from './routes/health.js';
 import journalRoutes from './routes/journal.js';
 import moneyAccountRoutes from './routes/money-accounts.js';
+import reconciliationRoutes from './routes/reconciliation.js';
 import reportRoutes from './routes/reports.js';
 import tagRoutes from './routes/tags.js';
 import timelineRoutes from './routes/timeline.js';
@@ -63,6 +65,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authorizationPlugin);
   await app.register(openapiPlugin);
   await app.register(websocketPlugin);
+  await app.register(multipartPlugin);
   await app.register(eventPlatformPlugin);
 
   await app.register(healthRoutes, { prefix: '/api/v1' });
@@ -77,6 +80,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(dashboardRoutes, { prefix: '/api/v1' });
   await app.register(tagRoutes, { prefix: '/api/v1' });
   await app.register(auditEventRoutes, { prefix: '/api/v1' });
+  await app.register(reconciliationRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

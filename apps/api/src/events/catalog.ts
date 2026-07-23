@@ -136,6 +136,39 @@ export interface AuthLogoutPayload {
   founderId: string;
 }
 
+/** Bank Reconciliation Engine (Architecture §12, founder decisions
+ * 2026-07-21). All four are added to the Audit Trail's chain subscriber
+ * allowlist ("every reconciliation action must appear in the Audit
+ * Trail") — reusing the same infrastructure the MFA/Tags/Journal events
+ * already chain through, never a parallel audit mechanism. */
+export interface ReconciliationImportedPayload {
+  statementImportId: string;
+  moneyAccountId: string;
+  lineCount: number;
+  importedByFounderId: string;
+}
+
+export interface ReconciliationMatchResolvedPayload {
+  matchId: string;
+  moneyAccountId: string;
+  matchType: string;
+  resolution: string;
+  resolvedByFounderId: string;
+}
+
+export interface ReconciliationCompletedPayload {
+  statementImportId: string;
+  moneyAccountId: string;
+  reportId: string;
+  completedByFounderId: string;
+}
+
+export interface ReconciliationReopenedPayload {
+  statementImportId: string;
+  moneyAccountId: string;
+  reopenedByFounderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -156,6 +189,10 @@ export interface EventPayloadMap {
   'auth.login.succeeded': AuthLoginSucceededPayload;
   'auth.login.failed': AuthLoginFailedPayload;
   'auth.logout': AuthLogoutPayload;
+  'reconciliation.imported': ReconciliationImportedPayload;
+  'reconciliation.matchResolved': ReconciliationMatchResolvedPayload;
+  'reconciliation.completed': ReconciliationCompletedPayload;
+  'reconciliation.reopened': ReconciliationReopenedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

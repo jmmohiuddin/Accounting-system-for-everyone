@@ -1,0 +1,692 @@
+import { createHash } from 'node:crypto';
+import {
+  Prisma,
+  type ReconciliationMatch,
+  type ReconciliationReport,
+  type StatementImport,
+} from '@prisma/client';
+import { generateId } from '../../lib/id.js';
+import { parseStatementCsv } from '../../lib/statement-parser.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../errors/AppError.js';
+import { eventBus, type EventPublisher } from '../../events/event-bus.js';
+import { createEvent } from '../../events/event-factory.js';
+import { journalRepository } from '../../repositories/journal-repository/journal.repository.js';
+import type { JournalRepository } from '../../repositories/journal-repository/types.js';
+import { journalLineRepository } from '../../repositories/journal-line-repository/journal-line.repository.js';
+import type { JournalLineRepository } from '../../repositories/journal-line-repository/types.js';
+import { reconciliationMatchRepository } from '../../repositories/reconciliation-match-repository/reconciliation-match.repository.js';
+import type { ReconciliationMatchRepository } from '../../repositories/reconciliation-match-repository/types.js';
+import { reconciliationReportRepository } from '../../repositories/reconciliation-report-repository/reconciliation-report.repository.js';
+import type { ReconciliationReportRepository } from '../../repositories/reconciliation-report-repository/types.js';
+import { statementImportRepository } from '../../repositories/statement-import-repository/statement-import.repository.js';
+import type { StatementImportRepository } from '../../repositories/statement-import-repository/types.js';
+import { statementLineRepository } from '../../repositories/statement-line-repository/statement-line.repository.js';
+import type { StatementLineRepository } from '../../repositories/statement-line-repository/types.js';
+import { balanceEngine } from '../balance-engine/balance-engine.service.js';
+import type { BalanceEngine } from '../balance-engine/types.js';
+import { journalPostingService } from '../journal-posting/journal-posting.service.js';
+import type { JournalPostingService } from '../journal-posting/types.js';
+import { transactionEngine } from '../transaction-engine/transaction-engine.service.js';
+import type { TransactionEngine } from '../transaction-engine/types.js';
+import { buildCorrectedLines, copyLinesUnchanged } from './correction.js';
+import {
+  runMatchingPass,
+  type MatchCandidateJournalLine,
+  type MatchCandidateStatementLine,
+} from './matching-engine.js';
+import type {
+  ImportStatementInput,
+  ImportStatementResult,
+  ReconciliationService,
+  ReconciliationWorkspace,
+  UnknownClassification,
+} from './types.js';
+
+const RESOLVED_STATES = ['CONFIRMED', 'CORRECTED', 'REVERSED', 'CLASSIFIED', 'KEPT'] as const;
+
+export class ReconciliationServiceImpl implements ReconciliationService {
+  constructor(
+    private readonly statementImports: StatementImportRepository = statementImportRepository,
+    private readonly statementLines: StatementLineRepository = statementLineRepository,
+    private readonly matches: ReconciliationMatchRepository = reconciliationMatchRepository,
+    private readonly reports: ReconciliationReportRepository = reconciliationReportRepository,
+    private readonly journalLines: JournalLineRepository = journalLineRepository,
+    private readonly journal: JournalRepository = journalRepository,
+    private readonly journalPosting: JournalPostingService = journalPostingService,
+    private readonly transactions: TransactionEngine = transactionEngine,
+    private readonly balances: BalanceEngine = balanceEngine,
+    private readonly events: EventPublisher = eventBus,
+  ) {}
+
+  async importStatement(input: ImportStatementInput): Promise<ImportStatementResult> {
+    const contentHash = createHash('sha256').update(input.csvContent, 'utf8').digest('hex');
+
+    // Idempotency safeguard (founder decision 2026-07-21: an
+    // implementation safety measure, not a business rule) — reject
+    // before any statement line is created.
+    const existing = await this.statementImports.findByContentHash(
+      input.moneyAccountId,
+      contentHash,
+    );
+    if (existing) {
+      throw new ConflictError(
+        `This exact file was already imported for this Money Account on ${existing.createdAt.toISOString().slice(0, 10)} (statement import ${existing.id})`,
+      );
+    }
+
+    const parsedLines = parseStatementCsv(input.csvContent, input.columnMapping);
+    if (parsedLines.length === 0) {
+      throw new ValidationError('The statement contains no rows to import');
+    }
+
+    const statementImport = await this.statementImports.create({
+      id: generateId(),
+      moneyAccountId: input.moneyAccountId,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      openingBalance: input.openingBalance,
+      closingBalance: input.closingBalance,
+      fileName: input.fileName,
+      contentHash,
+      importedByFounderId: input.importedByFounderId,
+    });
+
+    await this.statementLines.createMany(
+      parsedLines.map((line) => ({
+        id: generateId(),
+        statementImportId: statementImport.id,
+        date: line.date,
+        amount: line.amount,
+        description: line.description,
+        externalReference: line.externalReference,
+      })),
+    );
+    const createdLines = await this.statementLines.findByImport(statementImport.id);
+
+    const candidateJournalLines = await this.fetchCandidateJournalLines(
+      input.moneyAccountId,
+      input.periodEnd,
+    );
+
+    const decisions = runMatchingPass(
+      createdLines.map((line): MatchCandidateStatementLine => ({
+        id: line.id,
+        date: line.date,
+        amount: line.amount,
+      })),
+      candidateJournalLines,
+    );
+
+    const counts = {
+      matched: 0,
+      ambiguous: 0,
+      duplicateCandidate: 0,
+      statementAnomaly: 0,
+      wrongAmount: 0,
+      wrongDate: 0,
+      unknown: 0,
+      outstanding: 0,
+    };
+
+    const rows = decisions.map((decision) => {
+      switch (decision.type) {
+        case 'MATCHED':
+          counts.matched++;
+          return {
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId: decision.journalLineId,
+            matchType: 'MATCHED' as const,
+            resolution: 'CONFIRMED' as const,
+          };
+        case 'AMBIGUOUS':
+          counts.ambiguous += decision.candidateJournalLineIds.length;
+          return decision.candidateJournalLineIds.map((journalLineId) => ({
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId,
+            matchType: 'AMBIGUOUS' as const,
+            resolution: 'PENDING' as const,
+          }));
+        case 'DUPLICATE_CANDIDATE':
+          counts.duplicateCandidate++;
+          return decision.candidateJournalLineIds.map((journalLineId) => ({
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId,
+            matchType: 'DUPLICATE_CANDIDATE' as const,
+            resolution: 'PENDING' as const,
+          }));
+        case 'STATEMENT_ANOMALY':
+          counts.statementAnomaly += decision.candidateStatementLineIds.length;
+          return decision.candidateStatementLineIds.map((statementLineId) => ({
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId,
+            journalLineId: decision.journalLineId,
+            matchType: 'STATEMENT_ANOMALY' as const,
+            resolution: 'PENDING' as const,
+          }));
+        case 'WRONG_AMOUNT':
+          counts.wrongAmount++;
+          return {
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId: decision.journalLineId,
+            matchType: 'WRONG_AMOUNT' as const,
+            resolution: 'PENDING' as const,
+          };
+        case 'WRONG_DATE':
+          counts.wrongDate++;
+          return {
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId: decision.journalLineId,
+            matchType: 'WRONG_DATE' as const,
+            resolution: 'PENDING' as const,
+          };
+        case 'UNKNOWN':
+          counts.unknown++;
+          return {
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: decision.statementLineId,
+            journalLineId: null,
+            matchType: 'UNKNOWN' as const,
+            resolution: 'PENDING' as const,
+          };
+        case 'OUTSTANDING':
+          counts.outstanding++;
+          return {
+            id: generateId(),
+            moneyAccountId: input.moneyAccountId,
+            statementLineId: null,
+            journalLineId: decision.journalLineId,
+            matchType: 'OUTSTANDING' as const,
+            resolution: 'CARRIED_FORWARD' as const,
+          };
+      }
+    });
+
+    await this.matches.createMany(rows.flat());
+
+    this.events.publish(
+      createEvent('reconciliation.imported', {
+        statementImportId: statementImport.id,
+        moneyAccountId: input.moneyAccountId,
+        lineCount: createdLines.length,
+        importedByFounderId: input.importedByFounderId,
+      }),
+    );
+
+    return { statementImport, lineCount: createdLines.length, ...counts };
+  }
+
+  private async fetchCandidateJournalLines(
+    moneyAccountId: string,
+    periodEnd: Date,
+  ): Promise<MatchCandidateJournalLine[]> {
+    const lines = await this.journalLines.findManyWithEntryDate({
+      moneyAccountId,
+      journalEntry: { entryDate: { lte: periodEnd } },
+      reconciliationMatches: { none: { resolution: { in: [...RESOLVED_STATES] } } },
+    });
+    return lines.map((line) => ({
+      id: line.id,
+      date: line.journalEntry.entryDate,
+      amount: line.debit.minus(line.credit),
+    }));
+  }
+
+  async getWorkspace(statementImportId: string): Promise<ReconciliationWorkspace> {
+    const statementImport = await this.statementImports.findById(statementImportId);
+    if (!statementImport) {
+      throw new NotFoundError(`Statement import ${statementImportId} does not exist`);
+    }
+    const lines = await this.statementLines.findByImport(statementImportId);
+    const matches = await this.matches.findByStatementImport(statementImportId);
+    return { statementImport, statementLines: lines, matches };
+  }
+
+  async listForMoneyAccount(moneyAccountId: string): Promise<StatementImport[]> {
+    return this.statementImports.findByMoneyAccount(moneyAccountId);
+  }
+
+  async confirmAmbiguousMatch(matchId: string, founderId: string): Promise<ReconciliationMatch> {
+    const match = await this.getMatchOrThrow(matchId);
+    this.assertType(match, ['AMBIGUOUS']);
+    this.assertPending(match);
+
+    const confirmed = await this.matches.update(matchId, {
+      resolution: 'CONFIRMED',
+      resolvedByFounderId: founderId,
+      resolvedAt: new Date(),
+    });
+
+    if (match.statementLineId) {
+      const siblings = await this.matches.findByStatementLine(match.statementLineId);
+      await Promise.all(
+        siblings
+          .filter((sibling) => sibling.id !== matchId && sibling.resolution === 'PENDING')
+          .map((sibling) =>
+            this.matches.update(sibling.id, {
+              resolution: 'IGNORED',
+              resolvedByFounderId: founderId,
+              resolvedAt: new Date(),
+            }),
+          ),
+      );
+    }
+
+    this.publishResolved(confirmed, founderId);
+    return confirmed;
+  }
+
+  async resolveDuplicate(matchId: string, founderId: string): Promise<ReconciliationMatch> {
+    const match = await this.getMatchOrThrow(matchId);
+    this.assertType(match, ['DUPLICATE_CANDIDATE']);
+    this.assertPending(match);
+    if (!match.journalLineId) {
+      throw new ValidationError('Duplicate candidate row has no journal line to reverse');
+    }
+
+    const journalEntryId = await this.requireJournalEntryIdForLine(match.journalLineId);
+    const originalEntry = await this.journal.findById(journalEntryId);
+    if (!originalEntry) {
+      throw new NotFoundError('The journal entry behind this duplicate candidate no longer exists');
+    }
+
+    const reversal = await this.journalPosting.reverse({
+      originalEntryId: originalEntry.id,
+      createdByFounderId: founderId,
+      reason: 'Bank reconciliation: duplicate internal entry',
+    });
+
+    const reversed = await this.matches.update(matchId, {
+      resolution: 'REVERSED',
+      resultingJournalEntryId: reversal.reversalOfOriginal.id,
+      resolvedByFounderId: founderId,
+      resolvedAt: new Date(),
+    });
+
+    if (match.statementLineId) {
+      const siblings = await this.matches.findByStatementLine(match.statementLineId);
+      const other = siblings.find((s) => s.id !== matchId && s.matchType === 'DUPLICATE_CANDIDATE');
+      if (other && other.resolution === 'PENDING') {
+        await this.matches.update(other.id, {
+          resolution: 'KEPT',
+          resolvedByFounderId: founderId,
+          resolvedAt: new Date(),
+        });
+      }
+    }
+
+    this.publishResolved(reversed, founderId);
+    return reversed;
+  }
+
+  async investigateAnomaly(
+    matchId: string,
+    founderId: string,
+    notes: string,
+  ): Promise<ReconciliationMatch[]> {
+    const match = await this.getMatchOrThrow(matchId);
+    this.assertType(match, ['STATEMENT_ANOMALY']);
+    if (!notes.trim()) {
+      throw new ValidationError(
+        'Investigating a statement anomaly requires notes describing the finding',
+      );
+    }
+    if (!match.journalLineId) {
+      throw new ValidationError('Statement anomaly row has no journal line');
+    }
+    const siblings = await this.matches.findByJournalLine(match.journalLineId);
+    const toResolve = siblings.filter(
+      (s) => s.matchType === 'STATEMENT_ANOMALY' && s.resolution === 'PENDING',
+    );
+    const resolved = await Promise.all(
+      toResolve.map((row) =>
+        this.matches.update(row.id, {
+          resolution: 'INVESTIGATED',
+          notes,
+          resolvedByFounderId: founderId,
+          resolvedAt: new Date(),
+        }),
+      ),
+    );
+    for (const row of resolved) this.publishResolved(row, founderId);
+    return resolved;
+  }
+
+  async acceptCorrection(matchId: string, founderId: string): Promise<ReconciliationMatch> {
+    const match = await this.getMatchOrThrow(matchId);
+    this.assertType(match, ['WRONG_AMOUNT', 'WRONG_DATE']);
+    this.assertPending(match);
+    if (!match.journalLineId || !match.statementLineId) {
+      throw new ValidationError('A correction needs both a journal line and a statement line');
+    }
+
+    const statementLine = await this.statementLines.findById(match.statementLineId);
+    if (!statementLine) {
+      throw new NotFoundError('Statement line no longer exists');
+    }
+    const journalEntryId = await this.requireJournalEntryIdForLine(match.journalLineId);
+    const original = await this.journal.findById(journalEntryId);
+    if (!original) {
+      throw new NotFoundError('The original journal entry no longer exists');
+    }
+
+    await this.journalPosting.reverse({
+      originalEntryId: original.id,
+      createdByFounderId: founderId,
+      reason: `Bank reconciliation: ${match.matchType === 'WRONG_AMOUNT' ? 'wrong amount' : 'wrong date'} correction`,
+    });
+
+    const correctedLines =
+      match.matchType === 'WRONG_AMOUNT'
+        ? buildCorrectedLines(original.lines, match.moneyAccountId, statementLine.amount.abs())
+        : copyLinesUnchanged(original.lines);
+
+    const replacement = await this.journalPosting.post({
+      entryType: original.entryType,
+      entryDate: match.matchType === 'WRONG_DATE' ? statementLine.date : original.entryDate,
+      createdByFounderId: founderId,
+      reason: original.reason ?? undefined,
+      lines: correctedLines,
+    });
+
+    const corrected = await this.matches.update(matchId, {
+      resolution: 'CORRECTED',
+      resultingJournalEntryId: replacement.id,
+      resolvedByFounderId: founderId,
+      resolvedAt: new Date(),
+    });
+
+    this.publishResolved(corrected, founderId);
+    return corrected;
+  }
+
+  async classifyUnknown(
+    matchId: string,
+    founderId: string,
+    classification: UnknownClassification,
+  ): Promise<ReconciliationMatch> {
+    const match = await this.getMatchOrThrow(matchId);
+    this.assertType(match, ['UNKNOWN']);
+    this.assertPending(match);
+    if (!match.statementLineId) {
+      throw new ValidationError('Unknown row has no statement line');
+    }
+    const statementLine = await this.statementLines.findById(match.statementLineId);
+    if (!statementLine) {
+      throw new NotFoundError('Statement line no longer exists');
+    }
+
+    const amount = statementLine.amount.abs().toFixed(2);
+    const entryDate = statementLine.date;
+
+    const entry = await this.postClassification(
+      classification,
+      match.moneyAccountId,
+      amount,
+      entryDate,
+      founderId,
+    );
+
+    // Links this row to the new entry's own Money Account line, closing
+    // the Trace loop — the only row type whose journalLineId is set at
+    // resolution time rather than at creation (an UNKNOWN row starts
+    // with no internal counterpart at all).
+    const newMoneyLine = entry.lines.find((line) => line.moneyAccountId === match.moneyAccountId);
+
+    const classified = await this.matches.update(matchId, {
+      resolution: 'CLASSIFIED',
+      resultingJournalEntryId: entry.id,
+      journalLineId: newMoneyLine?.id ?? null,
+      resolvedByFounderId: founderId,
+      resolvedAt: new Date(),
+    });
+
+    this.publishResolved(classified, founderId);
+    return classified;
+  }
+
+  private async postClassification(
+    classification: UnknownClassification,
+    moneyAccountId: string,
+    amount: string,
+    entryDate: Date,
+    founderId: string,
+  ) {
+    switch (classification.transactionType) {
+      case 'EXPENSE':
+        return this.transactions.recordExpense({
+          categoryAccountCode: classification.categoryAccountCode,
+          amount,
+          moneyAccountId,
+          createdByFounderId: founderId,
+          entryDate,
+          description: classification.description,
+        });
+      case 'INCOME':
+        return this.transactions.recordIncome({
+          revenueAccountCode: classification.categoryAccountCode,
+          amount,
+          moneyAccountId,
+          createdByFounderId: founderId,
+          entryDate,
+          description: classification.description,
+        });
+      case 'CAPITAL_CONTRIBUTION':
+        return this.transactions.investCapital({
+          founderId: classification.founderId,
+          amount,
+          moneyAccountId,
+          createdByFounderId: founderId,
+          entryDate,
+        });
+      case 'CAPITAL_RETURN':
+        return this.transactions.returnCapital({
+          founderId: classification.founderId,
+          amount,
+          moneyAccountId,
+          createdByFounderId: founderId,
+          entryDate,
+        });
+      case 'PROFIT_WITHDRAWAL':
+        return this.transactions.withdrawProfit({
+          founderId: classification.founderId,
+          amount,
+          moneyAccountId,
+          createdByFounderId: founderId,
+          entryDate,
+        });
+      case 'TRANSFER':
+        return this.transactions.recordTransfer({
+          fromMoneyAccountId: moneyAccountId,
+          toMoneyAccountId: classification.otherMoneyAccountId,
+          amount,
+          createdByFounderId: founderId,
+          entryDate,
+        });
+    }
+  }
+
+  async completeReconciliation(
+    statementImportId: string,
+    founderId: string,
+  ): Promise<ReconciliationReport> {
+    const statementImport = await this.statementImports.findById(statementImportId);
+    if (!statementImport) {
+      throw new NotFoundError(`Statement import ${statementImportId} does not exist`);
+    }
+
+    const allMatches = await this.matches.findByStatementImport(statementImportId);
+    const pending = allMatches.filter((m) => m.resolution === 'PENDING');
+    if (pending.length > 0) {
+      throw new ValidationError(
+        `${pending.length} item(s) still need resolution before this reconciliation can complete`,
+      );
+    }
+
+    const bookBalance = await this.balances.getMoneyAccountBalanceAsOf(
+      statementImport.moneyAccountId,
+      statementImport.periodEnd,
+    );
+    const outstandingLines = await this.fetchCandidateJournalLines(
+      statementImport.moneyAccountId,
+      statementImport.periodEnd,
+    );
+    const outstandingTotal = outstandingLines.reduce(
+      (sum, line) => sum.plus(line.amount),
+      new Prisma.Decimal(0),
+    );
+    const adjustedBookBalance = bookBalance.minus(outstandingTotal);
+    const difference = statementImport.closingBalance.minus(adjustedBookBalance);
+
+    if (!difference.equals(0)) {
+      throw new ValidationError(
+        `Balance mismatch: statement closing (${statementImport.closingBalance.toFixed(2)}) does not equal ` +
+          `adjusted book balance (${adjustedBookBalance.toFixed(2)}), difference ${difference.toFixed(2)}. ` +
+          'Every discrepancy must be explained or resolved before completing (Architecture §12.2).',
+      );
+    }
+
+    // §12.3's "confirmed deposits/withdrawals" — the sum of statement-line
+    // amounts for rows that reconciled cleanly this period (a straight
+    // MATCHED/CONFIRMED, or a WRONG_AMOUNT/WRONG_DATE that was corrected,
+    // or an UNKNOWN that was classified — every case where the statement
+    // line now has a confirmed internal counterpart). Money, not a count
+    // (the *Count fields below cover counting).
+    const confirmedStatementLineIds = new Set(
+      allMatches
+        .filter(
+          (m) =>
+            (m.matchType === 'MATCHED' && m.resolution === 'CONFIRMED') ||
+            (m.matchType === 'WRONG_AMOUNT' && m.resolution === 'CORRECTED') ||
+            (m.matchType === 'WRONG_DATE' && m.resolution === 'CORRECTED') ||
+            (m.matchType === 'UNKNOWN' && m.resolution === 'CLASSIFIED'),
+        )
+        .map((m) => m.statementLineId)
+        .filter((id): id is string => id !== null),
+    );
+    const statementLinesForImport = await this.statementLines.findByImport(statementImportId);
+    const confirmedTotal = statementLinesForImport
+      .filter((line) => confirmedStatementLineIds.has(line.id))
+      .reduce((sum, line) => sum.plus(line.amount), new Prisma.Decimal(0));
+
+    const report = await this.reports.create({
+      id: generateId(),
+      statementImportId,
+      openingBalance: statementImport.openingBalance,
+      closingBalance: statementImport.closingBalance,
+      confirmedTotal,
+      outstandingTotal,
+      adjustedBookBalance,
+      difference,
+      unknownCount: allMatches.filter((m) => m.matchType === 'UNKNOWN').length,
+      duplicateCount: allMatches.filter((m) => m.matchType === 'DUPLICATE_CANDIDATE').length,
+      anomalyCount: allMatches.filter((m) => m.matchType === 'STATEMENT_ANOMALY').length,
+      correctionCount: allMatches.filter(
+        (m) => m.matchType === 'WRONG_AMOUNT' || m.matchType === 'WRONG_DATE',
+      ).length,
+      generatedByFounderId: founderId,
+    });
+
+    await this.statementImports.markCompleted(statementImportId, new Date());
+
+    this.events.publish(
+      createEvent('reconciliation.completed', {
+        statementImportId,
+        moneyAccountId: statementImport.moneyAccountId,
+        reportId: report.id,
+        completedByFounderId: founderId,
+      }),
+    );
+
+    return report;
+  }
+
+  async getLatestReport(statementImportId: string): Promise<ReconciliationReport | null> {
+    return this.reports.findLatestByImport(statementImportId);
+  }
+
+  async reopenReconciliation(
+    statementImportId: string,
+    founderId: string,
+  ): Promise<StatementImport> {
+    const statementImport = await this.statementImports.findById(statementImportId);
+    if (!statementImport) {
+      throw new NotFoundError(`Statement import ${statementImportId} does not exist`);
+    }
+    if (statementImport.status !== 'COMPLETED') {
+      throw new ValidationError('Only a completed reconciliation can be reopened');
+    }
+
+    const reopened = await this.statementImports.reopen(statementImportId);
+
+    // Reopen policy (founder decision 2026-07-21): every reopen is
+    // written to the Audit Trail explicitly, not inferred from a status
+    // change elsewhere.
+    this.events.publish(
+      createEvent('reconciliation.reopened', {
+        statementImportId,
+        moneyAccountId: statementImport.moneyAccountId,
+        reopenedByFounderId: founderId,
+      }),
+    );
+
+    return reopened;
+  }
+
+  private async getMatchOrThrow(matchId: string) {
+    const match = await this.matches.findById(matchId);
+    if (!match) {
+      throw new NotFoundError(`Reconciliation match ${matchId} does not exist`);
+    }
+    return match;
+  }
+
+  private assertType(match: { matchType: string }, allowed: string[]): void {
+    if (!allowed.includes(match.matchType)) {
+      throw new ValidationError(`This action does not apply to a ${match.matchType} row`);
+    }
+  }
+
+  private assertPending(match: { resolution: string }): void {
+    if (match.resolution !== 'PENDING') {
+      throw new ConflictError(`This item was already resolved (${match.resolution})`);
+    }
+  }
+
+  private async requireJournalEntryIdForLine(journalLineId: string): Promise<string> {
+    const lines = await this.journalLines.findManyWithEntryDate({ id: journalLineId });
+    const line = lines[0];
+    if (!line) {
+      throw new NotFoundError(`Journal line ${journalLineId} does not exist`);
+    }
+    return line.journalEntryId;
+  }
+
+  private publishResolved(
+    match: { id: string; moneyAccountId: string; matchType: string; resolution: string },
+    founderId: string,
+  ): void {
+    this.events.publish(
+      createEvent('reconciliation.matchResolved', {
+        matchId: match.id,
+        moneyAccountId: match.moneyAccountId,
+        matchType: match.matchType,
+        resolution: match.resolution,
+        resolvedByFounderId: founderId,
+      }),
+    );
+  }
+}
+
+export const reconciliationService = new ReconciliationServiceImpl();

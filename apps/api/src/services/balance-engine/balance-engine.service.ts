@@ -59,6 +59,17 @@ export class BalanceEngineImpl implements BalanceEngine {
     return debit.minus(credit);
   }
 
+  async getMoneyAccountBalanceAsOf(
+    moneyAccountId: string,
+    asOfDate: Date,
+  ): Promise<Prisma.Decimal> {
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({
+      moneyAccountId,
+      journalEntry: { entryDate: { lte: asOfDate } },
+    });
+    return debit.minus(credit);
+  }
+
   async getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]> {
     const moneyAccounts = await this.moneyAccounts.findMany();
     // Performance review (2026-07-16): N+1 by nature (one balance query per

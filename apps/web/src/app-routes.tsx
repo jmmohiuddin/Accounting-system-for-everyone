@@ -14,6 +14,9 @@ import { LoginPage } from '@/pages/login-page.js';
 import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
 import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
+import { ReconciliationPage } from '@/pages/reconciliation-page.js';
+import { ReconciliationWorkspacePage } from '@/pages/reconciliation-workspace-page.js';
+import { ReconciliationReportPage } from '@/pages/reconciliation-report-page.js';
 import { ReportsPage } from '@/pages/reports-page.js';
 import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
@@ -46,6 +49,9 @@ export function AppRoutes() {
           <Route path="reports" element={<ReportsPage />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="audit-trail" element={<AuditTrailPage />} />
+          <Route path="reconciliation" element={<ReconciliationPage />} />
+          <Route path="reconciliation/:id" element={<ReconciliationWorkspacePage />} />
+          <Route path="reconciliation/:id/report" element={<ReconciliationReportPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
         </Route>

@@ -167,6 +167,9 @@ model Founder {
   journalEntriesCreated JournalEntry[] @relation("EntryCreator")
   journalLines          JournalLine[]
   refreshTokens         RefreshToken[]
+  statementImports      StatementImport[]
+  reconciliationMatchesResolved ReconciliationMatch[]
+  reconciliationReports ReconciliationReport[]
 
   @@map("founders")
 }
@@ -260,7 +263,9 @@ model MoneyAccount {
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  journalLines JournalLine[]
+  journalLines          JournalLine[]
+  statementImports      StatementImport[]
+  reconciliationMatches ReconciliationMatch[]
 
   @@map("money_accounts")
 }
@@ -412,6 +417,8 @@ model JournalLine {
   founder   Founder? @relation(fields: [founderId], references: [id])
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  reconciliationMatches ReconciliationMatch[]
 
   @@index([accountId])
   @@index([moneyAccountId])
@@ -590,4 +597,257 @@ model AuditEvent {
   @@index([eventType])
   @@index([founderId])
   @@map("audit_events")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Bank Reconciliation Engine (Architecture §12) — founder decisions
+// 2026-07-21. The single highest-risk accounting module in V1: it may
+// only ever CREATE RECONCILIATION STATE, never touch `journal_entries`/
+// `journal_lines` itself. Every correction this module needs (wrong
+// amount, wrong date, a duplicate) posts through the existing, unchanged
+// Journal Posting Service / Transaction Engine — the exact same call a
+// founder's own manual Journal Workspace entry would make — recorded here
+// only by reference (`resultingJournalEntryId`), never owned by this
+// schema. No changes to any existing trigger.
+//
+// BR-04 (fiscal period lock), BR-07 (dual-founder confirmation), and
+// BR-16 ("a month cannot lock until reconciled") are explicitly OUT OF
+// SCOPE here (founder decision 2026-07-21) — none of that infrastructure
+// exists yet anywhere in the codebase, and building it as undiscussed
+// scope inside this item would be exactly the kind of invented behavior
+// the founder's stop conditions exist to prevent. `StatementImport`
+// tracks its own `periodStart`/`periodEnd` directly, not a foreign key to
+// `FiscalPeriod` (which has zero other consumers today) — this module
+// stays fully self-contained until period locking becomes its own,
+// separately-scoped roadmap item.
+//
+// Reopen policy (founder decision 2026-07-21): until Fiscal Period
+// Locking exists, a COMPLETED reconciliation may always be reopened —
+// nothing downstream depends on that flag being final yet. Every reopen
+// is written to the Audit Trail (events/audit-chain.subscriber.ts).
+// ─────────────────────────────────────────────────────────────
+
+enum ReconciliationStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+model StatementImport {
+  id             String       @id @db.Uuid
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  periodStart DateTime @map("period_start") @db.Date
+  periodEnd   DateTime @map("period_end") @db.Date
+
+  /// As declared on the bank/MFS statement itself — the external truth
+  /// this reconciliation is checked against (§12.3's "statement closing
+  /// balance"). Never derived from the ledger.
+  openingBalance Decimal @map("opening_balance") @db.Decimal(18, 2)
+  closingBalance Decimal @map("closing_balance") @db.Decimal(18, 2)
+
+  fileName String @map("file_name")
+
+  /// SHA-256 of the raw uploaded file's bytes — the idempotency
+  /// safeguard (founder decision 2026-07-21: an implementation safety
+  /// measure, not a business rule). Re-uploading the exact same file for
+  /// the exact same Money Account is rejected before any statement line
+  /// is created.
+  contentHash String @map("content_hash")
+
+  status      ReconciliationStatus @default(IN_PROGRESS)
+  completedAt DateTime?            @map("completed_at") @db.Timestamptz(3)
+
+  importedByFounderId String  @map("imported_by_founder_id") @db.Uuid
+  importedByFounder   Founder @relation(fields: [importedByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lines   StatementLine[]
+  reports ReconciliationReport[]
+
+  @@unique([moneyAccountId, contentHash])
+  @@map("statement_imports")
+}
+
+model StatementLine {
+  id                String          @id @db.Uuid
+  statementImportId String          @map("statement_import_id") @db.Uuid
+  statementImport   StatementImport @relation(fields: [statementImportId], references: [id])
+
+  date DateTime @db.Date
+
+  /// Signed: positive = deposit/inflow, negative = withdrawal/outflow —
+  /// mirrors a Money Location's own debit-positive sign convention, so
+  /// comparison against a journal line's net (debit − credit) is direct,
+  /// never a separate sign-flipping convention to keep straight.
+  amount      Decimal @db.Decimal(18, 2)
+  description String
+
+  /// The external, bank-side reference (transaction id, cheque number,
+  /// EFT reference) — founder decision 2026-07-21: NEVER N-FOS's own
+  /// internal JournalEntry.referenceNumber, which a bank never sees or
+  /// echoes back. Null when the statement carries no such reference;
+  /// reference comparison is skipped entirely for that line (never
+  /// defaulted to a fuzzy-text guess against the description).
+  externalReference String? @map("external_reference")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  matches ReconciliationMatch[]
+
+  @@map("statement_lines")
+}
+
+/// What KIND of §12.2 situation a match row represents — set once at
+/// creation and never changed afterward (the historical record of what
+/// the matching engine found). `resolution` below is the separate,
+/// mutable "where does this stand now" dimension.
+enum ReconciliationMatchType {
+  /// Exact amount, date within ±3-day tolerance, exactly one candidate —
+  /// auto-confirmed (§12.2 row 1).
+  MATCHED
+  /// Exact amount, date within tolerance, but MORE THAN ONE equally-good
+  /// candidate — founder decision 2026-07-21: never auto-chosen, always
+  /// requires manual founder review.
+  AMBIGUOUS
+  /// Same date (and external reference, if both sides have one), amount
+  /// differs (§12.2 row 2).
+  WRONG_AMOUNT
+  /// Same amount (and external reference, if both sides have one), date
+  /// differs (§12.2 row 3).
+  WRONG_DATE
+  /// Two internal journal lines both plausibly match one statement line —
+  /// founder decision 2026-07-21: a reversal CANDIDATE, never
+  /// auto-reversed.
+  DUPLICATE_CANDIDATE
+  /// One internal journal line plausibly matches two statement lines (the
+  /// mirror case) — founder decision 2026-07-21: a statement-side
+  /// anomaly, manual investigation only, no automatic action of any kind.
+  STATEMENT_ANOMALY
+  /// No plausible internal match at all — founder must classify
+  /// (Architecture §12.2 v4.0: may resolve to ANY transaction type).
+  UNKNOWN
+  /// A journal line with no statement line yet — carries forward to the
+  /// next period's reconciliation (§12.2 row 6).
+  OUTSTANDING
+}
+
+enum ReconciliationResolution {
+  /// Awaiting founder action (or, for MATCHED, momentarily before the
+  /// auto-confirm write — MATCHED rows are created already CONFIRMED,
+  /// this state is never observed for that type in practice).
+  PENDING
+  /// MATCHED auto-confirmed, or an AMBIGUOUS/DUPLICATE_CANDIDATE row the
+  /// founder picked as the real counterpart.
+  CONFIRMED
+  /// WRONG_AMOUNT/WRONG_DATE: the founder accepted the proposed
+  /// correction — the original entry was reversed and a corrected
+  /// replacement posted (`resultingJournalEntryId` is the replacement).
+  CORRECTED
+  /// DUPLICATE_CANDIDATE: the founder confirmed this specific journal
+  /// line was the erroneous duplicate and it was reversed
+  /// (`resultingJournalEntryId` is the reversal).
+  REVERSED
+  /// UNKNOWN: the founder classified it and a new entry was posted
+  /// (`resultingJournalEntryId` is that entry).
+  CLASSIFIED
+  /// OUTSTANDING: rolled forward into the next period's reconciliation.
+  CARRIED_FORWARD
+  /// STATEMENT_ANOMALY: the founder investigated and recorded findings in
+  /// `notes` — no automatic action was ever offered or taken.
+  INVESTIGATED
+  /// AMBIGUOUS candidate NOT chosen, once a sibling row was CONFIRMED —
+  /// kept (DL-01: nothing hard-deleted), never removed.
+  IGNORED
+  /// DUPLICATE_CANDIDATE's sibling row: the one journal line confirmed as
+  /// the REAL match once the other candidate was reversed as the
+  /// duplicate — distinct from CONFIRMED so a report can still tell "this
+  /// was the real side of a duplicate pair" apart from an ordinary
+  /// unambiguous match.
+  KEPT
+}
+
+model ReconciliationMatch {
+  id             String       @id @db.Uuid
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  /// Deliberately NOT unique — AMBIGUOUS and DUPLICATE_CANDIDATE both
+  /// need more than one row to reference the SAME statement line (one row
+  /// per candidate journal line); the founder's resolution is which row
+  /// ends up CONFIRMED/REVERSED vs. IGNORED.
+  statementLineId String?        @map("statement_line_id") @db.Uuid
+  statementLine   StatementLine? @relation(fields: [statementLineId], references: [id])
+
+  /// Deliberately NOT unique — STATEMENT_ANOMALY needs more than one row
+  /// to reference the SAME journal line (one row per candidate statement
+  /// line). Null only for a pure UNKNOWN row (no internal counterpart
+  /// exists at all yet).
+  journalLineId String?      @map("journal_line_id") @db.Uuid
+  journalLine   JournalLine? @relation(fields: [journalLineId], references: [id])
+
+  matchType  ReconciliationMatchType   @map("match_type")
+  resolution ReconciliationResolution  @default(PENDING)
+
+  /// Set only once `resolution` is CORRECTED/REVERSED/CLASSIFIED — the
+  /// journal entry that action produced, posted through the existing
+  /// Journal Posting Service. A cross-reference only (AT-05 Trace); this
+  /// table never becomes a second source of truth for what that entry
+  /// contains.
+  resultingJournalEntryId String? @map("resulting_journal_entry_id") @db.Uuid
+
+  /// Free-text founder notes — mandatory in practice for INVESTIGATED
+  /// (enforced at the service layer, not the schema), optional elsewhere.
+  notes String?
+
+  resolvedByFounderId String?   @map("resolved_by_founder_id") @db.Uuid
+  resolvedByFounder   Founder?  @relation(fields: [resolvedByFounderId], references: [id])
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([statementLineId])
+  @@index([journalLineId])
+  @@index([moneyAccountId, matchType, resolution])
+  @@map("reconciliation_matches")
+}
+
+/// Architecture §12.3: auto-generated per account per month. Stored here
+/// as a computed snapshot (render/export/print only — Documents Vault
+/// storage is explicitly deferred, founder decision 2026-07-21, same
+/// scope cut the existing Financial Reports module already made for its
+/// own not-yet-built PDF pack). One `StatementImport` can have MORE than
+/// one report row over time (a reopen-then-recomplete cycle generates a
+/// new one) — never overwritten, matching DL-01's "nothing is ever
+/// hard-deleted" spirit; the most recent by `createdAt` is "the current"
+/// report.
+model ReconciliationReport {
+  id                 String          @id @db.Uuid
+  statementImportId String          @map("statement_import_id") @db.Uuid
+  statementImport    StatementImport @relation(fields: [statementImportId], references: [id])
+
+  openingBalance      Decimal @map("opening_balance") @db.Decimal(18, 2)
+  closingBalance      Decimal @map("closing_balance") @db.Decimal(18, 2)
+  confirmedTotal      Decimal @map("confirmed_total") @db.Decimal(18, 2)
+  outstandingTotal    Decimal @map("outstanding_total") @db.Decimal(18, 2)
+  adjustedBookBalance Decimal @map("adjusted_book_balance") @db.Decimal(18, 2)
+  /// `closingBalance − adjustedBookBalance` — must be exactly 0.00 for a
+  /// reconciliation to be allowed to complete (§12.2's "Balance mismatch"
+  /// hard stop). Stored even though it's derivable, purely as the
+  /// point-in-time snapshot a generated report is supposed to freeze.
+  difference Decimal @db.Decimal(18, 2)
+
+  unknownCount    Int @map("unknown_count")
+  duplicateCount  Int @map("duplicate_count")
+  anomalyCount    Int @map("anomaly_count")
+  correctionCount Int @map("correction_count")
+
+  generatedByFounderId String  @map("generated_by_founder_id") @db.Uuid
+  generatedByFounder   Founder @relation(fields: [generatedByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("reconciliation_reports")
 }
