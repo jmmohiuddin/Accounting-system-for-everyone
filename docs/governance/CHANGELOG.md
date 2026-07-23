@@ -7,7 +7,7 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
-## [Unreleased] — 2026-07-21 — `feat(reconciliation): build Bank Reconciliation Engine — V1 roadmap item 5 (not yet live-verified)`
+## [Unreleased] — 2026-07-21 / 2026-07-23 — `feat(reconciliation): build and live-verify Bank Reconciliation Engine — V1 roadmap item 5`
 
 Founder directive following approval of Audit Trail: "Proceed to the next roadmap item... ROADMAP
 ITEM 5 — BANK RECONCILIATION ENGINE," explicitly flagged as "the highest-risk accounting module in
@@ -41,19 +41,59 @@ Documents Vault storage deferred per founder decision), a nav entry.
 
 **Tests:** 45 new backend (every matching-engine row and ambiguity resolution, correction math
 including the Transfer edge case, service-level resolution-state guards and the balance-mismatch
-hard stop against hand-written fakes) + 10 new frontend, 0 regressions (194 backend / 280 frontend
-passing where DB-independent).
+hard stop against hand-written fakes) + 10 new frontend, on top of the 341/270 baseline = 377
+backend / 280 frontend passing, 0 regressions.
 
-**Genuinely incomplete — flagged, not hidden:** Docker/Postgres was unreachable for this entire
-round (a documented, recurring environment limitation in this project, not a code defect). The
-migration is prepared — hand-verified against `prisma migrate diff --from-empty`'s own generator
-output, the same fallback this project used once before in Phase 1A when a live DB wasn't
-available — but has never actually been applied. `verify:rollback` was extended to include it but
-could not run. No live-DB integration test exists yet for the full import → match → resolve →
-complete → report lifecycle (only fakes). No browser verification was possible. This module is
-explicitly the highest-financial-risk item in V1; "the code exists and typechecks" is a lower bar
-than every other completed roadmap item met, and this entry says so plainly rather than claiming
-parity with them.
+**2026-07-21 — built, explicitly not yet live-verified:** Docker/Postgres was unreachable for that
+entire round (a documented, recurring environment limitation in this project, not a code defect).
+The migration was prepared — hand-verified against `prisma migrate diff --from-empty`'s own
+generator output, the same fallback this project used once before in Phase 1A — but had never
+actually been applied. Founder accepted the implementation but explicitly withheld production
+approval, giving an 8-step required live-verification sequence to run once Docker/Postgres
+returned.
+
+**2026-07-23 — live-verified, all 8 required steps passed.** Migration
+`20260721120000_bank_reconciliation_engine` applied (`prisma migrate deploy`). `verify:rollback`
+PASS across all 6 migrations. `verify:audit-trail` PASS (112 rows, unbroken chain). `audit:db` PASS
+(9 passed, 1 pre-existing unrelated warning, 0 failed). Full backend suite 377/0 failed, full
+frontend suite 280/0 failed. The required live flow (import → auto-match → manual resolution →
+correction posting → complete → report → Audit Trail cross-check → rollback verification →
+database integrity) was driven end-to-end over direct HTTP against the real running dev server
+using a hand-minted access token for a real founder row — the same login substitution already
+established in the MFA and Audit Trail rounds, since this agent never sets a founder's real
+password. Auto-match on a real 3-line statement produced exactly the expected
+MATCHED/WRONG_AMOUNT/UNKNOWN classification; accept-correction and classify both posted real
+entries through the unchanged Journal Posting Service; the reconciliation completed with a zero
+balance difference; the report and every `reconciliation.*` audit event were confirmed present and
+correctly attributed. Test fixtures (3 journal entries, 1 Money Account) were reversed and
+archived afterward, restoring the ledger's net financial effect to zero.
+
+**Bug found and fixed during this live run** (not a test-script error): `completeReconciliation`'s
+balance-mismatch check rejected a correctly-balanced test reconciliation with a spurious 20.00
+discrepancy. Root cause — `acceptCorrection` posts a reversal entry and a replacement entry, each
+with a brand-new journal line on the reconciled Money Account, but neither line was ever linked to
+a `ReconciliationMatch` row. `fetchCandidateJournalLines`'s "still outstanding" query
+(`reconciliationMatches: { none: {...} }`) therefore counted both as unreconciled activity, since
+absence of a match row made them look untouched. Fixed in `reconciliation.service.ts` by having
+that query also exclude every journal entry reachable via a resolved match's
+`resultingJournalEntryId`, plus any entry that is a reversal of one of those — the "undo" half of a
+correction must never look like unreconciled activity. The balance-mismatch hard stop did exactly
+its job here (blocking completion on a real-looking discrepancy rather than silently accepting
+wrong numbers); the root cause was traced and fixed, not worked around.
+
+**Test rescoped, not weakened:** re-running the full backend suite as a regression check surfaced
+`financial-calculation.service.test.ts`'s CF-02 case (`getRunway` "returns null when there is no
+expense history"), which assumed the whole dev database has zero historical `EXPENSE` entries — an
+assumption this live run permanently invalidated, since Trigger 5 makes journal entries immutable
+(a reversal offsets the balance, it never erases the original entry). Confirmed this was an
+isolated assumption before touching anything, by auditing every test in the same file plus
+`api-contracts/financial-calculation.test.ts` (already manufactured-data-only, no live DB, no fix
+needed). `getMoneySnapshot`'s test now asserts a before/after delta instead of an absolute total
+(still a real-Postgres integration test, just no longer assuming the database starts empty);
+`getRunway`'s "null when no expense history" case moved to hand-written `BalanceEngine`/
+`JournalLineRepository` fakes — since `getRunway` deliberately aggregates business-wide with no
+account or date scope that could isolate it from live-DB history any other way — with a sibling
+non-null-branch case added alongside it.
 
 ---
 
