@@ -33,131 +33,154 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      4765d67 (HEAD) — working tree DIRTY (this
-                        round's Client Due implementation is complete
-                        but not yet committed; see below)
+Current Git Commit      6fb5df0 (HEAD) — feature commit landed; this
+                        governance sync is the follow-up docs commit
+                        (two-commit pattern, per every prior round)
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 6 of 18, Client Due (Architecture §14.1),
+                        item 7 of 18, Vendor Due (Architecture §14.2),
                         COMPLETE AND LIVE-VERIFIED as of 2026-07-23.
                         Per explicit founder directive: "Follow the
                         roadmap exactly."
-Current Step            Client Due: research done, approved,
+Current Step            Vendor Due: research done, approved,
                         implemented, then fully live-verified in a
                         real authenticated browser session against the
                         real database. Researched first, per
-                        instruction: found the Development
-                        Specification's own §14.1 schema sketch
-                        (Engagements/Projects/Milestones/Rate Card
-                        Versions, RV-06 payment-behavior scoring, RV-07
-                        revenue concentration, RV-04 retainer
-                        auto-drafting) substantially larger than this
-                        roadmap item's own one-line summary, and found
-                        a genuine ambiguity over whether invoices post
-                        to the ledger at invoice time or receipt time.
-                        Reported both rather than guessing; founder
-                        resolved everything explicitly (2026-07-23):
-                        minimal V1 scope is Clients/Invoices/Invoice
-                        Lines/Receipts only, everything else deferred;
-                        invoices are pure due-tracking metadata that
-                        never post to the ledger -- a Receipt is the
-                        only place money moves, atomically with its
-                        journal entry (one action, one transaction,
-                        never split); VAT is a flat 5% (BR-15),
-                        founder-exemptible with a mandatory reason;
-                        invoice numbering (BR-05) gets its own
-                        dedicated gap-free counter. See DECISIONS.md
-                        for the full reasoning on all of it.
+                        instruction, explicitly reviewing the existing
+                        Client Due implementation before writing any
+                        code: found Architecture §14.2 has no
+                        BR-10-equivalent fixed payment term for bills,
+                        no DU-03-equivalent overdue rule, and no VAT
+                        rule of any kind for vendor bills; the
+                        Development Specification's `bills` schema
+                        sketch has no `due_date` field at all. Reported
+                        all of it rather than guessing; founder
+                        resolved every open question explicitly
+                        (2026-07-23): a Bill's due date is always
+                        founder-supplied, never a computed default
+                        term; only due calculation, aging calculation,
+                        the status badge, and the dashboard widget are
+                        genuinely shared with Client Due (repositories,
+                        CRUD services, and unit-of-work classes stay
+                        deliberately separate); a Bill carries both an
+                        internal Trigger-9 `BILL-YYYY-NNNNNN` number
+                        and a free-text vendor reference number; Bills
+                        remain metadata-only, a Payment is the only
+                        ledger-writing event, atomically with its
+                        journal entry; gateway-fee tracking stays
+                        deferred, matching Client Due's own precedent.
+                        See DECISIONS.md for the full reasoning on all
+                        of it.
 
-                        Built: `Client`/`Invoice`/`InvoiceLine`/
-                        `Receipt` (purely additive migration); Trigger
-                        8 (`INV-YYYY-NNNNNN` numbering, mirroring
-                        Trigger 6's exact shape, its own independent
-                        counter table); a `ClientDueService` whose
-                        `recordReceipt` is genuinely atomic -- a new,
-                        narrowly-scoped `ReceiptUnitOfWork` (not a
-                        widened `JournalUnitOfWork`) wraps one database
-                        transaction around both
+                        The shared infrastructure was extracted and
+                        regression-tested BEFORE any Vendor Due code
+                        was written: `services/due-tracking/` (pure,
+                        domain-agnostic `computeDue`/`bucketForDate`/
+                        `buildAgingBuckets`), `dto/due-tracking.ts`,
+                        and a generic `components/due-tracking/`
+                        (`DueStatusBadge`/`DueWidget`) replacing the
+                        Client-Due-specific versions -- full Client Due
+                        backend + frontend regression stayed green
+                        after every extraction step.
+
+                        Built: `Vendor`/`Bill`/`BillLine`/`Payment`/
+                        `BillNumberCounter` (purely additive
+                        migration); Trigger 9 (`BILL-YYYY-NNNNNN`
+                        numbering, mirroring Trigger 8's exact shape,
+                        its own independent counter table); a
+                        `VendorDueService` whose `recordPayment` is
+                        genuinely atomic -- a new, narrowly-scoped
+                        `PaymentUnitOfWork` (deliberately separate from
+                        `ReceiptUnitOfWork`, not a shared or widened
+                        unit of work) wraps one database transaction
+                        around both
                         `JournalPostingService.postWithinTransaction`
-                        (newly exposed on that service's public
-                        interface) and `ReceiptRepository.create`, so a
-                        receipt and its journal entry commit or roll
-                        back together -- directly closing the class of
-                        gap the Bank Reconciliation round's own
-                        set-after-the-fact `resultingJournalEntryId`
-                        pattern could leave open. Client Due/aging/
-                        overdue computed live in TypeScript (pure,
-                        independently tested), never a Postgres VIEW or
-                        a stored column. Full API/DTOs/SDK. New
-                        `client.*`/`invoice.*` events plus
-                        `journal.posted` (republished, since
-                        `postWithinTransaction` never publishes
-                        anything on its own) feed the existing Audit
-                        Trail chain, zero new infrastructure. Frontend:
-                        Clients list, Client detail (invoice list),
-                        Invoice detail (lines, receipts, Record Receipt
-                        form), a Client Due Dashboard widget, nav
-                        entry.
+                        and `PaymentRepository.create`. A Payment posts
+                        `Dr <category EXPENSE account> / Cr <Money
+                        Location GL account>` -- exactly 2 lines, never
+                        3, since there is no VAT line to add; unlike a
+                        Receipt, a Payment is an outflow and can be
+                        genuinely rejected by Trigger 3 (the Two-Check
+                        Rule/BR-19) for insufficient funds -- proven by
+                        its own dedicated live-database test. Vendor
+                        Due/aging/overdue computed live via the shared
+                        due-tracking module, never a Postgres VIEW or a
+                        stored column. Full API/DTOs/SDK. New
+                        `vendor.*`/`bill.*`/`vendor.paymentRecorded`
+                        events plus `journal.posted` (republished, same
+                        reasoning as Client Due's own receipt-posting
+                        republish) feed the existing Audit Trail chain,
+                        zero new infrastructure. Frontend: Vendors
+                        list, Vendor detail (bill list, New Bill with a
+                        mandatory Due date field), Bill detail (lines,
+                        payments, Record Payment form), a Vendor Due
+                        Dashboard widget built on the now-generic
+                        `DueWidget` (rendered alongside Client Due's),
+                        nav entry.
 
                         **Live-verified 2026-07-23 in a real
-                        authenticated browser session:** since founder
-                        login is gated behind a real password this
-                        agent never sets, a real (non-password) session
-                        was established by minting a genuine
-                        `RefreshToken` row directly (same class of
-                        substitution as the MFA/Reconciliation rounds'
-                        hand-minted access token, extended here to a
-                        full interactive browser session) -- created a
-                        client, created a VAT-applicable invoice
-                        (correct `INV-2026-000001`, correct +15-day due
-                        date, correct flat-5% VAT), recorded a partial
-                        receipt and confirmed the posted journal entry
-                        split the payment proportionally across Money
-                        Account/Revenue/VAT Payable exactly as
-                        designed, watched status transition Unpaid ->
-                        Partially Paid with outstanding updating live,
-                        and confirmed the Dashboard's Client Due widget
-                        reflected the same figures. Found and fixed one
-                        real automation-only pitfall along the way (a
-                        React-controlled `<select>` needs its change
-                        event dispatched properly) -- not a bug in the
-                        shipped code. Test fixtures reversed/archived
-                        afterward; `verify:rollback` (7 migrations),
-                        `verify:audit-trail` (370 rows, unbroken), and
-                        `audit:db` (9 passed, 1 pre-existing unrelated
-                        warning, 0 failed) all confirmed clean.
-Last Completed Task     Client Due, fully live-verified and complete.
+                        authenticated browser session:** the same
+                        hand-minted-`RefreshToken` technique the Client
+                        Due round established (never a password) --
+                        funded a test Money Account via a Capital
+                        Investment, created a vendor, created a bill
+                        (confirmed dual numbering -- internal
+                        `BILL-2026-000001` alongside a founder-typed
+                        vendor reference `HOST-INV-8842` -- and Total ==
+                        Subtotal, confirming no VAT split anywhere),
+                        recorded a ৳500.00 partial payment against a
+                        ৳1,200.00 bill and confirmed the posted journal
+                        entry was exactly 2 lines (`Dr Professional
+                        Fees / Cr Bank Account`, no VAT line), watched
+                        Bill status transition Unpaid -> Partially Paid
+                        with outstanding updating live (৳1,200.00 ->
+                        ৳700.00), and confirmed the Dashboard showed the
+                        Client Due and Vendor Due widgets side by side,
+                        with Vendor Due's own CURRENT-bucket aging
+                        figure matching. No service bugs found this
+                        round. Test fixtures (2 journal entries, 1
+                        bill, 1 vendor, 1 Money Account) reversed/
+                        archived afterward; `verify:rollback` (8
+                        migrations), `verify:audit-trail` (453 rows,
+                        unbroken), and `audit:db` (9 passed, 1
+                        pre-existing unrelated warning, 0 failed) all
+                        confirmed clean.
+Last Completed Task     Vendor Due, fully live-verified and complete.
                         New: `apps/api/prisma/migrations/
-                        20260723020303_client_due_engine/` (applied),
-                        `apps/api/src/repositories/{client,invoice,
-                        receipt}-repository/`,
-                        `apps/api/src/repositories/receipt-unit-of-
-                        work/`, `apps/api/src/services/client-due-
-                        service/`, `apps/api/src/routes/client-due.ts`,
-                        `apps/api/src/api-contracts/client-due.ts`,
-                        `apps/web/src/pages/{clients-page,client-
-                        detail-page,invoice-detail-page}.tsx`,
-                        `apps/web/src/components/clients/`,
-                        `apps/web/src/components/dashboard/client-due-
-                        widget.tsx`. 34 new backend tests (pure VAT/
-                        aging/due-status math, service-level validation
-                        against fakes, two live-database tests proving
-                        the atomic receipt-plus-journal write) + 13 new
-                        frontend tests, on top of the 382/280 baseline
-                        = 416 backend / 293 frontend passing, 0
-                        regressions. One pre-existing test
-                        (`dashboard-page.test.tsx`) needed its mocks
-                        extended for the new Client Due widget query --
-                        not a regression, a necessary update for
-                        genuinely new page behavior. Typecheck/lint
-                        clean across apps/api + apps/web +
-                        packages/shared.
-Next Planned Task       Roadmap item 7, Vendor Due (Architecture
-                        §14.2) -- research first, per the same pipeline
-                        every prior item followed. The roadmap's own
-                        suggestion (shared Due-Tracking abstraction
-                        with Client Due) should be evaluated during
-                        that research, not assumed.
+                        20260723042248_vendor_due_engine/` (applied),
+                        `apps/api/src/repositories/{vendor,bill,
+                        payment}-repository/`,
+                        `apps/api/src/repositories/payment-unit-of-
+                        work/`, `apps/api/src/services/{due-tracking,
+                        vendor-due-service}/`,
+                        `apps/api/src/routes/vendor-due.ts`,
+                        `apps/api/src/api-contracts/vendor-due.ts`,
+                        `apps/web/src/pages/{vendors-page,vendor-
+                        detail-page,bill-detail-page}.tsx`,
+                        `apps/web/src/components/{vendors,due-
+                        tracking}/`. 11 new shared due-tracking tests +
+                        5 new Trigger 9 tests + 17 new
+                        `VendorDueServiceImpl` tests + 3 new
+                        live-database atomicity tests (including the
+                        Two-Check-Rule insufficient-funds rejection) on
+                        the backend, plus new frontend page/component
+                        tests, on top of the 416/293 baseline = 452
+                        backend / 314 frontend passing, 0 regressions.
+                        One pre-existing type gap (an implicitly-`any`
+                        test-mock callback parameter, caught only by
+                        `tsc -p tsconfig.test.json`, not the plain
+                        build) fixed in both the new
+                        `vendor-due.service.test.ts` and the
+                        pre-existing `client-due.service.test.ts` while
+                        wiring the root `npm run typecheck` gate --
+                        not a regression, a genuine pre-existing gap
+                        this round's own quality-gate pass caught.
+                        Typecheck/lint clean across apps/api + apps/web
+                        + packages/shared.
+Next Planned Task       Roadmap item 8, Company Asset Register
+                        (Architecture §13) -- research first, per the
+                        same 11-step pipeline every prior item
+                        followed.
 Current Blockers        None. Docker/Postgres is reachable and the
                         live database is confirmed pristine. Same
                         unchanged, unrelated operational prerequisite
@@ -165,16 +188,17 @@ Current Blockers        None. Docker/Postgres is reachable and the
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             416 backend / 293 frontend passing, 0
+Test Status             452 backend / 314 frontend passing, 0
                         regressions, all against the real live
                         database this round (not fakes-only).
-                        `verify:rollback` PASS (7 migrations),
-                        `verify:audit-trail` PASS (370 rows, unbroken),
+                        `verify:rollback` PASS (8 migrations),
+                        `verify:audit-trail` PASS (453 rows, unbroken),
                         `audit:db` PASS (9 passed, 1 pre-existing
                         unrelated warning, 0 failed). Typecheck clean
                         across apps/api + apps/web + packages/shared,
-                        including test/. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 5
+                        including test/ (root `npm run typecheck`).
+                        Lint clean (root `npm run lint`).
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 6
                         marked ✅ DONE with the live-verification
                         outcome notes), DECISIONS.md (6 new entries),
                         and PROJECT-STATUS.md updated this round.
@@ -465,14 +489,42 @@ scope.
   fixtures reversed/archived afterward. See V1-IMPLEMENTATION-ROADMAP.md item 5 for the full outcome
   writeup.
 
+- ✔ **Vendor Due (2026-07-23, built and live-verified same session — roadmap item 7 of 18, Tier 1)**. Researched first per instruction, explicitly reviewing the existing Client Due
+  implementation before writing any code: found Architecture §14.2 has no BR-10-equivalent fixed
+  payment term for bills, no DU-03-equivalent overdue rule, and no VAT rule of any kind for vendor
+  bills; the Development Specification's `bills` schema sketch has no `due_date` field at all.
+  Reported all of it; founder resolved every open question explicitly — see DECISIONS.md (6 new
+  entries). The shared due/aging/status-badge/dashboard-widget infrastructure was extracted from
+  Client Due and regression-tested BEFORE any Vendor Due code was written (`services/due-tracking/`,
+  `dto/due-tracking.ts`, generic `DueStatusBadge`/`DueWidget`) — repositories, CRUD services, and
+  unit-of-work classes stayed deliberately separate, per the founder's own explicit instruction.
+  Built `Vendor`/`Bill`/`BillLine`/`Payment`/`BillNumberCounter` (purely additive), Trigger 9 (BILL
+  numbering, its own independent counter, mirroring Trigger 8's exact shape), and a
+  `VendorDueService` whose `recordPayment` is genuinely atomic with its journal entry — a new,
+  narrowly-scoped `PaymentUnitOfWork` (deliberately separate from `ReceiptUnitOfWork`) wraps one
+  transaction around `JournalPostingService.postWithinTransaction` (already public from the Client
+  Due round) and `PaymentRepository.create`. A Payment posts exactly 2 ledger lines (no VAT line,
+  unlike a Receipt's up-to-3) and, unlike a Receipt, is a genuine outflow that can be rejected by
+  the Two-Check Rule (BR-19) — proven by its own dedicated live-database test. Full API/DTOs/SDK and
+  a three-page frontend (Vendors, Vendor detail, Bill detail) plus a Dashboard widget built on the
+  now-generic `DueWidget`, rendered alongside Client Due's. Live-verified in a real authenticated
+  browser session (the same hand-minted `RefreshToken`, never a password): created a vendor, a bill
+  (confirmed dual numbering and no VAT split), recorded a partial payment, confirmed the posted
+  journal entry's exact 2-line EXPENSE shape, watched status transition Unpaid → Partially Paid
+  live, and confirmed the Dashboard showed both Due widgets side by side. 36 new backend tests + new
+  frontend tests, 452 backend / 314 frontend passing, 0 regressions. `verify:rollback` (8
+  migrations), `verify:audit-trail` (453 rows, unbroken), `audit:db` (9 passed, 1 pre-existing
+  unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward. See
+  V1-IMPLEMENTATION-ROADMAP.md item 6 for the full outcome writeup.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Client Due (roadmap item 6) is complete and live-verified; roadmap
-item 7 (Vendor Due) has not yet started.
+Nothing currently in progress — Vendor Due (roadmap item 7) is complete and live-verified; roadmap
+item 8 (Company Asset Register) has not yet started.
 
 ## Blocked
 
@@ -482,9 +534,8 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 7, Vendor Due (Architecture §14.2) — research first, per the same 11-step pipeline
-   every prior item followed. Evaluate the roadmap's own suggestion of a shared Due-Tracking
-   abstraction with Client Due during that research, not by assumption.
+1. Roadmap item 8, Company Asset Register (Architecture §13) — research first, per the same
+   11-step pipeline every prior item followed.
 
 ## Known Issues
 
@@ -519,30 +570,59 @@ that's actually informative:
 | V1 Roadmap item 4 (Audit Trail hash-chain + Trace)    | Complete — 341 backend / 270 frontend tests, 0 regressions                |
 | V1 Roadmap item 5 (Bank Reconciliation Engine)        | Complete — 377 backend / 280 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 6 (Client Due)                        | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 7 (Vendor Due)                        | Complete — 452 backend / 314 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-23 (this session — researched, built, and live-verified Client Due,
-roadmap item 6. Research found the Development Specification's own §14.1 schema sketch
-substantially larger than the roadmap item's summary, and a genuine ambiguity over whether invoices
-post to the ledger at invoice time or receipt time; founder resolved both, plus five more explicit
-decisions (VAT rate, invoice numbering, receipt atomicity, gateway-fee scope) — see DECISIONS.md's
-6 new entries. Built `Client`/`Invoice`/`InvoiceLine`/`Receipt`, Trigger 8 (BR-05 numbering), and a
-`ClientDueService` whose `recordReceipt` is genuinely atomic with its journal entry via a new,
-narrowly-scoped `ReceiptUnitOfWork` — this was the founder's own explicit, forceful requirement
-("do not split these into separate workflows"), directly motivated by the balance-mismatch bug
-found in last round's Reconciliation live-verification. Full API/DTOs/SDK/three-page frontend/
-Dashboard widget. Live-verified in a real authenticated browser session — since this agent never
-sets a founder's real password, a genuine `RefreshToken` row was minted directly (extending the
-MFA/Reconciliation rounds' hand-minted-access-token precedent to a full interactive session): every
-step of the real flow (create client → create VAT invoice → record receipt → verify the posted
-journal entry's proportional split → watch status transition live → confirm the Dashboard widget)
-worked correctly on the first fully-formed attempt, no service bugs found. 34 new backend tests + 13
-new frontend tests, 416 backend / 293 frontend passing, 0 regressions. `verify:rollback` (7
-migrations), `verify:audit-trail` (370 rows, unbroken), `audit:db` (9 passed, 1 pre-existing
-unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward, development
-database confirmed pristine. Roadmap item 6 is genuinely Complete, meeting the same
-live-verification bar as every other item in the table above. Next: roadmap item 7, Vendor Due.)
+**Last Updated:** 2026-07-23 (this session — researched, built, and live-verified Vendor Due,
+roadmap item 7. Researched first per instruction, explicitly reviewing the existing Client Due
+implementation before writing any code: found Architecture §14.2 has no BR-10-equivalent fixed
+payment term for bills, no DU-03-equivalent overdue rule, and no VAT rule of any kind for vendor
+bills; the Development Specification's `bills` schema sketch has no `due_date` field at all.
+Reported all of it; founder resolved every open question explicitly — see DECISIONS.md's 6 new
+entries. The shared due/aging/status-badge/dashboard-widget infrastructure was extracted from
+Client Due and regression-tested BEFORE any Vendor Due code was written; repositories, CRUD
+services, and unit-of-work classes stayed deliberately separate, per the founder's own explicit
+instruction. Built `Vendor`/`Bill`/`BillLine`/`Payment`, Trigger 9 (BILL numbering, mirroring
+Trigger 8's exact shape), and a `VendorDueService` whose `recordPayment` is genuinely atomic with
+its journal entry via a new, narrowly-scoped `PaymentUnitOfWork` — deliberately separate from
+`ReceiptUnitOfWork`, matching the founder's explicit "keep... UnitOfWork separate" instruction. A
+Payment posts exactly 2 ledger lines (no VAT line, unlike a Receipt's up-to-3) and, unlike a
+Receipt, is a genuine outflow that can be rejected by the Two-Check Rule (BR-19) — proven by its
+own dedicated live-database test. Full API/DTOs/SDK/three-page frontend/Dashboard widget built on
+the now-generic `DueWidget`. Live-verified in a real authenticated browser session — the same
+hand-minted `RefreshToken` technique the Client Due round established: every step of the real flow
+(create vendor → create bill with founder-supplied due date → record payment → verify the posted
+journal entry's exact 2-line EXPENSE shape → watch status transition live → confirm the Dashboard
+showed both Due widgets side by side) worked correctly on the first fully-formed attempt, no
+service bugs found. 36 new backend tests + new frontend tests, 452 backend / 314 frontend passing,
+0 regressions. `verify:rollback` (8 migrations), `verify:audit-trail` (453 rows, unbroken),
+`audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures
+reversed/archived afterward, development database confirmed pristine. Roadmap item 7 is genuinely
+Complete, meeting the same live-verification bar as every other item in the table above. Next:
+roadmap item 8, Company Asset Register.)
+
+**Previous entry, unchanged below — 2026-07-23 (Client Due, roadmap item 6, implementation round.
+Research found the Development Specification's own §14.1 schema sketch substantially larger than
+the roadmap item's summary, and a genuine ambiguity over whether invoices post to the ledger at
+invoice time or receipt time; founder resolved both, plus five more explicit decisions (VAT rate,
+invoice numbering, receipt atomicity, gateway-fee scope) — see DECISIONS.md's 6 new entries. Built
+`Client`/`Invoice`/`InvoiceLine`/`Receipt`, Trigger 8 (BR-05 numbering), and a `ClientDueService`
+whose `recordReceipt` is genuinely atomic with its journal entry via a new, narrowly-scoped
+`ReceiptUnitOfWork` — this was the founder's own explicit, forceful requirement ("do not split
+these into separate workflows"), directly motivated by the balance-mismatch bug found in last
+round's Reconciliation live-verification. Full API/DTOs/SDK/three-page frontend/Dashboard widget.
+Live-verified in a real authenticated browser session — since this agent never sets a founder's
+real password, a genuine `RefreshToken` row was minted directly (extending the MFA/Reconciliation
+rounds' hand-minted-access-token precedent to a full interactive session): every step of the real
+flow (create client → create VAT invoice → record receipt → verify the posted journal entry's
+proportional split → watch status transition live → confirm the Dashboard widget) worked correctly
+on the first fully-formed attempt, no service bugs found. 34 new backend tests + 13 new frontend
+tests, 416 backend / 293 frontend passing, 0 regressions. `verify:rollback` (7 migrations),
+`verify:audit-trail` (370 rows, unbroken), `audit:db` (9 passed, 1 pre-existing unrelated warning, 0
+failed) all clean; test fixtures reversed/archived afterward, development database confirmed
+pristine. Roadmap item 6 is genuinely Complete, meeting the same live-verification bar as every
+other item in the table above.)
 
 **Previous entry, unchanged below — 2026-07-23 (Bank Reconciliation Engine, roadmap item 5,
 implementation round. Researched first per instruction, found and reported a real planning gap

@@ -354,7 +354,7 @@ dependency of Asset Register's full spec.
   unbroken), and `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all confirmed
   clean.
 
-### 6. Vendor Due (Architecture §14.2)
+### 6. Vendor Due (Architecture §14.2) — ✅ DONE (2026-07-23, live-verified)
 
 - **Backend:** `vendors` + `bills` tables, mirroring Client Due almost exactly on the expense side
   (`recordExpense` wrapper + the same aging computation, ideally extracted into one shared
@@ -369,6 +369,48 @@ dependency of Asset Register's full spec.
 - **Risks:** Medium, same duplication risk as Client Due — mitigated by sharing the extracted
   Due-Tracking service rather than writing a second implementation.
 - **Suggested order:** Sixth, immediately after Client Due.
+- **Outcome:** Researched first, per instruction, reviewing the existing Client Due implementation
+  before writing any code — found Architecture §14.2 has no BR-10-equivalent fixed payment term for
+  bills, no DU-03-equivalent overdue rule, and no VAT rule of any kind for vendor bills; the
+  Development Specification's `bills` schema sketch has no `due_date` field at all. Reported all of
+  it rather than guessing; founder resolved every open question explicitly (2026-07-23) — see
+  DECISIONS.md (6 new entries): a Bill's due date is always founder-supplied, never a computed
+  default term; only due calculation, aging calculation, the status badge, and the dashboard widget
+  are genuinely shared with Client Due (repositories, CRUD services, and unit-of-work classes stay
+  deliberately separate); a Bill carries both an internal Trigger-9 `BILL-YYYY-NNNNNN` number and a
+  free-text vendor reference number; Bills remain metadata-only, a Payment is the only
+  ledger-writing event, atomically with its journal entry; gateway-fee tracking stays deferred,
+  matching Client Due's own precedent.
+
+  The shared infrastructure was extracted and regression-tested BEFORE any Vendor Due code was
+  written: `services/due-tracking/` (pure, domain-agnostic `computeDue`/`bucketForDate`/
+  `buildAgingBuckets`), `dto/due-tracking.ts`, and a generic `components/due-tracking/`
+  (`DueStatusBadge`/`DueWidget`) replacing the Client-Due-specific versions — full Client Due
+  backend + frontend regression stayed green after every extraction step. Built:
+  `Vendor`/`Bill`/`BillLine`/`Payment`/`BillNumberCounter` (purely additive, migration
+  `20260723042248_vendor_due_engine`), Trigger 9 (`BILL-YYYY-NNNNNN` numbering, its own independent
+  counter table, mirroring Trigger 8's exact shape), and a `VendorDueService` whose `recordPayment`
+  is genuinely atomic — a new, narrowly-scoped `PaymentUnitOfWork` (deliberately separate from
+  `ReceiptUnitOfWork`, per the founder's own "keep... UnitOfWork separate" instruction) wraps one
+  transaction around `JournalPostingService.postWithinTransaction` and `PaymentRepository.create`.
+  A Payment posts `Dr <category EXPENSE account> / Cr <Money Location GL account>` — exactly 2
+  lines, never 3, since there is no VAT line to add; unlike a Receipt, a Payment is an outflow and
+  can be genuinely rejected by Trigger 3 (the Two-Check Rule/BR-19) for insufficient funds — its own
+  dedicated live-database test proves this. Full API + DTOs + SDK + a three-page frontend (Vendors
+  list, Vendor detail with bill list, Bill detail with payment recording) + a Dashboard widget built
+  on the now-generic `DueWidget`. 11 new shared-calculation tests + 5 new Trigger 9 tests + 17 new
+  `VendorDueServiceImpl` tests + 3 new live-database atomicity tests (including the insufficient-
+  funds rejection) on the backend, plus new frontend page/component tests, on top of the 416/293
+  baseline = 452 backend / 314 frontend passing, 0 regressions. Live-verified in a real
+  authenticated browser session (the same hand-minted-`RefreshToken` technique the Client Due round
+  established): funded a Money Account, created a vendor and a bill (confirmed dual numbering —
+  internal `BILL-2026-000001` alongside a founder-typed vendor reference — and Total == Subtotal,
+  confirming no VAT split), recorded a partial payment and confirmed the posted journal entry was
+  exactly 2 lines with no VAT line, watched status transition Unpaid → Partially Paid live, and
+  confirmed the Dashboard showed the Client Due and Vendor Due widgets side by side with matching
+  aging figures. No service bugs found this round. Test fixtures reversed/archived afterward;
+  `verify:rollback` (8 migrations), `verify:audit-trail` (453 rows, unbroken), and `audit:db` (9
+  passed, 1 pre-existing unrelated warning, 0 failed) all confirmed clean.
 
 ### 7. Company Asset Register (Architecture §13)
 
@@ -581,7 +623,7 @@ a rigid mandate):
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3) — ✅ DONE 2026-07-20
  5. Bank Reconciliation Engine        (Tier 1, item 4) — ✅ DONE 2026-07-23
  6. Client Due                        (Tier 1, item 5) — ✅ DONE 2026-07-23
- 7. Vendor Due                        (Tier 1, item 6)
+ 7. Vendor Due                        (Tier 1, item 6) — ✅ DONE 2026-07-23
  8. Company Asset Register            (Tier 1, item 7)
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
                                         could also run as early as step 2 if preferred)

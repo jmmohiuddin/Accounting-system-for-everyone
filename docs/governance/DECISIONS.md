@@ -711,6 +711,95 @@ matching every existing posting path's current no-fee-concept shape) rather than
 a scope narrowing, not a scope guess, so it didn't require stopping mid-build to ask.
 **Date:** 2026-07-23
 
+### Shared Due-Tracking infrastructure: extracted BEFORE Vendor Due existed, scoped to exactly four things
+
+**Decision:** `services/due-tracking/` (`computeDue`/`bucketForDate`/`buildAgingBuckets`),
+`dto/due-tracking.ts`, and `components/due-tracking/` (`DueStatusBadge`/`DueWidget`) are the ONLY
+genuinely shared pieces between Client Due and Vendor Due — due calculation, aging calculation,
+the status badge, and the dashboard widget. Repositories, CRUD services, and unit-of-work classes
+stay deliberately separate and mirrored (`ClientRepository`/`VendorRepository`,
+`ClientDueServiceImpl`/`VendorDueServiceImpl`, `ReceiptUnitOfWork`/`PaymentUnitOfWork`), never
+generalized into one shared implementation.
+**Reason:** Explicit founder decision (2026-07-23: "Extract only the genuinely shared
+infrastructure: Due calculation, Aging calculation, Status badge, Dashboard widget. Keep
+repositories, CRUD services and UnitOfWork separate"). Client Due and Vendor Due diverge in ways a
+single shared repository/service would have to special-case immediately — VAT exists only on one
+side, `dueDate` is computed on one side and founder-supplied-mandatory on the other, and the
+posting shape differs (REVENUE up-to-3-line vs. EXPENSE-always-2-line) — so a shared layer that
+tried to cover those differences would become the kind of speculative, entity-agnostic abstraction
+this codebase has previously and deliberately avoided (see Repository Layer's own "no second
+consumer to justify it" reasoning, and Tags' "no color field, no attachment UI" scoping). The
+extraction was done and regression-tested BEFORE any Vendor Due code existed, proving it changed
+no Client Due behavior.
+**Date:** 2026-07-23
+
+### Vendor Due (Architecture §14.2): V1 minimal scope, mirroring Client Due's own scope cut
+
+**Decision:** Build only `Vendor`, `Bill`, `BillLine`, `Payment`. No withholding-tax model, no
+gateway-fee tracking (BR-17) — matching Client Due's own precedent from the previous round exactly.
+**Reason:** Architecture §14.2 has no VAT rule for vendor bills at all (unlike Invoice's BR-15) and
+no BR-17-equivalent decision for this module either. Rather than inventing a tax or fee model the
+founder's own approved decisions never mentioned, the module was built with the same conservative,
+no-invented-scope discipline Client Due's own BR-17 omission established — see "Client Due: no
+gateway-fee tracking" above.
+**Date:** 2026-07-23
+
+### Vendor Due: bills use a founder-supplied due date — never a computed default term
+
+**Decision:** `Bill.dueDate` is a mandatory, founder-supplied field on `CreateBillInput`, validated
+only for internal consistency (`dueDate >= billDate`, a new guard Client Due never needed since
+`Invoice.dueDate` was always `issueDate + 15 days`, BR-10). No fixed payment term exists anywhere
+in this module.
+**Reason:** Explicit founder decision (2026-07-23: "Bills use a founder-supplied due date. Do not
+assume a default payment term.") — a real vendor bill's payment term varies per vendor/agreement in
+a way Architecture §14.2 never specified a fixed rule for, unlike BR-10's explicit 15-day term for
+invoices. Guessing a default (e.g. Net-30) would have been exactly the kind of undiscussed
+accounting-rule invention this project's process exists to avoid.
+**Date:** 2026-07-23
+
+### Vendor Due: bills never post to the ledger — a Payment is the only place money moves
+
+**Decision:** Creating a Bill writes only due-tracking metadata (no `Dr Expense Cr Accounts
+Payable` posting at bill time). The expense is recognized at Payment time, via `Dr <category
+EXPENSE account> / Cr <Money Location GL account>` — exactly 2 lines, mirroring
+`recordExpense`/`recordVendorPayment`'s own existing posting shape, with no VAT line to add.
+**Reason:** Explicit founder decision (2026-07-23: "Bills remain metadata only. Payments are the
+only ledger-writing event"), directly extending the same reasoning Client Due's own
+Invoice-never-posts decision already established (Two-layer module architecture, 2026-07-16) to
+the expense side. This is also what makes a Bill's own UNPAID/PARTIALLY_PAID/PAID status and
+overdue flag meaningful — a bill can genuinely sit unpaid.
+**Date:** 2026-07-23
+
+### Vendor Due: recording a Payment is atomic with its journal entry — a new PaymentUnitOfWork, not ReceiptUnitOfWork or JournalUnitOfWork widened
+
+**Decision:** `VendorDueService.recordPayment` opens one database transaction
+(`PaymentUnitOfWork.runSerializable`) inside which it calls
+`JournalPostingService.postWithinTransaction` and `PaymentRepository.create` — both writes commit
+or roll back together, never two separate calls. `PaymentUnitOfWork` is a small, deliberately
+separate file from `ReceiptUnitOfWork`, not a generalized "receipt-or-payment" unit of work.
+**Reason:** Founder's explicit instruction (2026-07-23: "Recording a payment must atomically:
+create the Payment, post the Journal, link journal_entry_id"), identical in spirit to the Client
+Due round's own atomic-receipt requirement — and the same round's decision 4 explicitly named
+UnitOfWork classes as something to keep separate, not shared. Unlike a Receipt (always an inflow
+that can never overdraw anything), a Payment is an outflow and can be genuinely rejected by Trigger
+3 (the Two-Check Rule/BR-19) for insufficient funds — a real, structurally different failure mode
+this new unit of work (and its own dedicated live-database atomicity test) had to account for that
+`ReceiptUnitOfWork` never did.
+**Date:** 2026-07-23
+
+### Vendor Due: dual bill numbering — an internal Trigger-9 sequence AND a free-text vendor reference
+
+**Decision:** `Bill` carries both a system-assigned `billNumber` (`BILL-YYYY-NNNNNN`, Trigger 9,
+mirroring Trigger 8's exact "plain counter table, incremented inside the same insert transaction,
+never a Postgres SEQUENCE" shape) and an optional, free-text `vendorReferenceNumber` — the vendor's
+own invoice/reference number exactly as printed on their bill, never validated or parsed.
+**Reason:** Explicit founder decision (2026-07-23: "Implement both: Internal gap-free
+BILL-YYYY-NNNNNN numbering. External vendor invoice/reference number.") — N-FOS needs its own
+gap-free internal sequence for referencing (matching Invoice's BR-05 precedent), but a founder
+needs to be able to find "the bill that matches invoice #INV-9922 from Acme" without transcribing
+N-FOS's own number onto a physical/PDF bill.
+**Date:** 2026-07-23
+
 ---
 
 **Last Updated:** 2026-07-23
