@@ -634,6 +634,83 @@ a real, caught bug: a realistic Deposit/Withdrawal-labeled test fixture failed w
 inverted. Fixed before this ever reached a real statement.
 **Date:** 2026-07-21
 
+### Client Due (Architecture §14.1): V1 minimal scope — Engagements/Projects/Milestones/Rate Cards, RV-06/RV-07/RV-04 explicitly deferred
+
+**Decision:** Build only `Client`, `Invoice`, `InvoiceLine`, `Receipt`. No `Engagement`, `Project`,
+`Milestone`, or `RateCardVersion` tables; no RV-06 payment-behavior scoring, no RV-07 revenue
+concentration alerts, no RV-04 retainer auto-drafting; no Credit Notes.
+**Reason:** Research (before any code was written) found the Development Specification's own
+schema sketch for §14.1 substantially larger than the roadmap item's own one-line summary. Reported
+the gap rather than guessing which reading was intended; founder ruled the minimal set explicitly
+in scope, everything else explicitly deferred (2026-07-23).
+**Date:** 2026-07-23
+
+### Client Due: invoices never post to the ledger — a Receipt is the only place money moves
+
+**Decision:** Creating an Invoice writes only due-tracking metadata (no `Dr 1200 Cr Revenue`
+posting). Revenue is recognized at Receipt time, via the same `Dr Money Account / Cr Revenue`
+shape `recordIncome`/`recordClientPayment` already used before this module existed (now also
+splitting a proportional `Cr VAT Payable` when the invoice isn't exempt).
+**Reason:** Directly required by the founder's own locked 2026-07-16 rule ("the accounting
+behavior underneath never changes at all" — Two-layer module architecture) plus the explicit
+2026-07-23 decision that invoices and payments are separate events. This is also what makes DU-03
+("overdue") and BR-10 aging meaningful at all — an invoice can genuinely sit unpaid.
+**Date:** 2026-07-23
+
+### Client Due: recording a Receipt is atomic with its journal entry — a new, narrowly-scoped ReceiptUnitOfWork, not JournalUnitOfWork widened
+
+**Decision:** `ClientDueService.recordReceipt` opens one database transaction
+(`ReceiptUnitOfWork.runSerializable`) inside which it calls
+`JournalPostingService.postWithinTransaction` (newly widened onto that service's public interface)
+and `ReceiptRepository.create` — both writes commit or roll back together, never two separate
+calls. `JournalUnitOfWork` itself was NOT broadened to know about Receipts.
+**Reason:** Founder's explicit, forceful instruction: "One action must: create the receipt, post
+the journal, link journal_entry_id. Do not split these into separate workflows." Directly motivated
+by this session's own Bank Reconciliation finding — `ReconciliationMatch.resultingJournalEntryId`
+being set as a separate write AFTER the journal post (not atomic) was exactly the shape of bug
+(orphaned/mismatched linkage) the founder is foreclosing here. `JournalUnitOfWork` stays narrowly
+scoped to Journal Posting Service's own two callers (post/reverse), matching how it was
+deliberately scoped at extraction (Phase 1B) — a new atomic-write shape gets a new, narrow unit of
+work, not a widened shared one.
+**Date:** 2026-07-23
+
+### Client Due: flat 5% VAT, no withholding or other tax model
+
+**Decision:** `computeVatAmount` is exactly `subtotal × 0.05`, rounded to 2dp, or zero when the
+invoice is marked exempt (which then requires a mandatory reason, BR-15). No other tax computation
+exists anywhere in this module.
+**Reason:** Explicit founder decision (2026-07-23), resolving what would otherwise have been a
+real ambiguity (BR-15's "5% VAT... founder can mark exempt with a reason" has no worked example in
+the Architecture, unlike AR-09 rounding or the Two-Check Rule). A receipt's own VAT/revenue split
+is proportional to the invoice's subtotal/VAT ratio (mechanical arithmetic following this rule, not
+a further business-intent question) — same "scale by a factor, round to 2dp" discipline
+`services/reconciliation-service/correction.ts` already established for proportional money splits.
+**Date:** 2026-07-23
+
+### Client Due: BR-05 invoice numbering gets its own dedicated counter (Trigger 8), never shared with journal entries
+
+**Decision:** `invoice_number_counters` is a separate table from `reference_number_counters`, with
+its own `assign_invoice_number()` trigger function (`INV-YYYY-NNNNNN`), mirroring Trigger 6's exact
+shape (plain counter table incremented inside the same transaction as the insert, never a Postgres
+SEQUENCE).
+**Reason:** Explicit founder decision (2026-07-23: "Implement a dedicated gap-free sequential
+invoice numbering mechanism"). Sharing one counter between journal entries and invoices would make
+each series leak the other's volume into its own numbering.
+**Date:** 2026-07-23
+
+### Client Due: no gateway-fee tracking (BR-17) in this round — a Receipt records the plain net amount received
+
+**Decision:** `Receipt.amount` is the gross/net amount actually received into the Money Account,
+with no separate fee field and no third ledger line for a fee expense.
+**Reason:** BR-17 ("gateway/wallet fees always post separately from principal") is a distinct
+Money & Reconciliation rule the founder's 7 approved decisions never mentioned — it wasn't part of
+the approved Receipts scope, and inventing a fee-posting design (which expense account, whether
+founder-selected per receipt) without a decision would have been exactly the kind of undiscussed
+expansion this project's process exists to avoid. Resolved conservatively (omit the feature,
+matching every existing posting path's current no-fee-concept shape) rather than guessing — this is
+a scope narrowing, not a scope guess, so it didn't require stopping mid-build to ask.
+**Date:** 2026-07-23
+
 ---
 
-**Last Updated:** 2026-07-21
+**Last Updated:** 2026-07-23

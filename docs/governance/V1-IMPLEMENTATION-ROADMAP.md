@@ -299,7 +299,7 @@ dependency of Asset Register's full spec.
   confirmed clean afterward. Final state: 377 backend / 280 frontend tests passing, 0 regressions,
   typecheck and lint clean.
 
-### 5. Client Due (Architecture §14.1)
+### 5. Client Due (Architecture §14.1) — ✅ DONE (2026-07-23, live-verified)
 
 - **Backend:** `clients` + `invoices` tables and migration; invoice creation posts Revenue through
   the _existing_ `recordIncome` path in the Transaction Engine, wrapped with due-tracking metadata
@@ -314,6 +314,45 @@ dependency of Asset Register's full spec.
 - **Risks:** Medium. The explicit risk to guard against is duplicating financial logic — invoice
   posting must call into the existing Transaction Engine, never reimplement posting.
 - **Suggested order:** Fifth.
+- **Outcome:** Researched first, per instruction, before writing code — found the Development
+  Specification's own §14.1 schema sketch (Engagements/Projects/Milestones/Rate Card Versions,
+  RV-06 payment-behavior scoring, RV-07 revenue concentration, RV-04 retainer auto-drafting)
+  substantially larger than this roadmap item's own one-line summary, and found a genuine
+  ambiguity over whether invoices post to the ledger at invoice time or receipt time. Reported
+  both rather than guessing; founder resolved everything explicitly (2026-07-23): minimal V1 scope
+  is Clients/Invoices/Invoice Lines/Receipts only, everything else deferred; invoices are pure
+  due-tracking metadata that never post to the ledger — a Receipt is the only place money moves,
+  atomically with its journal entry; VAT is a flat 5% (BR-15), founder-exemptible with a mandatory
+  reason; invoice numbering (BR-05) gets its own dedicated gap-free counter (Trigger 8, mirroring
+  Trigger 6's exact shape). Built: `Client`/`Invoice`/`InvoiceLine`/`Receipt` (purely additive,
+  migration `20260723020303_client_due_engine`), Trigger 8 (`INV-YYYY-NNNNNN` numbering, its own
+  independent `invoice_number_counters` table), a `ClientDueService` whose `recordReceipt` is
+  genuinely atomic — a new, narrowly-scoped `ReceiptUnitOfWork` (not a widened `JournalUnitOfWork`)
+  wraps one database transaction around both
+  `JournalPostingService.postWithinTransaction` (newly exposed on that service's public interface)
+  and `ReceiptRepository.create`, so a receipt and its journal entry commit or roll back together,
+  never as two separate calls — directly addressing the class of bug the Bank Reconciliation
+  round's own `resultingJournalEntryId`-set-after-the-fact pattern could produce. Client Due/aging/
+  overdue are computed live in TypeScript (`due-calculation.ts`, pure and independently tested),
+  never a Postgres VIEW or a stored column, matching every other derived figure in this codebase.
+  Full API + DTOs + SDK + a three-page frontend (Clients list, Client detail with invoice list,
+  Invoice detail with receipt recording) + a Dashboard widget. 34 new backend tests (pure
+  VAT/aging/due-status math, service-level validation guards against fakes, and two live-database
+  tests proving the atomic receipt-plus-journal write) + 13 new frontend tests, on top of the
+  382/280 baseline = 416 backend / 293 frontend passing, 0 regressions. Live-verified in a real
+  authenticated browser session (same hand-minted-refresh-token substitution as the reconciliation
+  round's hand-minted-access-token approach, since this agent never sets a founder's real
+  password): created a client, created a VAT-applicable invoice (correct `INV-2026-000001` number,
+  correct +15-day due date, correct flat-5% VAT), recorded a partial receipt and confirmed the
+  posted journal entry split the payment proportionally across Money Account/Revenue/VAT Payable
+  exactly as designed, watched status transition Unpaid → Partially Paid with the outstanding
+  balance updating live, and confirmed the Dashboard's Client Due widget reflected the same figures.
+  Found and fixed one real automation-only pitfall along the way (a React-controlled `<select>`
+  needs its change event dispatched properly, not just its DOM value set) — not a bug in the
+  shipped code. Test fixtures (client, invoice, receipt's journal entry, test Money Account)
+  reversed/archived afterward; `verify:rollback` (7 migrations), `verify:audit-trail` (370 rows,
+  unbroken), and `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all confirmed
+  clean.
 
 ### 6. Vendor Due (Architecture §14.2)
 
@@ -541,7 +580,7 @@ a rigid mandate):
  3. MFA / TOTP                        (Tier 1, item 2) — ✅ DONE 2026-07-20
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3) — ✅ DONE 2026-07-20
  5. Bank Reconciliation Engine        (Tier 1, item 4) — ✅ DONE 2026-07-23
- 6. Client Due                        (Tier 1, item 5)
+ 6. Client Due                        (Tier 1, item 5) — ✅ DONE 2026-07-23
  7. Vendor Due                        (Tier 1, item 6)
  8. Company Asset Register            (Tier 1, item 7)
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,

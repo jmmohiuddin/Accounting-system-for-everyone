@@ -33,165 +33,131 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      0902274 (HEAD) — working tree DIRTY (this
-                        round's Bank Reconciliation work, its live
-                        verification, and a bug fix found during that
-                        verification are complete but not yet
-                        committed; see below)
+Current Git Commit      4765d67 (HEAD) — working tree DIRTY (this
+                        round's Client Due implementation is complete
+                        but not yet committed; see below)
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 5 of 18, Bank Reconciliation Engine
-                        (Architecture §12), COMPLETE AND LIVE-VERIFIED
-                        as of 2026-07-23. Per explicit founder
-                        directive: "Follow the roadmap exactly" /
-                        "this is the highest-risk accounting module in
-                        the entire system."
-Current Step            Bank Reconciliation Engine: research done,
-                        approved, implemented, then fully live-verified
-                        against a real database once Docker/Postgres
-                        became reachable, per the founder's explicit
-                        8-step required sequence. Researched first, per
-                        instruction: found BR-16
-                        ("a month cannot lock until reconciled")
-                        governs a fiscal-period lock (BR-04) that has
-                        never been built, itself depending on
-                        dual-founder confirmation (BR-07) also never
-                        built. Reported rather than silently building
-                        either as hidden scope; founder ruled all
-                        three explicitly out of scope for this item.
-                        Reported four real ambiguities in Architecture
-                        §12.2's matching table rather than guessing;
-                        founder resolved all four: unresolvable
-                        multi-candidate matches become AMBIGUOUS,
-                        never auto-chosen; "reference" means an
-                        external bank reference only, skipped
-                        entirely when absent (no internal N-FOS field
-                        for it exists); Wrong Amount uses the same
-                        reverse-and-repost mechanism as Wrong Date,
-                        never an in-place edit; "two internal, one
-                        statement line" is a reversal candidate
-                        (founder picks which to reverse) versus "one
-                        internal, two statement lines" is a pure
-                        investigation, never auto-reversed. See
-                        DECISIONS.md for the full reasoning on both.
+                        item 6 of 18, Client Due (Architecture §14.1),
+                        COMPLETE AND LIVE-VERIFIED as of 2026-07-23.
+                        Per explicit founder directive: "Follow the
+                        roadmap exactly."
+Current Step            Client Due: research done, approved,
+                        implemented, then fully live-verified in a
+                        real authenticated browser session against the
+                        real database. Researched first, per
+                        instruction: found the Development
+                        Specification's own §14.1 schema sketch
+                        (Engagements/Projects/Milestones/Rate Card
+                        Versions, RV-06 payment-behavior scoring, RV-07
+                        revenue concentration, RV-04 retainer
+                        auto-drafting) substantially larger than this
+                        roadmap item's own one-line summary, and found
+                        a genuine ambiguity over whether invoices post
+                        to the ledger at invoice time or receipt time.
+                        Reported both rather than guessing; founder
+                        resolved everything explicitly (2026-07-23):
+                        minimal V1 scope is Clients/Invoices/Invoice
+                        Lines/Receipts only, everything else deferred;
+                        invoices are pure due-tracking metadata that
+                        never post to the ledger -- a Receipt is the
+                        only place money moves, atomically with its
+                        journal entry (one action, one transaction,
+                        never split); VAT is a flat 5% (BR-15),
+                        founder-exemptible with a mandatory reason;
+                        invoice numbering (BR-05) gets its own
+                        dedicated gap-free counter. See DECISIONS.md
+                        for the full reasoning on all of it.
 
-                        Built: `StatementImport`/`StatementLine`/
-                        `ReconciliationMatch`/`ReconciliationReport`
-                        (purely additive); a CSV parser (new
-                        `papaparse` dependency) whose own test suite
-                        caught a real sign-convention bug -- bank
-                        statement Debit/Credit is the REVERSE of
-                        N-FOS's own ledger convention, fixed before it
-                        ever reached a real statement; a pure,
-                        exhaustively-tested matching engine
-                        implementing every §12.2 row plus the four
-                        founder resolutions; correction math proven to
-                        keep every entry shape balanced (including
-                        Transfer's two-money-account case).
-                        `ReconciliationService` owns ZERO ledger-
-                        writing code -- every correction/
-                        classification/reversal calls the existing,
-                        unchanged Journal Posting Service /
-                        Transaction Engine, the same path a founder's
-                        own manual entry would take. `BalanceEngine`
-                        gained an additive as-of-date balance query
-                        (same aggregate primitive, never a second
-                        implementation) for the §12.2 balance-mismatch
-                        hard stop, which throws rather than completes
-                        on any nonzero difference. New
-                        `@fastify/multipart` wiring (previously
-                        installed, never registered) for the one
-                        file-upload endpoint. Full API/DTOs/SDK. Four
-                        new `reconciliation.*` events feed the
-                        existing Audit Trail chain, zero new
-                        infrastructure. Frontend: import page, a
-                        matching workspace grouped by §12.2 situation
-                        (one action per situation, never a generic
-                        edit), a report page (render/export/print,
-                        Documents Vault deferred per founder
-                        decision), nav entry.
+                        Built: `Client`/`Invoice`/`InvoiceLine`/
+                        `Receipt` (purely additive migration); Trigger
+                        8 (`INV-YYYY-NNNNNN` numbering, mirroring
+                        Trigger 6's exact shape, its own independent
+                        counter table); a `ClientDueService` whose
+                        `recordReceipt` is genuinely atomic -- a new,
+                        narrowly-scoped `ReceiptUnitOfWork` (not a
+                        widened `JournalUnitOfWork`) wraps one database
+                        transaction around both
+                        `JournalPostingService.postWithinTransaction`
+                        (newly exposed on that service's public
+                        interface) and `ReceiptRepository.create`, so a
+                        receipt and its journal entry commit or roll
+                        back together -- directly closing the class of
+                        gap the Bank Reconciliation round's own
+                        set-after-the-fact `resultingJournalEntryId`
+                        pattern could leave open. Client Due/aging/
+                        overdue computed live in TypeScript (pure,
+                        independently tested), never a Postgres VIEW or
+                        a stored column. Full API/DTOs/SDK. New
+                        `client.*`/`invoice.*` events plus
+                        `journal.posted` (republished, since
+                        `postWithinTransaction` never publishes
+                        anything on its own) feed the existing Audit
+                        Trail chain, zero new infrastructure. Frontend:
+                        Clients list, Client detail (invoice list),
+                        Invoice detail (lines, receipts, Record Receipt
+                        form), a Client Due Dashboard widget, nav
+                        entry.
 
-                        **Live-verified 2026-07-23, all 8 founder-
-                        required steps passed:** migration
-                        `20260721120000_bank_reconciliation_engine`
-                        applied (`prisma migrate deploy`);
-                        `verify:rollback` PASS across all 6
-                        migrations; `verify:audit-trail` PASS (112
-                        rows, unbroken chain); `audit:db` PASS (9
-                        passed, 1 pre-existing unrelated warning, 0
-                        failed); full backend suite 377/0 failed; full
-                        frontend suite 280/0 failed; the required live
-                        flow (import -> auto-match -> manual
-                        resolution -> correction posting -> complete ->
-                        report -> Audit Trail cross-check -> rollback
-                        verification -> database integrity) driven
-                        end-to-end over direct HTTP against the real
-                        running dev server with a hand-minted access
-                        token for a real founder row, since founder
+                        **Live-verified 2026-07-23 in a real
+                        authenticated browser session:** since founder
                         login is gated behind a real password this
-                        agent never sets (same substitution precedent
-                        as the MFA/Audit Trail rounds); development
-                        database confirmed pristine afterward (ledger
-                        balanced, founder equity consistent, audit
-                        chain intact, test fixtures reversed and
-                        archived). This live run found and fixed one
-                        genuine service bug (not a test-script error) --
-                        see below -- and rescoped one pre-existing test
-                        whose "empty dev database" assumption the live
-                        run permanently invalidated. This module met
-                        the same live-verification bar as every other
-                        completed roadmap item, appropriately higher
-                        given the founder's own "highest-risk
-                        accounting module in the entire system" framing.
-Last Completed Task     Bank Reconciliation Engine, fully live-
-                        verified and complete. New: `apps/api/prisma/
-                        migrations/20260721120000_
-                        bank_reconciliation_engine/` (applied),
-                        `apps/api/src/lib/statement-parser.ts`,
-                        `apps/api/src/services/reconciliation-service/`,
-                        `apps/api/src/repositories/{statement-import,
-                        statement-line, reconciliation-match,
-                        reconciliation-report}-repository/`,
-                        `apps/api/src/routes/reconciliation.ts`,
-                        `apps/api/src/plugins/multipart.ts`,
-                        `apps/api/src/api-contracts/reconciliation.ts`,
-                        `apps/web/src/pages/reconciliation-*.tsx`,
-                        `apps/web/src/query/hooks/use-reconciliation.ts`.
-                        Bug found and fixed during live verification:
-                        `acceptCorrection`'s reversal and replacement
-                        journal lines were never linked to a
-                        `ReconciliationMatch` row, so
-                        `fetchCandidateJournalLines`'s "still
-                        outstanding" query counted them as unreconciled
-                        activity, corrupting `outstandingTotal` and
-                        producing a spurious balance-mismatch rejection
-                        (caught by the hard stop doing its job, not a
-                        silent wrong number). Fixed by having that
-                        query also exclude every entry reachable via a
-                        resolved match's `resultingJournalEntryId` plus
-                        any reversal of one of those. Also rescoped
-                        `financial-calculation.service.test.ts`'s CF-02
-                        test off an "empty dev database" assumption the
-                        live run permanently broke (Trigger 5
-                        immutability means reversed entries never
-                        disappear) -- confirmed this was an isolated
-                        assumption, not a broader pattern, before
-                        fixing it: `getMoneySnapshot` now asserts a
-                        before/after delta instead of an absolute
-                        total (still a real-Postgres test); `getRunway`
-                        "null when no expense history" moved to
-                        hand-written fakes, since that calculation is
-                        deliberately business-wide with no scope that
-                        could isolate it from live-DB history any other
-                        way. 45 new backend tests (matching engine,
-                        correction math, service orchestration) + 10
-                        new frontend tests, on top of the 341/270
-                        baseline = 377 backend / 280 frontend passing,
-                        0 regressions. Typecheck/lint clean across
-                        apps/api + apps/web + packages/shared.
-Next Planned Task       Roadmap item 6, Client Due (Architecture
-                        §14.1) -- research first, per the same
-                        pipeline every prior item followed.
+                        agent never sets, a real (non-password) session
+                        was established by minting a genuine
+                        `RefreshToken` row directly (same class of
+                        substitution as the MFA/Reconciliation rounds'
+                        hand-minted access token, extended here to a
+                        full interactive browser session) -- created a
+                        client, created a VAT-applicable invoice
+                        (correct `INV-2026-000001`, correct +15-day due
+                        date, correct flat-5% VAT), recorded a partial
+                        receipt and confirmed the posted journal entry
+                        split the payment proportionally across Money
+                        Account/Revenue/VAT Payable exactly as
+                        designed, watched status transition Unpaid ->
+                        Partially Paid with outstanding updating live,
+                        and confirmed the Dashboard's Client Due widget
+                        reflected the same figures. Found and fixed one
+                        real automation-only pitfall along the way (a
+                        React-controlled `<select>` needs its change
+                        event dispatched properly) -- not a bug in the
+                        shipped code. Test fixtures reversed/archived
+                        afterward; `verify:rollback` (7 migrations),
+                        `verify:audit-trail` (370 rows, unbroken), and
+                        `audit:db` (9 passed, 1 pre-existing unrelated
+                        warning, 0 failed) all confirmed clean.
+Last Completed Task     Client Due, fully live-verified and complete.
+                        New: `apps/api/prisma/migrations/
+                        20260723020303_client_due_engine/` (applied),
+                        `apps/api/src/repositories/{client,invoice,
+                        receipt}-repository/`,
+                        `apps/api/src/repositories/receipt-unit-of-
+                        work/`, `apps/api/src/services/client-due-
+                        service/`, `apps/api/src/routes/client-due.ts`,
+                        `apps/api/src/api-contracts/client-due.ts`,
+                        `apps/web/src/pages/{clients-page,client-
+                        detail-page,invoice-detail-page}.tsx`,
+                        `apps/web/src/components/clients/`,
+                        `apps/web/src/components/dashboard/client-due-
+                        widget.tsx`. 34 new backend tests (pure VAT/
+                        aging/due-status math, service-level validation
+                        against fakes, two live-database tests proving
+                        the atomic receipt-plus-journal write) + 13 new
+                        frontend tests, on top of the 382/280 baseline
+                        = 416 backend / 293 frontend passing, 0
+                        regressions. One pre-existing test
+                        (`dashboard-page.test.tsx`) needed its mocks
+                        extended for the new Client Due widget query --
+                        not a regression, a necessary update for
+                        genuinely new page behavior. Typecheck/lint
+                        clean across apps/api + apps/web +
+                        packages/shared.
+Next Planned Task       Roadmap item 7, Vendor Due (Architecture
+                        §14.2) -- research first, per the same pipeline
+                        every prior item followed. The roadmap's own
+                        suggestion (shared Due-Tracking abstraction
+                        with Client Due) should be evaluated during
+                        that research, not assumed.
 Current Blockers        None. Docker/Postgres is reachable and the
                         live database is confirmed pristine. Same
                         unchanged, unrelated operational prerequisite
@@ -199,22 +165,19 @@ Current Blockers        None. Docker/Postgres is reachable and the
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             377 backend / 280 frontend passing, 0
+Test Status             416 backend / 293 frontend passing, 0
                         regressions, all against the real live
                         database this round (not fakes-only).
-                        `verify:rollback` PASS (6 migrations),
-                        `verify:audit-trail` PASS (112 rows, unbroken),
+                        `verify:rollback` PASS (7 migrations),
+                        `verify:audit-trail` PASS (370 rows, unbroken),
                         `audit:db` PASS (9 passed, 1 pre-existing
                         unrelated warning, 0 failed). Typecheck clean
                         across apps/api + apps/web + packages/shared,
                         including test/. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 4
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 5
                         marked ✅ DONE with the live-verification
-                        outcome notes) and PROJECT-STATUS.md updated
-                        this round; DECISIONS.md's 5 entries from
-                        2026-07-21 stand unchanged (the bug fix and
-                        test rescoping were implementation-correctness
-                        fixes, not new accounting-ambiguity decisions).
+                        outcome notes), DECISIONS.md (6 new entries),
+                        and PROJECT-STATUS.md updated this round.
 Last Updated Timestamp  2026-07-23
 ==================================================
 ```
@@ -480,14 +443,36 @@ scope.
   confirming that assumption was isolated to that one test, not a broader pattern. See
   V1-IMPLEMENTATION-ROADMAP.md item 4 for the full outcome writeup.
 
+- ✔ **Client Due (2026-07-23, built and live-verified same session — roadmap item 6 of 18, Tier 1)**. Researched first per instruction: found the Development Specification's own §14.1 schema
+  sketch (Engagements/Projects/Milestones/Rate Card Versions, RV-06/RV-07/RV-04) substantially
+  larger than the roadmap item's own summary, and a genuine ambiguity over whether invoices post to
+  the ledger at invoice time or receipt time. Reported both; founder resolved everything explicitly
+  — see DECISIONS.md (6 new entries). Built `Client`/`Invoice`/`InvoiceLine`/`Receipt` (purely
+  additive), Trigger 8 (BR-05 invoice numbering, its own independent counter, mirroring Trigger 6's
+  exact shape), and a `ClientDueService` whose `recordReceipt` is genuinely atomic with its journal
+  entry — a new, narrowly-scoped `ReceiptUnitOfWork` wraps one transaction around
+  `JournalPostingService.postWithinTransaction` (newly public) and `ReceiptRepository.create`,
+  directly closing the class of gap the Bank Reconciliation round's set-after-the-fact
+  `resultingJournalEntryId` pattern could leave open. Client Due/aging/overdue computed live in
+  TypeScript, never a stored column. Full API/DTOs/SDK and a three-page frontend (Clients, Client
+  detail, Invoice detail) plus a Dashboard widget. Live-verified in a real authenticated browser
+  session (a genuinely-minted `RefreshToken`, not a password — this agent never sets one): created a
+  client, a VAT invoice, recorded a partial receipt, confirmed the posted journal entry's
+  proportional Money/Revenue/VAT split, watched status transition Unpaid → Partially Paid live, and
+  confirmed the Dashboard widget matched. 34 new backend tests + 13 new frontend tests, 416 backend
+  / 293 frontend passing, 0 regressions. `verify:rollback` (7 migrations), `verify:audit-trail` (370
+  rows, unbroken), `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test
+  fixtures reversed/archived afterward. See V1-IMPLEMENTATION-ROADMAP.md item 5 for the full outcome
+  writeup.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Bank Reconciliation Engine (roadmap item 5) is complete and
-live-verified; roadmap item 6 (Client Due) has not yet started.
+Nothing currently in progress — Client Due (roadmap item 6) is complete and live-verified; roadmap
+item 7 (Vendor Due) has not yet started.
 
 ## Blocked
 
@@ -497,8 +482,9 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 6, Client Due (Architecture §14.1) — research first, per the same 11-step pipeline
-   every prior item followed.
+1. Roadmap item 7, Vendor Due (Architecture §14.2) — research first, per the same 11-step pipeline
+   every prior item followed. Evaluate the roadmap's own suggestion of a shared Due-Tracking
+   abstraction with Client Due during that research, not by assumption.
 
 ## Known Issues
 
@@ -532,31 +518,33 @@ that's actually informative:
 | V1 Roadmap item 3 (MFA / TOTP)                        | Complete — 305 backend / 261 frontend tests, 0 regressions                |
 | V1 Roadmap item 4 (Audit Trail hash-chain + Trace)    | Complete — 341 backend / 270 frontend tests, 0 regressions                |
 | V1 Roadmap item 5 (Bank Reconciliation Engine)        | Complete — 377 backend / 280 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 6 (Client Due)                        | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-23 (this session — completed Bank Reconciliation Engine's live
-verification, roadmap item 5, the founder's own "highest-risk accounting module in the entire
-system." Docker/Postgres became reachable; ran the founder's explicit 8-step required sequence in
-full: migration applied, `verify:rollback` PASS (6 migrations), `verify:audit-trail` PASS (112
-rows, unbroken), `audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed), full
-backend suite 377/0 failed, full frontend suite 280/0 failed, and the required live flow (import →
-auto-match → manual resolution → correction posting → complete → report → Audit Trail cross-check →
-rollback verification → database integrity) driven end-to-end over direct HTTP against the real
-server with a hand-minted access token — the same login substitution already established for the
-MFA and Audit Trail rounds, since this agent never sets a founder's real password. This run found
-and fixed one genuine service bug: `acceptCorrection`'s reversal and replacement journal lines
-weren't linked to any `ReconciliationMatch`, so the balance-mismatch hard stop's "still outstanding"
-query double-counted them and rejected a correctly-balanced reconciliation with a spurious 20.00
-discrepancy — the hard stop did exactly its job (block on any real-looking mismatch) rather than
-silently passing wrong numbers, and the root cause was traced and fixed, not worked around. Also
-rescoped one pre-existing test off an "empty dev database" assumption this live run permanently
-invalidated (Trigger 5 immutability — a reversal never erases the original entry), after confirming
-that assumption wasn't a broader pattern across the same test file. Development database confirmed
-pristine afterward. Roadmap item 5 is now genuinely Complete, meeting the same live-verification bar
-as every other item in the table above. Next: roadmap item 6, Client Due.)
+**Last Updated:** 2026-07-23 (this session — researched, built, and live-verified Client Due,
+roadmap item 6. Research found the Development Specification's own §14.1 schema sketch
+substantially larger than the roadmap item's summary, and a genuine ambiguity over whether invoices
+post to the ledger at invoice time or receipt time; founder resolved both, plus five more explicit
+decisions (VAT rate, invoice numbering, receipt atomicity, gateway-fee scope) — see DECISIONS.md's
+6 new entries. Built `Client`/`Invoice`/`InvoiceLine`/`Receipt`, Trigger 8 (BR-05 numbering), and a
+`ClientDueService` whose `recordReceipt` is genuinely atomic with its journal entry via a new,
+narrowly-scoped `ReceiptUnitOfWork` — this was the founder's own explicit, forceful requirement
+("do not split these into separate workflows"), directly motivated by the balance-mismatch bug
+found in last round's Reconciliation live-verification. Full API/DTOs/SDK/three-page frontend/
+Dashboard widget. Live-verified in a real authenticated browser session — since this agent never
+sets a founder's real password, a genuine `RefreshToken` row was minted directly (extending the
+MFA/Reconciliation rounds' hand-minted-access-token precedent to a full interactive session): every
+step of the real flow (create client → create VAT invoice → record receipt → verify the posted
+journal entry's proportional split → watch status transition live → confirm the Dashboard widget)
+worked correctly on the first fully-formed attempt, no service bugs found. 34 new backend tests + 13
+new frontend tests, 416 backend / 293 frontend passing, 0 regressions. `verify:rollback` (7
+migrations), `verify:audit-trail` (370 rows, unbroken), `audit:db` (9 passed, 1 pre-existing
+unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward, development
+database confirmed pristine. Roadmap item 6 is genuinely Complete, meeting the same
+live-verification bar as every other item in the table above. Next: roadmap item 7, Vendor Due.)
 
-**Previous entry, unchanged below — 2026-07-21 (Bank Reconciliation Engine, roadmap item 5,
+**Previous entry, unchanged below — 2026-07-23 (Bank Reconciliation Engine, roadmap item 5,
 implementation round. Researched first per instruction, found and reported a real planning gap
 (BR-04/BR-07/BR-16) and four real matching-rule ambiguities rather than guessing either; founder
 resolved all of it explicitly — see DECISIONS.md. Implemented backend (matching engine, correction

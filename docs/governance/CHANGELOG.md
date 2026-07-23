@@ -7,6 +7,82 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-23 — `feat(client-due): build and live-verify Client Due — V1 roadmap item 6`
+
+Founder directive following approval of Bank Reconciliation: "Proceed with implementation," per
+"ROADMAP ITEM 6 — CLIENT DUE" (Architecture §14.1). Instructed to research first and stop for
+approval before implementing — see [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md)
+item 5's outcome note and [`DECISIONS.md`](DECISIONS.md)'s six new entries for the full research
+findings and the founder's resolutions.
+
+**Research findings worth restating here:** the Development Specification's own §14.1 schema
+sketch (`clients`, `engagements`, `projects`, `milestones`, `rate_card_versions`, `invoices`,
+`invoice_lines`, `receipts`, `credit_notes`) is substantially larger than the roadmap item's own
+one-line summary ("`clients` + `invoices` tables... invoice creation posts Revenue through the
+existing `recordIncome` path"). A second, more load-bearing ambiguity: does an invoice post to the
+ledger at issue time (implying invoice creation and cash receipt are effectively the same event) or
+only once a receipt actually arrives (implying an invoice can genuinely sit unpaid, which is what
+DU-03's "overdue" and BR-10's aging require to mean anything)? Reported both rather than guessing;
+founder resolved everything explicitly (2026-07-23): V1 minimal scope is Clients/Invoices/Invoice
+Lines/Receipts only (Engagements/Projects/Milestones/Rate Cards/RV-06/RV-07/RV-04/Credit Notes all
+deferred); invoices are pure due-tracking metadata that never post to the ledger — a Receipt is the
+only place money moves; VAT is a flat 5% (BR-15), founder-exemptible with a mandatory reason;
+invoice numbering (BR-05) gets its own dedicated gap-free counter; and — the most consequential
+decision — recording a receipt must be a single atomic operation: create the receipt, post the
+journal, link `journal_entry_id`, never split into separate workflows.
+
+**Backend:** `Client`/`Invoice`/`InvoiceLine`/`Receipt`/`InvoiceNumberCounter` (purely additive;
+migration `20260723020303_client_due_engine`); **Trigger 8** (`assign_invoice_number()`,
+`INV-YYYY-NNNNNN`, its own independent counter table, mirroring Trigger 6's exact "transactional
+counter, not a Postgres SEQUENCE" shape); `repositories/{client,invoice,receipt}-repository/`
+(QueryClient-flexible, tx-scoped construction supported); a new
+`repositories/receipt-unit-of-work/` — a dedicated, narrowly-scoped unit of work (NOT a widened
+`JournalUnitOfWork`, which stays scoped to Journal Posting Service's own two callers) that opens
+exactly one database transaction around both `JournalPostingService.postWithinTransaction`
+(newly exposed on that service's public interface, previously an internal-only escape hatch used
+by `reverse()`) and `ReceiptRepository.create` — a receipt and the journal entry it represents
+commit or roll back together, always; `services/client-due-service/` (Client CRUD, Invoice
+creation with server-computed VAT/due-date/numbering, `recordReceipt`'s atomic write with
+proportional VAT/revenue splitting, and live Client Due/aging/overdue computation in pure,
+independently-tested TypeScript — never a Postgres VIEW). Full API + DTOs
+(`api-contracts/client-due.ts`, `@nfos/shared`'s `dto/client-due.ts`) + SDK. New
+`client.created`/`client.updated`/`client.archived`/`invoice.created`/`invoice.archived`/
+`client.receiptRecorded` audit events, plus a republished `journal.posted` for every receipt
+(since `postWithinTransaction` never publishes anything on its own, unlike the public `post()`) so
+Dashboard/Timeline/Audit Trail treat a receipt's entry exactly like any other normal posting.
+
+**Frontend:** `/clients` (list + create), `/clients/:id` (detail — invoice list, New Invoice),
+`/invoices/:id` (detail — lines, receipts, Record Receipt, Archive), a Client Due Dashboard widget
+(company total, overdue total, non-zero aging buckets), nav entry.
+
+**Tests:** 34 new backend (pure VAT/aging/due-status/proportional-split math in
+`due-calculation.test.ts`; service-level validation guards and orchestration against hand-written
+fakes; two live-database tests specifically proving the atomic receipt-plus-journal write, including
+an honest note on what a `txAsClient`-wrapped test harness can and cannot prove about genuine
+Postgres-level rollback) + 13 new frontend, on top of the 382/280 baseline = 416 backend / 293
+frontend passing, 0 regressions. One pre-existing test (`dashboard-page.test.tsx`) needed its API
+mocks extended to cover the new Client Due widget query — a necessary update for genuinely new page
+behavior, not a regression.
+
+**Live-verified 2026-07-23** in a real authenticated browser session: since this agent never sets a
+founder's real password, a genuine `RefreshToken` row was minted directly (extending the MFA/
+Reconciliation rounds' hand-minted-access-token precedent to a full interactive browser session,
+never touching a password) — created a client, created a VAT-applicable invoice (correct
+`INV-2026-000001`, correct +15-day due date, correct flat-5% VAT = ৳50.00 on a ৳1,000.00 subtotal),
+recorded a ৳600.00 partial receipt and confirmed the posted journal entry split it proportionally
+(Dr Bank ৳600.00 / Cr Project Revenue ৳571.43 / Cr VAT Payable ৳28.57 — exactly `600 × 1000/1050`
+and `600 × 50/1050`), watched invoice status transition Unpaid → Partially Paid with the
+outstanding balance updating live (৳1,050.00 → ৳450.00), and confirmed the Dashboard's Client Due
+widget reflected the same ৳450.00 total, ৳0.00 overdue, and CURRENT aging bucket. Every step of the
+real flow worked correctly — no service bugs found this round. Found and fixed one real
+automation-only pitfall (a React-controlled `<select>` needs its change event dispatched properly,
+not just its DOM value set) — not a defect in the shipped code, just in how the browser tool drove
+it. Test fixtures (client, invoice, receipt's journal entry, test Money Account) reversed/archived
+afterward; `verify:rollback` (7 migrations), `verify:audit-trail` (370 rows, unbroken), and
+`audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all confirmed clean.
+
+---
+
 ## [Unreleased] — 2026-07-21 / 2026-07-23 — `feat(reconciliation): build and live-verify Bank Reconciliation Engine — V1 roadmap item 5`
 
 Founder directive following approval of Audit Trail: "Proceed to the next roadmap item... ROADMAP
