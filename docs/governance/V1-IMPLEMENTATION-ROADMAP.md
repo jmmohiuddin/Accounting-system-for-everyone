@@ -187,7 +187,7 @@ dependency of Asset Register's full spec.
   click-through of the Trace UI in a browser was not possible for the same standing reason as the
   MFA round: this agent does not set a founder's real password, and neither founder has one set.
 
-### 4. Bank Reconciliation Engine (Architecture §12)
+### 4. Bank Reconciliation Engine (Architecture §12) — ⚠️ BUILT, NOT YET LIVE-VERIFIED (2026-07-21)
 
 - **Backend:** four new tables (`statement_imports`, `statement_lines`, `reconciliation_matches`,
   `reconciliation_reports`) and migration; a statement parser (CSV at minimum; OFX/QIF optional,
@@ -209,6 +209,50 @@ dependency of Asset Register's full spec.
   considered done, not just unit tests of the matching function in isolation.
 - **Suggested order:** Fourth — the largest single item, tackled once the smaller foundational
   pieces (Tags, MFA, Audit Trail) are out of the way.
+- **Outcome:** Researched first, per instruction, before writing code — found two real planning
+  gaps: BR-16 ("a month cannot lock until reconciled") governs a fiscal-period lock (BR-04) that
+  has never been built, which itself depends on dual-founder confirmation (BR-07) that has also
+  never been built. Reported this rather than silently building either as hidden scope; founder
+  ruled BR-04/BR-07/BR-16 explicitly out of scope for this item (2026-07-21) — Reconciled status is
+  tracked per account/period now, with nothing yet to gate against a lock that doesn't exist.
+  Reported four genuine ambiguities in Architecture §12.2's matching table rather than guessing;
+  founder resolved all four (2026-07-21): unresolvable multiple-candidate matches become
+  AMBIGUOUS, never auto-chosen; "reference" means an external bank reference only, never N-FOS's
+  own internal reference number, skipped entirely when absent; Wrong Amount corrections use the
+  same reverse-and-repost mechanism as Wrong Date, never an in-place edit; the two duplicate
+  shapes split into a reversal _candidate_ (two internal entries, one statement line — never
+  auto-reversed) versus a statement anomaly (one internal entry, two statement lines — manual
+  investigation only, no ledger action ever). Built: `StatementImport`/`StatementLine`/
+  `ReconciliationMatch`/`ReconciliationReport` (purely additive, migration
+  `20260721120000_bank_reconciliation_engine`), a CSV parser (new `papaparse` dependency; caught
+  and fixed a real sign-convention bug in its own test suite — bank-statement Debit/Credit is the
+  _opposite_ of N-FOS's own ledger convention), a pure, exhaustively-tested matching engine
+  implementing every §12.2 row plus the four founder resolutions, and a Reconciliation Service that
+  never writes to the ledger directly — every correction/classification/reversal calls the
+  existing, unchanged Journal Posting Service / Transaction Engine, exactly as a founder's own
+  manual Journal Workspace entry would. `BalanceEngine` gained an additive as-of-date balance query
+  (reusing its existing aggregate primitive, never a second balance implementation) for the
+  §12.2 "Balance mismatch" hard stop, which throws rather than completes on any nonzero
+  difference. New `@fastify/multipart` wiring (previously installed but never registered) for the
+  one file-upload endpoint. Full API + DTOs + SDK + a three-page frontend (import, matching
+  workspace, report — render/export/print, Documents Vault storage deferred per founder decision).
+  Reconciliation actions feed the existing Audit Trail chain via four new event types, zero new
+  audit infrastructure. 45 new backend tests (matching engine every row + ambiguity resolutions,
+  correction math, service orchestration rules against fakes) + 10 new frontend tests, 0
+  regressions (194 backend / 280 frontend passing where DB-independent). **Genuinely incomplete:**
+  Docker/Postgres was unreachable for this entire round (a documented, recurring environment
+  limitation, not a code problem) — the migration is prepared (hand-verified against `prisma
+migrate diff --from-empty`'s own output, the same fallback already used once in Phase 1A) but
+  never applied, so nothing in this module has touched a live database, and the matching
+  engine/correction flow/balance hard stop have only ever been proven against fakes, never a real
+  Postgres instance with real triggers. `verify:rollback` was extended to include the new
+  migration but could not actually run. No browser verification was possible. **Next session:
+  check Docker status first; if live, run the full Docker-Ready sequence for this migration (review
+  the SQL, apply, regenerate, then the live-DB integration test this round could not write), then
+  verify:rollback, verify:audit-trail, and a real browser walkthrough of import → match → resolve →
+  complete → report before this item is actually considered done** — "the code exists" is not the
+  same bar as every other completed roadmap item met, and this module is explicitly the
+  highest-financial-risk one in V1.
 
 ### 5. Client Due (Architecture §14.1)
 
@@ -451,7 +495,7 @@ a rigid mandate):
  2. Tags                              (Tier 1, item 1) — ✅ DONE 2026-07-19
  3. MFA / TOTP                        (Tier 1, item 2) — ✅ DONE 2026-07-20
  4. Audit Trail hash-chain + Trace    (Tier 1, item 3) — ✅ DONE 2026-07-20
- 5. Bank Reconciliation Engine        (Tier 1, item 4)
+ 5. Bank Reconciliation Engine        (Tier 1, item 4) — ⚠️ BUILT, awaiting live-DB verification
  6. Client Due                        (Tier 1, item 5)
  7. Vendor Due                        (Tier 1, item 6)
  8. Company Asset Register            (Tier 1, item 7)

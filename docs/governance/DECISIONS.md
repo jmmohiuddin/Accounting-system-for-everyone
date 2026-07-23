@@ -572,6 +572,68 @@ in `lib/`, in TypeScript, unit-tested directly" convention consistent across eve
 feature so far.
 **Date:** 2026-07-20
 
+### Bank Reconciliation: BR-04/BR-07/BR-16 explicitly out of scope, not silently built as hidden dependencies
+
+**Decision:** Reconciliation tracks a `COMPLETED`/`IN_PROGRESS` status per Money Account per
+period, with no fiscal-period lock mechanism (BR-04) gating it, and no dual-founder confirmation
+workflow (BR-07) anywhere in this module — even though BR-16 ("a month cannot lock until every
+account tied to it is Reconciled") is the rule that names Reconciliation as a prerequisite for
+locking.
+**Reason:** Research (before any code was written, per instruction) found that BR-04 and BR-07 have
+never been built anywhere in the codebase — `FiscalPeriodRepository` exists with zero service/route
+consumers, and no `confirmations` table or dual-approval workflow exists despite being named in
+§31's own schema sketch. Building either as undiscussed scope inside "Bank Reconciliation" would
+have been a large, unplanned expansion the founder never asked for. Reported the gap; founder
+ruled explicitly: out of scope for this item. BR-16's actual _gate_ simply has nothing to attach to
+yet — revisit when Fiscal Period Locking becomes its own roadmap item (it currently isn't one in
+the 18-item list).
+**Date:** 2026-07-21
+
+### Bank Reconciliation: every correction posts through the existing Transaction Engine / Journal Posting Service — the module owns zero ledger-writing code
+
+**Decision:** `ReconciliationServiceImpl` never constructs a raw journal write. A Wrong Amount /
+Wrong Date correction calls `JournalPostingService.reverse()` then `.post()` with lines built by a
+pure, separately-tested function (`buildCorrectedLines`/`copyLinesUnchanged`); a Duplicate
+reversal calls `.reverse()` directly; an Unknown classification calls whichever `TransactionEngine`
+method matches the founder's chosen type (`recordExpense`, `investCapital`, etc.) — the exact same
+calls a founder's own manual Journal Workspace entry would make.
+**Reason:** Founder's explicit financial-safety constraint: "the reconciliation engine must never
+modify journals... it may only create reconciliation state." The only way to satisfy that literally
+while still being able to post corrections at all is to never invent a second ledger-write path —
+reuse the one that already exists, already has Trigger 1-6 protection, and is already proven
+correct by its own extensive test suite.
+**Date:** 2026-07-21
+
+### Bank Reconciliation matching: four ambiguities resolved by the founder, not guessed
+
+**Decision:** (1) Multiple equally-good exact-tolerance candidates for one statement line become
+`AMBIGUOUS`, never auto-chosen. (2) "Reference" in Architecture §12.2 means an external bank-side
+reference (transaction id, cheque number, EFT reference) — never N-FOS's own internal
+`JournalEntry.referenceNumber`, which no bank ever echoes back — and is skipped entirely wherever
+absent (no internal field to compare against exists today, so in practice this comparison is
+always skipped; documented rather than silently worked around). (3) Wrong Amount corrections use
+the identical reverse-then-repost mechanism as Wrong Date, never an in-place edit. (4) "Two
+internal entries match one statement line" is a reversal _candidate_ (`DUPLICATE_CANDIDATE`,
+founder picks which one to reverse); "one internal entry matches two statement lines" is a
+`STATEMENT_ANOMALY` (manual investigation only, no automatic action of any kind, ever).
+**Reason:** Architecture §12.2's table left these four cases underspecified in ways that mattered —
+a wrong guess here would have meant either an incorrect auto-match (hiding a real discrepancy) or
+an invented data model comparison with nothing behind it. Reported all four before writing the
+matching engine; founder resolved each explicitly (2026-07-21).
+**Date:** 2026-07-21
+
+### Bank statement Debit/Credit columns are the reverse of N-FOS's own ledger convention — caught by the parser's own test, not assumed
+
+**Decision:** `lib/statement-parser.ts`'s debit/credit-column mode computes `credit − debit`, not
+`debit − credit`.
+**Reason:** Standard bank-statement terminology labels a deposit (money added, inflow) as
+"Credit" and a withdrawal (money removed, outflow) as "Debit" — the opposite of N-FOS's own
+debit-increases-an-asset ledger convention, where a Money Account's own balance is
+debit-positive. Writing this the "obvious" way first (mirroring the ledger convention) produced
+a real, caught bug: a realistic Deposit/Withdrawal-labeled test fixture failed with the sign
+inverted. Fixed before this ever reached a real statement.
+**Date:** 2026-07-21
+
 ---
 
-**Last Updated:** 2026-07-20
+**Last Updated:** 2026-07-21

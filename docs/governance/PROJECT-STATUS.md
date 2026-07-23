@@ -33,170 +33,178 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      0902274 (HEAD) — working tree CLEAN
+Current Git Commit      0902274 (HEAD) — working tree DIRTY (this
+                        round's Bank Reconciliation work is
+                        implemented but not yet committed; see below)
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 4 of 18, Audit Trail hash-chain + Trace
-                        UI (Architecture §22 AT-02/AT-05), COMPLETE.
-                        Per explicit founder directive: "Follow the
-                        roadmap exactly."
-Current Step            Audit Trail hash-chain + Trace COMPLETE.
-                        Researched first, per instruction: confirmed
-                        no hash chain existed anywhere
-                        (`plugins/audit-log.ts` is process-log output
-                        only, unqueryable, unpersisted); that Trigger
-                        5's journal immutability protects the ledger
-                        specifically, not behavioral events; and that
-                        Architecture AT-03 + §31's own schema sketch
-                        both already specify `audit_events` as a NEW,
-                        SEPARATE table cross-referenced to the journal
-                        -- resolving the one place the directive's
-                        plain-language framing could have read as
-                        conflicting with the locked Architecture (see
-                        DECISIONS.md). New `AuditEvent` model +
-                        migration (`20260720124815_
-                        audit_trail_hash_chain`, additive, hand-
-                        written rollback.sql) + Trigger 7
-                        (unconditional UPDATE/DELETE rejection, same
-                        pattern as Trigger 5). Founder decisions:
-                        single global monotonic chain (not
-                        per-entity); financial writes independent of
-                        audit writes (wired as a best-effort
-                        event-bus subscriber -- the exact "audit
-                        streams later" extension point
-                        `event-platform.ts` had already named, so a
-                        broken audit write can never fail or roll
-                        back a ledger/business operation); SHA-256
-                        via `node:crypto`; three new
-                        `auth.login.succeeded`/`.failed`/`.logout`
-                        events, carrying only a founder id / attempted
-                        name, never a password or token.
+                        item 5 of 18, Bank Reconciliation Engine
+                        (Architecture §12), BUILT BUT NOT YET
+                        LIVE-VERIFIED. Per explicit founder directive:
+                        "Follow the roadmap exactly" / "this is the
+                        highest-risk accounting module in the entire
+                        system."
+Current Step            Bank Reconciliation Engine: research done,
+                        approved, implemented -- genuinely incomplete,
+                        flagged plainly rather than claimed done.
+                        Researched first, per instruction: found BR-16
+                        ("a month cannot lock until reconciled")
+                        governs a fiscal-period lock (BR-04) that has
+                        never been built, itself depending on
+                        dual-founder confirmation (BR-07) also never
+                        built. Reported rather than silently building
+                        either as hidden scope; founder ruled all
+                        three explicitly out of scope for this item.
+                        Reported four real ambiguities in Architecture
+                        §12.2's matching table rather than guessing;
+                        founder resolved all four: unresolvable
+                        multi-candidate matches become AMBIGUOUS,
+                        never auto-chosen; "reference" means an
+                        external bank reference only, skipped
+                        entirely when absent (no internal N-FOS field
+                        for it exists); Wrong Amount uses the same
+                        reverse-and-repost mechanism as Wrong Date,
+                        never an in-place edit; "two internal, one
+                        statement line" is a reversal candidate
+                        (founder picks which to reverse) versus "one
+                        internal, two statement lines" is a pure
+                        investigation, never auto-reversed. See
+                        DECISIONS.md for the full reasoning on both.
 
-                        **A real design correction, caught while
-                        writing this module's own tests, not
-                        guessed:** because `sequence` is computed from
-                        the chain's own tip inside the same
-                        SERIALIZABLE transaction as the insert (never
-                        a native Postgres SEQUENCE -- the identical
-                        reasoning already applied to
-                        `ReferenceNumberCounter`), a dropped
-                        best-effort write can never consume a
-                        sequence number -- the next real write just
-                        reuses it. This means a persisted sequence gap
-                        is NOT the benign "missed write" the initial
-                        code comments assumed; under normal operation
-                        this table can never show one. A gap now
-                        correctly reports FAIL (row deletion or a
-                        numbering bug), same severity as a broken hash
-                        link, not WARNING. Corrected in all three
-                        places this reasoning had been written down
-                        (schema.prisma, the subscriber, the CLI)
-                        before reporting this module done, and
-                        recorded in DECISIONS.md specifically so it
-                        is not "fixed" back later on the same wrong
-                        intuition.
+                        Built: `StatementImport`/`StatementLine`/
+                        `ReconciliationMatch`/`ReconciliationReport`
+                        (purely additive); a CSV parser (new
+                        `papaparse` dependency) whose own test suite
+                        caught a real sign-convention bug -- bank
+                        statement Debit/Credit is the REVERSE of
+                        N-FOS's own ledger convention, fixed before it
+                        ever reached a real statement; a pure,
+                        exhaustively-tested matching engine
+                        implementing every §12.2 row plus the four
+                        founder resolutions; correction math proven to
+                        keep every entry shape balanced (including
+                        Transfer's two-money-account case).
+                        `ReconciliationService` owns ZERO ledger-
+                        writing code -- every correction/
+                        classification/reversal calls the existing,
+                        unchanged Journal Posting Service /
+                        Transaction Engine, the same path a founder's
+                        own manual entry would take. `BalanceEngine`
+                        gained an additive as-of-date balance query
+                        (same aggregate primitive, never a second
+                        implementation) for the §12.2 balance-mismatch
+                        hard stop, which throws rather than completes
+                        on any nonzero difference. New
+                        `@fastify/multipart` wiring (previously
+                        installed, never registered) for the one
+                        file-upload endpoint. Full API/DTOs/SDK. Four
+                        new `reconciliation.*` events feed the
+                        existing Audit Trail chain, zero new
+                        infrastructure. Frontend: import page, a
+                        matching workspace grouped by §12.2 situation
+                        (one action per situation, never a generic
+                        edit), a report page (render/export/print,
+                        Documents Vault deferred per founder
+                        decision), nav entry.
 
-                        Backend: `lib/audit-hash.ts` (canonical JSON
-                        via recursive key-sorting, deterministic
-                        regardless of JS object insertion order or
-                        Postgres JSONB's own internal reordering);
-                        `AuditEventRepository` + `AuditChainUnitOfWork`
-                        (mirrors `JournalUnitOfWork`); `AuditTrailService`
-                        (the hash-chain rule only, knows nothing about
-                        which events are audit-worthy);
-                        `events/audit-chain.subscriber.ts` (explicit
-                        allowlist of 14 event types, entity/founder
-                        extraction per type -- deliberately excludes
-                        derived/byproduct events like
-                        `dashboard.changed`/`equity.changed`/
-                        `reference-number.assigned`);
-                        `GET /audit-events` (paginated, filterable) /
-                        `GET /audit-events/:id` /
-                        `GET /audit-events/trace/:entityType/:entityId`;
-                        new `verify:audit-trail` CLI (sequence
-                        continuity / prevHash linkage / hash integrity,
-                        each its own finding) wired into `audit:db`'s
-                        combined report. Frontend: a `TraceDialog`
-                        component (AT-05's "three taps, always") on
-                        both Journal Detail and Timeline Detail; a
-                        standalone `/audit-trail` page (the raw,
-                        technical log -- every founder-facing screen
-                        elsewhere stays the plain-language view over
-                        the same data).
-Last Completed Task     Audit Trail hash-chain + Trace module. New:
-                        `apps/api/prisma/migrations/
-                        20260720124815_audit_trail_hash_chain/`
-                        (+ rollback.sql), `apps/api/src/lib/
-                        audit-hash.ts`, `apps/api/src/repositories/
-                        {audit-event-repository,
-                        audit-chain-unit-of-work}/`,
-                        `apps/api/src/services/audit-trail-service/`,
-                        `apps/api/src/events/audit-chain.subscriber.ts`,
-                        `apps/api/src/routes/audit-events.ts`,
-                        `apps/api/src/verification/
-                        audit-trail-verification.ts`,
-                        `apps/api/src/cli/verify-audit-trail.ts`,
-                        `apps/web/src/components/audit/`,
-                        `apps/web/src/pages/audit-trail-page.tsx`.
-                        36 new backend tests (hash determinism +
-                        tamper-sensitivity; the verification engine
-                        against constructed fixtures including a
-                        genuine deletion-and-partial-forgery scenario;
-                        AuditTrailService against in-memory fakes;
-                        the subscriber's allowlist/extraction logic;
-                        Trigger 7's own dedicated suite matching
-                        Trigger 5's precedent; a live-DB HTTP
-                        integration test proving a real tag
-                        create->rename->archive lifecycle produces
-                        three self-consistent, correctly-ordered
-                        chained rows) + 22 new frontend tests. 305
-                        backend / 261 frontend baseline + 36 backend /
-                        22 frontend (backend count includes 2 CLI
-                        files -- verify-rollback.ts, audit-db.ts --
-                        updated to cover the new migration/engine, not
-                        just new files) = 341 backend / 270 frontend,
-                        0 regressions. `npm run verify:rollback`
-                        extended to cover the new migration and
-                        PASSes across all 5 migrations. Typecheck/
-                        lint clean across apps/api + apps/web +
-                        packages/shared. `verify:audit-trail` and
-                        `audit:db` both PASS against the real
-                        database (73 real rows accumulated from this
-                        session's own live testing -- zero gaps, zero
-                        hash breaks). Verified live against the
-                        running dev server with a directly-minted
-                        access token (`curl` against
-                        `GET /audit-events`), independent of the test
-                        framework, as an extra confirmation -- full
-                        interactive click-through of the Trace UI in
-                        a browser was not possible for the same
-                        standing reason as the MFA round: this agent
-                        does not set a founder's real password by
-                        policy, and neither founder has one set.
-Next Planned Task       Roadmap item 5: Bank Reconciliation Engine
-                        (Tier 1, item 4). Awaiting the founder's next
-                        directive.
-Current Blockers        None. (Same operational prerequisite as
-                        before, unchanged by this module: founders
-                        must run auth:set-password once each before
-                        first real login — this agent does not
-                        perform that step, by policy.)
-Test Status             341 backend + 270 frontend passing live (611
-                        total, 0 regressions to either suite) / 3
-                        backend stress tests under RUN_STRESS_TESTS=1 /
-                        1 permanent-write API suite under
-                        RUN_API_LEDGER_TESTS=1 / 0 failing. Typecheck
-                        clean across apps/api + apps/web + packages/
-                        shared, including test/. Lint clean.
-                        DB confirmed healthy: `audit:db` PASS/WARNING
-                        (only pre-existing "no money accounts yet"
-                        warning), `verify:audit-trail` PASS (73 rows,
-                        0 gaps, 0 hash breaks).
+                        **Genuinely incomplete, not hidden:** Docker/
+                        Postgres was unreachable for this ENTIRE
+                        round -- a documented, recurring environment
+                        limitation in this project (see prior
+                        sessions' own notes), not a code defect. The
+                        migration (`20260721120000_
+                        bank_reconciliation_engine`) is prepared --
+                        hand-verified against `prisma migrate diff
+                        --from-empty`'s own generator output, the same
+                        fallback this project used once before in
+                        Phase 1A -- but has NEVER been applied.
+                        `verify:rollback` was extended to include it
+                        but could not run. No live-DB integration test
+                        exists for the full import -> match -> resolve
+                        -> complete -> report lifecycle (only
+                        hand-written fakes). No browser verification
+                        was possible. This is explicitly the
+                        highest-financial-risk module in V1 -- "the
+                        code exists and typechecks" is a lower bar
+                        than every other completed roadmap item met.
+Last Completed Task     Bank Reconciliation Engine implementation
+                        (backend + frontend), NOT YET live-verified.
+                        New: `apps/api/prisma/migrations/
+                        20260721120000_bank_reconciliation_engine/`
+                        (+ rollback.sql, prepared not applied),
+                        `apps/api/src/lib/statement-parser.ts`,
+                        `apps/api/src/services/reconciliation-service/`,
+                        `apps/api/src/repositories/{statement-import,
+                        statement-line, reconciliation-match,
+                        reconciliation-report}-repository/`,
+                        `apps/api/src/routes/reconciliation.ts`,
+                        `apps/api/src/plugins/multipart.ts`,
+                        `apps/api/src/api-contracts/reconciliation.ts`,
+                        `apps/web/src/pages/reconciliation-*.tsx`,
+                        `apps/web/src/query/hooks/use-reconciliation.ts`.
+                        45 new backend tests (matching engine --
+                        every §12.2 row and ambiguity resolution;
+                        correction math; service-level resolution-
+                        state guards and the balance-mismatch hard
+                        stop, all against hand-written fakes, never a
+                        live DB) + 10 new frontend tests. 341 backend
+                        / 270 frontend baseline (last live-verified
+                        round) + 45 backend / 10 frontend new = 386
+                        backend / 280 frontend by file count; actually
+                        observed this round (DB unreachable
+                        throughout): 194 backend passing / 186
+                        correctly skipped (DB-dependent) / 0 failing,
+                        280 frontend passing / 0 failing (frontend
+                        tests are DB-independent by construction).
+                        Typecheck/lint clean across apps/api +
+                        apps/web + packages/shared, including test/.
+                        `verify:rollback`, `verify:audit-trail`, and
+                        `audit:db` could NOT be run against the real
+                        database this round -- genuinely unverified,
+                        not assumed passing.
+Next Planned Task       Before this item can be considered actually
+                        done: confirm Docker/Postgres is reachable,
+                        then run the Docker-Ready sequence for this
+                        migration (review the SQL as prepared, apply,
+                        regenerate), write and run the live-DB
+                        integration test this round could not write,
+                        run verify:rollback (6 migrations) and
+                        verify:audit-trail, and do a real browser
+                        walkthrough of import -> match -> resolve ->
+                        complete -> report. Only then move to roadmap
+                        item 6 (Client Due).
+Current Blockers        Docker/Postgres unreachable at localhost:5432
+                        for this entire round -- checked repeatedly
+                        (not re-diagnosed beyond simple connectivity
+                        checks, per standing policy), never resolved
+                        within the session. This blocks: applying
+                        this round's migration, verify:rollback,
+                        verify:audit-trail, a live-DB integration
+                        test, and browser verification. Same
+                        unchanged operational prerequisite as before
+                        once DB access returns: founders must run
+                        auth:set-password once each before first real
+                        login -- this agent does not perform that
+                        step, by policy.
+Test Status             This round added 45 backend + 10 frontend
+                        test FILES worth of coverage (386 backend /
+                        280 frontend by count), but only the
+                        DB-independent portion could actually run:
+                        194 backend passing / 186 skipped (correctly,
+                        DB-dependent) / 0 failing; 280 frontend
+                        passing / 0 failing. The 341/270 baseline from
+                        the prior (live-verified) round is unchanged
+                        and was not re-run against a live database
+                        this round. Typecheck clean across apps/api +
+                        apps/web + packages/shared, including test/.
+                        Lint clean. verify:rollback/verify:audit-
+                        trail/audit:db not run this round (DB
+                        unreachable) -- not claimed passing.
 Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 4
-                        marked DONE with outcome notes) and
-                        DECISIONS.md (6 new entries) updated this
-                        round.
-Last Updated Timestamp  2026-07-20
+                        marked BUILT-NOT-VERIFIED with outcome notes,
+                        matching the honest state) and DECISIONS.md
+                        (5 new entries) updated this round.
+Last Updated Timestamp  2026-07-21
 ==================================================
 ```
 
@@ -440,20 +448,25 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-- None. Tags (roadmap item 2) is complete. Awaiting the founder's next directive — roadmap item 3
-  (MFA/TOTP) is next in sequence but not started.
+- Roadmap item 5, Bank Reconciliation Engine: implementation complete, live verification blocked
+  on Docker/Postgres being unreachable this round. Not counted as done — see Dashboard block above.
 
 ## Blocked
 
-- None. One operational prerequisite before first real login: each founder runs
-  `npm run auth:set-password -- "<name>"` once (passwords are never set via the API, and never
-  performed by this agent — see DECISIONS.md).
+- Bank Reconciliation Engine's live verification (migration apply, verify:rollback,
+  verify:audit-trail, a live-DB integration test, browser walkthrough) — Docker/Postgres
+  unreachable at `localhost:5432` for this entire round. Same standing operational prerequisite as
+  always, unrelated: each founder runs `npm run auth:set-password -- "<name>"` once before first
+  real login (passwords are never set via the API, and never performed by this agent — see
+  DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 3: MFA / TOTP (Architecture §24 SEC-02) — per V1-IMPLEMENTATION-ROADMAP.md's
-   recommended sequence, next up after Tags. Not started; awaiting the founder's explicit directive
-   to begin.
+1. Confirm Docker/Postgres is reachable, then finish live-verifying Bank Reconciliation Engine
+   (roadmap item 5) exactly as detailed in the Dashboard block's "Next Planned Task" — this is not
+   optional polish, it's the item's actual completion bar, explicitly higher than every other
+   roadmap item given the founder's own "highest-risk accounting module" framing.
+2. Only after that: roadmap item 6, Client Due (Architecture §14.1).
 
 ## Known Issues
 
@@ -486,17 +499,21 @@ that's actually informative:
 | V1 Roadmap item 2 (Tags)                              | Complete — 286 backend / 253 frontend tests, 0 regressions |
 | V1 Roadmap item 3 (MFA / TOTP)                        | Complete — 305 backend / 261 frontend tests, 0 regressions |
 | V1 Roadmap item 4 (Audit Trail hash-chain + Trace)    | Complete — 341 backend / 270 frontend tests, 0 regressions |
+| V1 Roadmap item 5 (Bank Reconciliation Engine)        | ⚠️ Built, NOT live-verified — Docker/Postgres unreachable  |
 
 ---
 
-**Last Updated:** 2026-07-20 (this session — Audit Trail hash-chain + Trace, roadmap item 4,
-researched then built and verified per the Dashboard block above; see there and DECISIONS.md for
-the full research findings, the resolved design questions, and a genuine correction to an initial
-assumption about sequence gaps caught while writing this module's own tests. Full interactive
-click-through of the Trace UI was not live-browser-verified, for the same standing reason as the
-MFA round — this agent does not set a founder's real password, and neither founder has one set —
-but was verified against the live running dev server via a directly-minted token and `curl`,
-independent of the automated test suite.)
+**Last Updated:** 2026-07-21 (this session — Bank Reconciliation Engine, roadmap item 5, the
+founder's own "highest-risk accounting module in the entire system." Researched first per
+instruction, found and reported a real planning gap (BR-04/BR-07/BR-16) and four real matching-rule
+ambiguities rather than guessing either; founder resolved all of it explicitly — see DECISIONS.md.
+Implemented backend (matching engine, correction math, a service that never writes to the ledger
+directly — every correction routes through the existing Journal Posting Service/Transaction
+Engine), API, and a three-page frontend. **This entry is deliberately not marked complete**: Docker/
+Postgres was unreachable for the entire round, so the migration was prepared but never applied, and
+nothing in this module has been proven against a real database or a real browser. Every other
+roadmap item's "Complete" in the table above was live-verified before being marked so; this one
+plainly isn't yet, and says so rather than overclaiming.)
 
 **Previous entry, unchanged below — 2026-07-20 (MFA / TOTP, roadmap item 3, researched then built
 and verified; see the DECISIONS.md entries for the full reasoning and rollout policy. Full

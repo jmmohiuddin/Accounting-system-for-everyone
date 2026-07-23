@@ -7,6 +7,56 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-21 — `feat(reconciliation): build Bank Reconciliation Engine — V1 roadmap item 5 (not yet live-verified)`
+
+Founder directive following approval of Audit Trail: "Proceed to the next roadmap item... ROADMAP
+ITEM 5 — BANK RECONCILIATION ENGINE," explicitly flagged as "the highest-risk accounting module in
+the entire system." Instructed to research first and stop for approval before implementing — see
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 4's outcome note and
+[`DECISIONS.md`](DECISIONS.md)'s five new reconciliation entries for the full research findings,
+the BR-04/BR-07/BR-16 scope gap found and resolved, and the four matching-rule ambiguities the
+founder resolved rather than had guessed.
+
+**Backend:** `StatementImport`/`StatementLine`/`ReconciliationMatch`/`ReconciliationReport`
+(purely additive; migration `20260721120000_bank_reconciliation_engine` — see the "not yet
+live-verified" note below); `lib/statement-parser.ts` (new `papaparse` dependency; caught and
+fixed a real sign-convention bug — bank-statement Debit/Credit is the reverse of N-FOS's own
+ledger convention); `services/reconciliation-service/matching-engine.ts` (pure, exhaustively
+tested, implements every Architecture §12.2 row plus the founder's four ambiguity resolutions);
+`services/reconciliation-service/correction.ts` (Wrong Amount/Wrong Date correction math — proven
+to keep every entry shape balanced, including Transfer's two-money-account case); a
+`ReconciliationService` that owns zero ledger-writing code of its own — every correction,
+classification, and reversal is a call into the existing, unchanged `JournalPostingService`/
+`TransactionEngine`; `BalanceEngine.getMoneyAccountBalanceAsOf` (additive, reuses the existing
+aggregate primitive) for the §12.2 balance-mismatch hard stop. New `@fastify/multipart` plugin
+registration (previously installed, never wired) for the one file-upload endpoint. Four new
+`reconciliation.*` audit events, feeding the existing Audit Trail chain with zero new
+infrastructure. Full API + DTOs (`api-contracts/reconciliation.ts`, `@nfos/shared`'s
+`dto/reconciliation.ts`) + SDK.
+
+**Frontend:** `/reconciliation` (pick a Money Location, import a statement, see past
+reconciliations), `/reconciliation/:id` (the matching workspace — grouped by §12.2 situation, one
+action per situation, never a generic edit), `/reconciliation/:id/report` (render/export/print,
+Documents Vault storage deferred per founder decision), a nav entry.
+
+**Tests:** 45 new backend (every matching-engine row and ambiguity resolution, correction math
+including the Transfer edge case, service-level resolution-state guards and the balance-mismatch
+hard stop against hand-written fakes) + 10 new frontend, 0 regressions (194 backend / 280 frontend
+passing where DB-independent).
+
+**Genuinely incomplete — flagged, not hidden:** Docker/Postgres was unreachable for this entire
+round (a documented, recurring environment limitation in this project, not a code defect). The
+migration is prepared — hand-verified against `prisma migrate diff --from-empty`'s own generator
+output, the same fallback this project used once before in Phase 1A when a live DB wasn't
+available — but has never actually been applied. `verify:rollback` was extended to include it but
+could not run. No live-DB integration test exists yet for the full import → match → resolve →
+complete → report lifecycle (only fakes). No browser verification was possible. This module is
+explicitly the highest-financial-risk item in V1; "the code exists and typechecks" is a lower bar
+than every other completed roadmap item met, and this entry says so plainly rather than claiming
+parity with them.
+
+---
+
 ## [Unreleased] — 2026-07-20 — `feat(audit): implement Audit Trail hash-chain + Trace UI — V1 roadmap item 4`
 
 Founder directive following approval of MFA/TOTP: "Proceed to the next roadmap item... ROADMAP ITEM
