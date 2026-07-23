@@ -231,16 +231,58 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     moneyAccountId: string,
     periodEnd: Date,
   ): Promise<MatchCandidateJournalLine[]> {
+    const excludedEntryIds = await this.resolvedJournalEntryIds(moneyAccountId);
     const lines = await this.journalLines.findManyWithEntryDate({
       moneyAccountId,
       journalEntry: { entryDate: { lte: periodEnd } },
       reconciliationMatches: { none: { resolution: { in: [...RESOLVED_STATES] } } },
+      ...(excludedEntryIds.size > 0 ? { journalEntryId: { notIn: [...excludedEntryIds] } } : {}),
     });
     return lines.map((line) => ({
       id: line.id,
       date: line.journalEntry.entryDate,
       amount: line.debit.minus(line.credit),
     }));
+  }
+
+  /** Every journal entry already accounted for by a resolved
+   * reconciliation match on this Money Account — directly (the line a
+   * match's journalLineId points at), as the entry a
+   * correction/classification produced (resultingJournalEntryId), or as
+   * the REVERSAL half of either of those. Without this, a
+   * accept-correction/resolve-duplicate reversal's own brand-new journal
+   * line has no ReconciliationMatch row referencing it at all, so it
+   * silently reappears as "outstanding" and corrupts
+   * completeReconciliation's balance check (Architecture §12.2) — the
+   * undo half of a correction must never look like unreconciled
+   * activity. */
+  private async resolvedJournalEntryIds(moneyAccountId: string): Promise<Set<string>> {
+    const matches = await this.matches.findByMoneyAccount(moneyAccountId);
+    const resolved = matches.filter((m) =>
+      (RESOLVED_STATES as readonly string[]).includes(m.resolution),
+    );
+
+    const entryIds = new Set<string>();
+    const journalLineIds = resolved
+      .map((m) => m.journalLineId)
+      .filter((id): id is string => id !== null);
+    if (journalLineIds.length > 0) {
+      const lines = await this.journalLines.findManyWithEntryDate({
+        id: { in: journalLineIds },
+      });
+      for (const line of lines) entryIds.add(line.journalEntryId);
+    }
+    for (const m of resolved) {
+      if (m.resultingJournalEntryId) entryIds.add(m.resultingJournalEntryId);
+    }
+    if (entryIds.size === 0) return entryIds;
+
+    const reversalLines = await this.journalLines.findManyWithEntryDate({
+      journalEntry: { reversalOfEntryId: { in: [...entryIds] } },
+    });
+    for (const line of reversalLines) entryIds.add(line.journalEntryId);
+
+    return entryIds;
   }
 
   async getWorkspace(statementImportId: string): Promise<ReconciliationWorkspace> {
