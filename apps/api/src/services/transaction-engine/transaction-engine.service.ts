@@ -10,7 +10,6 @@ import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import {
   InvestCapitalSchema,
-  RecordAssetConversionSchema,
   RecordClientPaymentSchema,
   RecordExpenseSchema,
   RecordIncomeSchema,
@@ -20,7 +19,6 @@ import {
   ReturnCapitalSchema,
   WithdrawProfitSchema,
   type InvestCapitalInput,
-  type RecordAssetConversionInput,
   type RecordClientPaymentInput,
   type RecordExpenseInput,
   type RecordIncomeInput,
@@ -129,31 +127,6 @@ export class TransactionEngineImpl implements TransactionEngine {
           credit: parsed.amount,
           moneyAccountId: from.moneyAccount.id,
         },
-      ],
-    });
-  }
-
-  async recordAssetConversion(input: RecordAssetConversionInput): Promise<JournalEntryWithLines> {
-    const parsed = RecordAssetConversionSchema.parse(input);
-    const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
-      this.moneyAccounts,
-      this.accounts,
-      parsed.moneyAccountId,
-    );
-    const fixedAssetsAccount = await this.accounts.getByCodeOrThrow('1500');
-
-    // Example F: converting cash into a non-cash asset never touches
-    // equity or company net worth — an asset purchase, not an expense.
-    // No Asset Register row is created here (Architecture §13 is Phase 2);
-    // this posts only the ledger-level fact.
-    return this.journalPosting.post({
-      entryType: 'ASSET_CONVERSION',
-      entryDate: parsed.entryDate,
-      createdByFounderId: parsed.createdByFounderId,
-      reason: parsed.description,
-      lines: [
-        { accountId: fixedAssetsAccount.id, debit: parsed.amount },
-        { accountId: moneyGLAccount.id, credit: parsed.amount, moneyAccountId: moneyAccount.id },
       ],
     });
   }

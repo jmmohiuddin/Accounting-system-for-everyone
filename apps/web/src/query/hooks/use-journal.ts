@@ -4,7 +4,6 @@ import { journalApi } from '@/api';
 import type {
   JournalListFilters,
   FounderEquityActionInput,
-  RecordAssetConversionInput,
   RecordClientPaymentInput,
   RecordExpenseInput,
   RecordIncomeInput,
@@ -74,9 +73,6 @@ export function useRecordIncome() {
 }
 export function useRecordTransfer() {
   return usePostingMutation<RecordTransferInput>(journalApi.recordTransfer);
-}
-export function useRecordAssetConversion() {
-  return usePostingMutation<RecordAssetConversionInput>(journalApi.recordAssetConversion);
 }
 export function useInvestCapital() {
   return usePostingMutation<FounderEquityActionInput>(journalApi.investCapital);

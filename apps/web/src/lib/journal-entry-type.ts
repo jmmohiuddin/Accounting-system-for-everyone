@@ -15,6 +15,7 @@ export const ALL_ENTRY_TYPES: JournalEntryType[] = [
   'FORMAL_EQUITY_ADJUSTMENT',
   'TRANSFER',
   'ASSET_CONVERSION',
+  'ASSET_DISPOSAL',
   'FOUNDER_LOAN',
   'FOUNDER_LOAN_REPAYMENT',
   'OPENING_BALANCE',
@@ -47,6 +48,7 @@ const ENTRY_TYPE_LABELS: Record<JournalEntryType, string> = {
   FORMAL_EQUITY_ADJUSTMENT: 'Formal Equity Adjustment',
   TRANSFER: 'Transfer',
   ASSET_CONVERSION: 'Asset Conversion',
+  ASSET_DISPOSAL: 'Asset Disposal',
   FOUNDER_LOAN: 'Founder Loan',
   FOUNDER_LOAN_REPAYMENT: 'Founder Loan Repayment',
   OPENING_BALANCE: 'Opening Balance',
@@ -68,6 +70,7 @@ const ENTRY_TYPE_BADGE_VARIANT: Record<JournalEntryType, NonNullable<BadgeProps[
   FORMAL_EQUITY_ADJUSTMENT: 'warning',
   TRANSFER: 'outline',
   ASSET_CONVERSION: 'secondary',
+  ASSET_DISPOSAL: 'secondary',
   FOUNDER_LOAN: 'warning',
   FOUNDER_LOAN_REPAYMENT: 'outline',
   OPENING_BALANCE: 'outline',
@@ -81,12 +84,16 @@ export function entryTypeBadgeVariant(type: JournalEntryType): NonNullable<Badge
 /** Every entry type the New Entry picker can actually post (Phase 1A's
  * core-ledger scope) — a strict subset of the full `JournalEntryType`
  * union above, which also contains types only ever produced by the
- * backend itself (sweeps, reversals, opening balance). */
+ * backend itself (sweeps, reversals, opening balance). ASSET_CONVERSION
+ * and ASSET_DISPOSAL are deliberately absent here even though founders
+ * can trigger both — as of Company Asset Register (Architecture §13,
+ * founder decision 2026-07-27) they're only ever produced atomically
+ * through the Asset Register's own Acquire/Dispose actions, never this
+ * generic picker, so the ledger and register can never diverge. */
 export const POSTABLE_ENTRY_TYPES = [
   'expense',
   'income',
   'transfer',
-  'asset-conversion',
   'capital-investment',
   'capital-return',
   'profit-withdrawal',
@@ -100,7 +107,6 @@ export const POSTABLE_ENTRY_TYPE_LABELS: Record<PostableEntryType, string> = {
   expense: 'Expense',
   income: 'Income',
   transfer: 'Transfer',
-  'asset-conversion': 'Asset Conversion',
   'capital-investment': 'Capital Investment',
   'capital-return': 'Capital Return',
   'profit-withdrawal': 'Profit Withdrawal',
@@ -113,7 +119,6 @@ export const POSTABLE_ENTRY_TYPE_DESCRIPTIONS: Record<PostableEntryType, string>
   expense: 'Money leaving a Money Location for a business cost.',
   income: 'Money arriving in a Money Location as revenue.',
   transfer: 'Move money between two of your own Money Locations.',
-  'asset-conversion': 'Money converted into a non-cash company asset.',
   'capital-investment': 'A founder puts personal money into the company.',
   'capital-return': "Return a founder's invested capital (capped by policy).",
   'profit-withdrawal': "Pay out a founder's share of profit.",

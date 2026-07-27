@@ -33,6 +33,7 @@ describe('entryTypeBadgeVariant', () => {
       'FORMAL_EQUITY_ADJUSTMENT',
       'TRANSFER',
       'ASSET_CONVERSION',
+      'ASSET_DISPOSAL',
       'FOUNDER_LOAN',
       'FOUNDER_LOAN_REPAYMENT',
       'OPENING_BALANCE',
@@ -56,5 +57,10 @@ describe('POSTABLE_ENTRY_TYPES', () => {
     expect(POSTABLE_ENTRY_TYPES).not.toContain('reversal');
     expect(POSTABLE_ENTRY_TYPES).not.toContain('opening-balance');
     expect(POSTABLE_ENTRY_TYPES).not.toContain('profit-allocation');
+  });
+
+  it('never includes asset-conversion/asset-disposal — Company Asset Register (Architecture §13, founder decision 2026-07-27) is their only atomic entry point', () => {
+    expect(POSTABLE_ENTRY_TYPES).not.toContain('asset-conversion');
+    expect(POSTABLE_ENTRY_TYPES).not.toContain('asset-disposal');
   });
 });

@@ -1,3 +1,4 @@
+import type { AssetListFilters } from '@/api/endpoints/asset-register.js';
 import type { AuditEventListFilters } from '@/api/endpoints/audit-events.js';
 import type { JournalListFilters } from '@/api/endpoints/journal.js';
 import type { TimelineFilters } from '@/api/endpoints/timeline.js';
@@ -75,5 +76,9 @@ export const queryKeys = {
       ['vendor-due', 'bills', filter] as const,
     bill: (id: string) => ['vendor-due', 'bills', id] as const,
     report: () => ['vendor-due', 'report'] as const,
+  },
+  assetRegister: {
+    assets: (filter: AssetListFilters = {}) => ['asset-register', 'assets', filter] as const,
+    asset: (id: string) => ['asset-register', 'assets', id] as const,
   },
 };

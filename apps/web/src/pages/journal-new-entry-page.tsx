@@ -13,7 +13,6 @@ import {
 import { ExpenseForm } from '@/components/journal/posting-forms/expense-form.js';
 import { IncomeForm } from '@/components/journal/posting-forms/income-form.js';
 import { TransferForm } from '@/components/journal/posting-forms/transfer-form.js';
-import { AssetConversionForm } from '@/components/journal/posting-forms/asset-conversion-form.js';
 import {
   CapitalInvestmentForm,
   CapitalReturnForm,
@@ -30,7 +29,6 @@ const FORM_BY_KIND: Record<
   expense: ExpenseForm,
   income: IncomeForm,
   transfer: TransferForm,
-  'asset-conversion': AssetConversionForm,
   'capital-investment': CapitalInvestmentForm,
   'capital-return': CapitalReturnForm,
   'profit-withdrawal': ProfitWithdrawalForm,

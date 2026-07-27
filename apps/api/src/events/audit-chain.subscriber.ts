@@ -69,6 +69,10 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'bill.created',
   'bill.archived',
   'vendor.paymentRecorded',
+  'asset.created',
+  'asset.updated',
+  'asset.archived',
+  'asset.disposed',
 ]);
 
 interface ExtractedEntity {
@@ -218,6 +222,22 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
     case 'vendor.paymentRecorded': {
       const p = event.payload as EventPayloadMap['vendor.paymentRecorded'];
       return { entityType: 'payment', entityId: p.paymentId, founderId: p.recordedByFounderId };
+    }
+    case 'asset.created': {
+      const p = event.payload as EventPayloadMap['asset.created'];
+      return { entityType: 'asset', entityId: p.assetId, founderId: p.createdByFounderId };
+    }
+    case 'asset.updated': {
+      const p = event.payload as EventPayloadMap['asset.updated'];
+      return { entityType: 'asset', entityId: p.assetId, founderId: null };
+    }
+    case 'asset.archived': {
+      const p = event.payload as EventPayloadMap['asset.archived'];
+      return { entityType: 'asset', entityId: p.assetId, founderId: null };
+    }
+    case 'asset.disposed': {
+      const p = event.payload as EventPayloadMap['asset.disposed'];
+      return { entityType: 'asset', entityId: p.assetId, founderId: p.disposedByFounderId };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

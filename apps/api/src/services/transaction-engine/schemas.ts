@@ -4,8 +4,16 @@ import { z } from 'zod';
  * Validation schemas for every founder-facing action Transaction Engine
  * accepts (Architecture §28 UX-03's action list, scoped to what Phase 1A's
  * core-ledger-only schema can post: Record Income, Record Expense, Move
- * Money, Buy/Record Asset, Invest Capital, Withdraw Profit, Return
- * Capital). Pure, DB-independent — see schemas.test.ts.
+ * Money, Invest Capital, Withdraw Profit, Return Capital). Pure,
+ * DB-independent — see schemas.test.ts.
+ *
+ * "Buy/Record Asset" used to live here as a standalone RecordAssetConversionSchema
+ * (Phase 1A, before the Asset Register existed) — removed as of Company Asset
+ * Register (Architecture §13, founder decision 2026-07-27): every acquisition
+ * now goes exclusively through AssetRegisterService.acquireAsset, atomically
+ * with its own Asset Register row, so the ledger and register can never
+ * diverge. The ASSET_CONVERSION journal entry TYPE this schema used to post
+ * still exists and is still produced — just from that one atomic path now.
  */
 
 const decimalAmount = z
@@ -48,18 +56,6 @@ export const RecordTransferSchema = z
     path: ['toMoneyAccountId'],
   });
 export type RecordTransferInput = z.infer<typeof RecordTransferSchema>;
-
-export const RecordAssetConversionSchema = z.object({
-  amount: decimalAmount,
-  moneyAccountId: uuid,
-  createdByFounderId: uuid,
-  entryDate: z.coerce.date().optional(),
-  /** Free-text description — Phase 1A has no Asset Register table yet
-   * (Architecture §13 Company Asset Register is Phase 2); this only posts
-   * the ledger-level "money became a non-cash asset" fact (Example F). */
-  description: z.string().min(1, 'An asset conversion needs a description of what was bought'),
-});
-export type RecordAssetConversionInput = z.infer<typeof RecordAssetConversionSchema>;
 
 const founderEquityActionSchema = z.object({
   founderId: uuid,

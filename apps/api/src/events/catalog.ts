@@ -253,6 +253,35 @@ export interface VendorPaymentRecordedPayload {
   recordedByFounderId: string;
 }
 
+/** Company Asset Register (Architecture §13, founder decisions
+ * 2026-07-27). `asset.created` fires alongside a republished
+ * `journal.posted` for the same acquisition entry, same reasoning as
+ * `client.receiptRecorded`/`vendor.paymentRecorded` — acquireAsset uses
+ * JournalPostingService.postWithinTransaction (never the public post()),
+ * so it owns publishing its own post-commit events. */
+export interface AssetCreatedPayload {
+  assetId: string;
+  name: string;
+  createdByFounderId: string;
+}
+
+export interface AssetUpdatedPayload {
+  assetId: string;
+  name: string;
+}
+
+export interface AssetArchivedPayload {
+  assetId: string;
+}
+
+/** Fired alongside a republished `journal.posted` for the disposal
+ * entry, same reasoning as AssetCreatedPayload above. */
+export interface AssetDisposedPayload {
+  assetId: string;
+  disposalJournalEntryId: string;
+  disposedByFounderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -289,6 +318,10 @@ export interface EventPayloadMap {
   'bill.created': BillCreatedPayload;
   'bill.archived': BillArchivedPayload;
   'vendor.paymentRecorded': VendorPaymentRecordedPayload;
+  'asset.created': AssetCreatedPayload;
+  'asset.updated': AssetUpdatedPayload;
+  'asset.archived': AssetArchivedPayload;
+  'asset.disposed': AssetDisposedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

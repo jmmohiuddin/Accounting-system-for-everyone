@@ -8,7 +8,6 @@ import { journalQueryService } from '../services/journal-query-service/journal-q
 import { transactionEngine } from '../services/transaction-engine/transaction-engine.service.js';
 import {
   InvestCapitalSchema,
-  RecordAssetConversionSchema,
   RecordClientPaymentSchema,
   RecordExpenseSchema,
   RecordIncomeSchema,
@@ -52,7 +51,6 @@ const TransferBody = z
     message: 'Cannot transfer a Money Location to itself',
     path: ['toMoneyAccountId'],
   });
-const AssetConversionBody = RecordAssetConversionSchema.omit(omitActor);
 // Invest/Return/Withdraw share one identical input shape in the engine
 // (founderEquityActionSchema) — one route body serves all three.
 const EquityActionBody = InvestCapitalSchema.omit(omitActor);
@@ -168,9 +166,6 @@ export default async function journalRoutes(app: FastifyInstance) {
   post('income', 'Record income', IncomeBody, (i) => transactionEngine.recordIncome(i));
   post('transfer', 'Move money between Money Locations', TransferBody, (i) =>
     transactionEngine.recordTransfer(i),
-  );
-  post('asset-conversion', 'Record buying a company asset', AssetConversionBody, (i) =>
-    transactionEngine.recordAssetConversion(i),
   );
   post('capital-investment', 'Invest founder capital', EquityActionBody, (i) =>
     transactionEngine.investCapital(i),

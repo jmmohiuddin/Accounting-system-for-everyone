@@ -30,6 +30,7 @@ export type JournalEntryType =
   | 'FORMAL_EQUITY_ADJUSTMENT'
   | 'TRANSFER'
   | 'ASSET_CONVERSION'
+  | 'ASSET_DISPOSAL'
   | 'FOUNDER_LOAN'
   | 'FOUNDER_LOAN_REPAYMENT'
   | 'OPENING_BALANCE'
@@ -57,3 +58,7 @@ export type ReconciliationResolution =
   | 'CARRIED_FORWARD'
   | 'INVESTIGATED'
   | 'IGNORED';
+
+export type AssetCategory = 'EQUIPMENT' | 'FURNITURE' | 'ELECTRONICS' | 'VEHICLE' | 'OTHER';
+
+export type AssetStatus = 'IN_USE' | 'IDLE' | 'SOLD' | 'DISPOSED';

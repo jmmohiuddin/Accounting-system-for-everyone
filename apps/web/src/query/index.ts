@@ -15,3 +15,4 @@ export * from './hooks/use-audit-events.js';
 export * from './hooks/use-reconciliation.js';
 export * from './hooks/use-client-due.js';
 export * from './hooks/use-vendor-due.js';
+export * from './hooks/use-asset-register.js';

@@ -1,7 +1,6 @@
 import type { JournalEntryWithLines } from '../journal-posting/types.js';
 import type {
   InvestCapitalInput,
-  RecordAssetConversionInput,
   RecordClientPaymentInput,
   RecordExpenseInput,
   RecordIncomeInput,
@@ -35,7 +34,6 @@ export interface TransactionEngine {
   recordExpense(input: RecordExpenseInput): Promise<JournalEntryWithLines>;
   recordIncome(input: RecordIncomeInput): Promise<JournalEntryWithLines>;
   recordTransfer(input: RecordTransferInput): Promise<JournalEntryWithLines>;
-  recordAssetConversion(input: RecordAssetConversionInput): Promise<JournalEntryWithLines>;
   investCapital(input: InvestCapitalInput): Promise<JournalEntryWithLines>;
   returnCapital(input: ReturnCapitalInput): Promise<JournalEntryWithLines>;
   withdrawProfit(input: WithdrawProfitInput): Promise<JournalEntryWithLines>;

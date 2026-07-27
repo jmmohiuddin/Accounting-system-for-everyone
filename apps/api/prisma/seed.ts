@@ -67,8 +67,18 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
   { code: '6500', name: 'Banking & Gateway Fees', type: 'EXPENSE' },
   { code: '6600', name: 'Travel & Admin', type: 'EXPENSE' },
   { code: '6700', name: 'Depreciation', type: 'EXPENSE' },
+  // Debit-normal (EXPENSE), not OTHER, so BalanceEngine's isDebitNormal
+  // reports its balance with the correct sign — a Loss on Disposal
+  // behaves exactly like every other expense account (Company Asset
+  // Register, Architecture §13.4 AS-05, founder decision 2026-07-27: two
+  // separate accounts, never a single netting account).
+  { code: '6800', name: 'Loss on Asset Disposal', type: 'EXPENSE' },
 
   // 7000 OTHER
+  // Credit-normal (OTHER), matching Interest Income's own precedent for
+  // a non-operating gain (Architecture §13.4 AS-05, founder decision
+  // 2026-07-27).
+  { code: '7100', name: 'Gain on Asset Disposal', type: 'OTHER' },
   { code: '7300', name: 'Interest Income', type: 'OTHER' },
 ];
 

@@ -1,5 +1,7 @@
 import {
   AccountType,
+  AssetCategory,
+  AssetStatus,
   EquitySubtype,
   JournalEntryType,
   MoneyAccountType,
@@ -386,6 +388,26 @@ export const VendorDueReportDtoSchema = z.object({
   overdueTotal: MoneyString,
   aging: z.array(AgingBucketDtoSchema),
   vendors: z.array(VendorDueDtoSchema),
+});
+
+// ── Company Asset Register (Architecture §13, founder decisions 2026-07-27) ──
+
+export const AssetDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  category: z.nativeEnum(AssetCategory),
+  status: z.nativeEnum(AssetStatus),
+  purchaseDate: IsoDateString,
+  cost: MoneyString,
+  notes: z.string().nullable(),
+  acquisitionJournalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  disposalJournalEntryId: UuidString.nullable(),
+  disposalProceeds: MoneyString.nullable(),
+  disposedAt: IsoDateString.nullable(),
+  disposedByFounderId: UuidString.nullable(),
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
 });
 
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */

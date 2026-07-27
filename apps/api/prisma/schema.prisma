@@ -174,6 +174,8 @@ model Founder {
   receiptsRecorded      Receipt[] @relation("ReceiptRecorder")
   billsCreated          Bill[] @relation("BillCreator")
   paymentsRecorded      Payment[] @relation("PaymentRecorder")
+  assetsAcquired        Asset[] @relation("AssetAcquirer")
+  assetsDisposed        Asset[] @relation("AssetDisposer")
 
   @@map("founders")
 }
@@ -350,6 +352,7 @@ enum JournalEntryType {
   FORMAL_EQUITY_ADJUSTMENT
   TRANSFER
   ASSET_CONVERSION
+  ASSET_DISPOSAL
   FOUNDER_LOAN
   FOUNDER_LOAN_REPAYMENT
   OPENING_BALANCE
@@ -407,6 +410,16 @@ model JournalEntry {
   /// Architecture §14.2) posted atomically with — the inverse side of
   /// Payment.journalEntryId's unique FK.
   payment Payment?
+
+  /// Set only when this entry is the one an Asset's ACQUISITION (Company
+  /// Asset Register, Architecture §13) posted atomically with — the
+  /// inverse side of Asset.acquisitionJournalEntryId's unique FK.
+  assetAcquisition Asset? @relation("AssetAcquisition")
+
+  /// Set only when this entry is the one an Asset's DISPOSAL posted
+  /// atomically with — the inverse side of Asset.disposalJournalEntryId's
+  /// unique FK.
+  assetDisposal Asset? @relation("AssetDisposal")
 
   @@map("journal_entries")
 }
@@ -1160,4 +1173,94 @@ model Payment {
 
   @@index([billId])
   @@map("payments")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Company Asset Register (Architecture §13, founder decisions
+// 2026-07-27). V1 scope: acquisition, disposal, status, classification,
+// tags, search. Depreciation (AS-03/AS-04 — schedules, a scheduler,
+// auto-posting, an accumulated-depreciation account) is explicitly
+// DEFERRED — every asset is held at cost indefinitely, so an asset's
+// net book value always equals its original `cost` (no separate NBV
+// computation exists anywhere in this module).
+//
+// Unlike Bill/Invoice (pure metadata until a child Payment/Receipt
+// posts), an Asset's own creation already moves the ledger — Architecture
+// AS-01 requires every qualifying purchase to post to Fixed Assets
+// immediately, regardless of amount. `acquisitionJournalEntryId` is
+// therefore mandatory on the Asset row itself (mirroring how
+// StatementImport-adjacent Reconciliation rows reference their own
+// entries), not on a separate child event table the way
+// Payment.journalEntryId/Receipt.journalEntryId are.
+//
+// Founder decision 2026-07-27: creating an Asset atomically (1) creates
+// this row, (2) posts the ASSET_CONVERSION journal entry, (3) links
+// `acquisitionJournalEntryId` — the same atomic-unit-of-work discipline
+// as Receipt/Payment, via a new, narrowly-scoped AssetUnitOfWork. The
+// prior standalone "Asset Conversion" posting form/endpoint (Phase 1A)
+// is removed entirely so the ledger and this register can never diverge.
+//
+// Disposal (AS-05) is a second, independent, atomic ledger event —
+// `disposalJournalEntryId` is nullable and set exactly once (founder
+// decision: "Each asset can only be disposed once", enforced in
+// AssetRegisterService by rejecting a second call, not by a DB
+// constraint beyond this column's own uniqueness). Gain/loss posts to
+// two SEPARATE accounts (founder decision: no netting) — see seed.ts
+// for `Gain on Asset Disposal` (OTHER, credit-normal) and
+// `Loss on Asset Disposal` (EXPENSE, debit-normal).
+//
+// Category (Equipment/Furniture/Electronics/Vehicle/Other) is pure
+// metadata (founder decision) — every acquisition posts to the same
+// `1500 Fixed Assets` account regardless of category; there is no
+// per-category Chart of Accounts entry.
+// ─────────────────────────────────────────────────────────────
+
+enum AssetCategory {
+  EQUIPMENT
+  FURNITURE
+  ELECTRONICS
+  VEHICLE
+  OTHER
+}
+
+enum AssetStatus {
+  IN_USE
+  IDLE
+  SOLD
+  DISPOSED
+}
+
+model Asset {
+  id       String        @id @db.Uuid
+  name     String
+  category AssetCategory
+  status   AssetStatus   @default(IN_USE)
+
+  purchaseDate DateTime @map("purchase_date") @db.Date
+  /// Original cost — with depreciation deferred (founder decision
+  /// 2026-07-27), this doubles as the asset's net book value for the
+  /// entire lifetime of this V1 module.
+  cost Decimal @db.Decimal(18, 2)
+
+  notes String?
+
+  acquisitionJournalEntryId String       @unique @map("acquisition_journal_entry_id") @db.Uuid
+  acquisitionJournalEntry   JournalEntry @relation("AssetAcquisition", fields: [acquisitionJournalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("AssetAcquirer", fields: [createdByFounderId], references: [id])
+
+  /// Set exactly once, atomically with disposalJournalEntryId (founder
+  /// decision: "Each asset can only be disposed once").
+  disposalJournalEntryId String?       @unique @map("disposal_journal_entry_id") @db.Uuid
+  disposalJournalEntry   JournalEntry? @relation("AssetDisposal", fields: [disposalJournalEntryId], references: [id])
+  disposalProceeds       Decimal?      @map("disposal_proceeds") @db.Decimal(18, 2)
+  disposedAt             DateTime?     @map("disposed_at") @db.Timestamptz(3)
+  disposedByFounderId    String?       @map("disposed_by_founder_id") @db.Uuid
+  disposedByFounder      Founder?      @relation("AssetDisposer", fields: [disposedByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("assets")
 }

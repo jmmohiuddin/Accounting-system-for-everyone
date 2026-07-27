@@ -75,16 +75,6 @@ export function recordTransfer(input: RecordTransferInput): Promise<JournalEntry
   return request<JournalEntryDto>('/journal/transfer', { method: 'POST', body: input });
 }
 
-export interface RecordAssetConversionInput {
-  amount: string;
-  moneyAccountId: string;
-  entryDate?: string;
-  description: string;
-}
-export function recordAssetConversion(input: RecordAssetConversionInput): Promise<JournalEntryDto> {
-  return request<JournalEntryDto>('/journal/asset-conversion', { method: 'POST', body: input });
-}
-
 export interface FounderEquityActionInput {
   founderId: string;
   amount: string;

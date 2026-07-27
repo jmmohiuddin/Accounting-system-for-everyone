@@ -18,6 +18,7 @@ const PLAIN_LANGUAGE_DESCRIPTIONS: Partial<Record<string, string>> = {
   PROFIT_WITHDRAWAL: 'Profit withdrawn',
   TRANSFER: 'Money moved',
   ASSET_CONVERSION: 'Company asset purchased',
+  ASSET_DISPOSAL: 'Company asset disposed',
   FOUNDER_LOAN: 'Founder loan advanced',
   FOUNDER_LOAN_REPAYMENT: 'Founder loan repaid',
   OPENING_BALANCE: 'Opening balance',

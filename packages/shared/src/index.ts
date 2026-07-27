@@ -26,3 +26,4 @@ export * from './dto/reconciliation.js';
 export * from './dto/due-tracking.js';
 export * from './dto/client-due.js';
 export * from './dto/vendor-due.js';
+export * from './dto/asset-register.js';

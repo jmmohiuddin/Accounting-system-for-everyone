@@ -18,6 +18,7 @@ const NAV_LINKS = [
   { to: '/reconciliation', label: 'Reconciliation' },
   { to: '/clients', label: 'Clients' },
   { to: '/vendors', label: 'Vendors' },
+  { to: '/assets', label: 'Assets' },
 ];
 
 /**

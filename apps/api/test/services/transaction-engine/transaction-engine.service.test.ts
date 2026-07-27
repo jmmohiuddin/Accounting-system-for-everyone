@@ -149,38 +149,16 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     });
   });
 
-  it('recordAssetConversion (Example F) moves money into Fixed Assets without changing net worth', async () => {
-    await withRollback(async (tx) => {
-      const { maruf } = await getSeededFounders(tx);
-      const bank = await createTestMoneyAccount(tx);
-      const { engine, balances } = buildEngine(tx);
-
-      await engine.investCapital({
-        founderId: maruf.id,
-        amount: '100000.00',
-        moneyAccountId: bank.id,
-        createdByFounderId: maruf.id,
-      });
-      await checkDeferredConstraintsNow(tx);
-
-      await engine.recordAssetConversion({
-        amount: '90000.00',
-        moneyAccountId: bank.id,
-        createdByFounderId: maruf.id,
-        description: 'Laptop',
-      });
-      await checkDeferredConstraintsNow(tx);
-
-      expect((await balances.getMoneyAccountBalance(bank.id)).toFixed(2)).toBe('10000.00');
-
-      const fixedAssetsAccount = await tx.account.findUniqueOrThrow({ where: { code: '1500' } });
-      expect((await balances.getAccountBalance(fixedAssetsAccount.id)).toFixed(2)).toBe('90000.00');
-
-      // Founder equity is unaffected -- an asset conversion never touches it.
-      const equity = await balances.getFounderEquity(maruf.id);
-      expect(equity.capitalBalance.toFixed(2)).toBe('100000.00');
-    });
-  });
+  // "Example F" (recordAssetConversion moving money into Fixed Assets
+  // without changing net worth) moved to
+  // test/services/asset-register-service/asset-register.atomicity.test.ts
+  // -- the standalone recordAssetConversion this test exercised was
+  // removed (Company Asset Register, Architecture §13, founder decision
+  // 2026-07-27: every acquisition now goes exclusively through
+  // AssetRegisterService.acquireAsset, atomically with its own register
+  // row, so the ledger and register can never diverge). The same
+  // worked-example proof (equity untouched) is re-asserted there against
+  // the new atomic path.
 
   it('investCapital/returnCapital/withdrawProfit delegate to the Equity Engine correctly', async () => {
     await withRollback(async (tx) => {

@@ -3,7 +3,6 @@ import {
   RecordExpenseSchema,
   RecordIncomeSchema,
   RecordTransferSchema,
-  RecordAssetConversionSchema,
   RecordSubscriptionPaymentSchema,
   RecordVendorPaymentSchema,
   RecordClientPaymentSchema,
@@ -99,29 +98,6 @@ describe('RecordTransferSchema', () => {
       createdByFounderId: VALID_UUID,
     });
     expect(result.success).toBe(false);
-  });
-});
-
-describe('RecordAssetConversionSchema', () => {
-  it('requires a non-empty description', () => {
-    expect(
-      RecordAssetConversionSchema.safeParse({
-        amount: '90000.00',
-        moneyAccountId: VALID_UUID,
-        createdByFounderId: VALID_UUID,
-        description: '',
-      }).success,
-    ).toBe(false);
-  });
-
-  it('accepts a well-formed asset conversion', () => {
-    const result = RecordAssetConversionSchema.safeParse({
-      amount: '90000.00',
-      moneyAccountId: VALID_UUID,
-      createdByFounderId: VALID_UUID,
-      description: 'Laptop',
-    });
-    expect(result.success).toBe(true);
   });
 });
 

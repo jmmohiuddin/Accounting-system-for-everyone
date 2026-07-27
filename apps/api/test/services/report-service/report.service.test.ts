@@ -67,6 +67,15 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
       });
 
+      // Relative before/after comparison, not an absolute entry count or
+      // closing balance -- the real dev database this test runs against
+      // (never a pristine fixture) already carries real capital
+      // contribution/reversal entries from prior rounds' own live browser
+      // verification sessions, the same "shared dev DB accumulates real
+      // history" fact Trigger 8's own "independent counters" test and the
+      // CF-02 rescoping both had to account for.
+      const before = await reports.getFounderEquityStatement(maruf.id);
+
       await posting.post({
         entryType: 'CAPITAL_CONTRIBUTION',
         createdByFounderId: maruf.id,
@@ -86,9 +95,9 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
       });
       await checkDeferredConstraintsNow(tx);
 
-      const statement = await reports.getFounderEquityStatement(maruf.id);
-      expect(statement.capitalEntries).toHaveLength(2);
-      expect(statement.closingCapital.toFixed(2)).toBe('70000.00');
+      const after = await reports.getFounderEquityStatement(maruf.id);
+      expect(after.capitalEntries).toHaveLength(before.capitalEntries.length + 2);
+      expect(after.closingCapital.minus(before.closingCapital).toFixed(2)).toBe('70000.00');
     });
   });
 });
