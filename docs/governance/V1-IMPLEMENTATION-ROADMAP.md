@@ -412,7 +412,7 @@ dependency of Asset Register's full spec.
   `verify:rollback` (8 migrations), `verify:audit-trail` (453 rows, unbroken), and `audit:db` (9
   passed, 1 pre-existing unrelated warning, 0 failed) all confirmed clean.
 
-### 7. Company Asset Register (Architecture §13)
+### 7. Company Asset Register (Architecture §13) — ✅ DONE (2026-07-27, live-verified)
 
 - **Backend:** `asset_register` + `asset_depreciation_schedules` tables; category-driven
   classification (§13.2); optional simple depreciation (§13.4, explicitly scoped as optional and
@@ -431,6 +431,83 @@ dependency of Asset Register's full spec.
   depreciation, just a register" without violating the Architecture, since §13.4 marks it optional.
 - **Suggested order:** Seventh — closes Tier 1 on a comparatively easier win after the two hardest
   items (Bank Reconciliation, Client/Vendor Due).
+- **Outcome:** Researched first, per instruction, reviewing the Architecture, Development
+  Specification, existing Asset-related accounts, Journal/Transaction Engine, Audit Trail, Event
+  Platform, Tags infrastructure, Timeline, Dashboard, Report Service, and Documents Vault roadmap
+  before writing any code — found Architecture §13 has only five rules (AS-01 through AS-05);
+  `recordAssetConversion` already existed live since Phase 1A, hardcoded to post `Dr 1500 Fixed
+Assets / Cr Money`, its own code comment anticipating exactly this Phase 2 wrapping; no
+  scheduler/cron infrastructure exists anywhere for AS-04's "auto-post," and the Development
+  Specification places depreciation in Phase 4, not Phase 2; no Gain/Loss-on-disposal account
+  existed; `EntityTagPicker` was fully built and generic since the Tags round but had never been
+  consumed by a real page; Documents Vault doesn't exist and depends on Asset Register, not the
+  reverse; the Dashboard's "Company Assets" figure was already live via
+  `FinancialCalculationService.getMoneySnapshot`, needing zero new backend work. Reported all of it
+  rather than guessing; founder resolved seven open questions explicitly (2026-07-27) — see
+  DECISIONS.md (6 new entries): V1 scope is Register/Acquisition/Disposal/Status/Classification/
+  Tags/Search only, depreciation entirely deferred (no schedules, scheduler, auto-posting,
+  accumulated depreciation); Asset Register becomes the sole, canonical posting path — the
+  standalone Asset Conversion workflow is fully removed, not hidden, so ledger and register cannot
+  diverge; disposal is a tracked, once-only accounting event with its own
+  `disposalJournalEntryId`; Gain and Loss on Disposal get separate accounts, never a netting
+  account; category (Equipment/Furniture/Electronics/Vehicle/Other) is metadata only, every asset
+  still posts to `1500 Fixed Assets`; Documents Vault stays deferred, no file uploads.
+
+  Built `Asset` (purely additive except one enum extension — migration
+  `20260727174242_asset_register`): `AssetCategory`/`AssetStatus` enums, plus `ASSET_DISPOSAL`
+  added to the existing `JournalEntryType` enum — the first migration in this project to extend a
+  live enum rather than create a new one, whose hand-written rollback does the standard Postgres
+  rename-recreate-swap dance (see DECISIONS.md, a new precedent). Two new Chart of Accounts
+  entries, `6800 Loss on Asset Disposal` (EXPENSE) and `7100 Gain on Asset Disposal` (OTHER) —
+  typed opposite each other to satisfy `BalanceEngine.isDebitNormal`'s ASSET/EXPENSE-only
+  debit-normal rule — bringing the shared+per-founder total to 35 accounts.
+  `repositories/asset-repository/` (tag-filtered `findMany` via the same two-step `EntityTag`
+  lookup every tag-filterable repository needs) and a new `repositories/asset-unit-of-work/`
+  serving both atomic operations this round needs (acquire and dispose) — still its own dedicated
+  file, per the founder's standing "keep UnitOfWork separate" instruction. `AssetRegisterService`:
+  `acquireAsset` atomically posts a 2-line `ASSET_CONVERSION` entry and creates the Asset row;
+  `disposeAsset` computes `gainLoss = proceeds − cost` (valid since NBV always equals cost with
+  depreciation deferred) and posts a 2- or 3-line `ASSET_DISPOSAL` entry, omitting the gain/loss
+  line on an exact break-even and the money line entirely when proceeds are zero — no zero-amount
+  journal line is ever written — and rejects a second disposal outright. The old standalone
+  `recordAssetConversion` (Transaction Engine method, `POST /journal/asset-conversion` route,
+  frontend picker form) was deleted across ~12 backend/frontend files. Full API + DTOs + SDK. New
+  `asset.created`/`asset.updated`/`asset.archived`/`asset.disposed` events plus a republished
+  `journal.posted` feed the existing Audit Trail chain, zero new infrastructure. Frontend: Assets
+  list (category/status/tag filters, search, Acquire Asset dialog), Asset detail (cost, category,
+  status select restricted to IN_USE/IDLE, Dispose/Archive, `EntityTagPicker`'s first real
+  production usage, Ledger links to both the acquisition and disposal entries), nav entry — no new
+  Dashboard widget needed since the Money Snapshot's existing figure already reflects every
+  acquisition/disposal live.
+
+  15 new `AssetRegisterServiceImpl` tests + 5 new live-database atomicity tests (including a real
+  ৳5,000.00 gain disposal and double-dispose rejection) on top of the 452/314 baseline = 469
+  backend / 322 frontend passing, 0 regressions. Two pre-existing test fragilities surfaced by this
+  round's own additions: `api-integration.test.ts`'s hardcoded account count updated to 35, and —
+  found only after this round's own live verification funded a test Money Account — five more
+  absolute-founder-capital-balance assertions broke the same way `report.service.test.ts` did
+  during Vendor Due; rather than patch five more files, this round's own funding Capital
+  Contribution was reversed instead, restoring the shared dev database's baseline exactly (the
+  simpler, more targeted fix), and `asset-register.atomicity.test.ts`'s own equivalent absolute
+  assertion was rewritten to a before/after delta.
+
+  **Live-verified 2026-07-27** in a real authenticated browser session (the same hand-minted
+  `RefreshToken` technique, never a password): confirmed the old Asset Conversion picker entry is
+  gone from the Journal Workspace; acquired an asset ("Standing Desk," Furniture, ৳3,000.00) and
+  confirmed the posted `ASSET_CONVERSION` entry was exactly 2 lines; confirmed the Dashboard's
+  Company Assets figure and Timeline entry updated with zero new backend code; confirmed
+  `EntityTagPicker` renders on the asset detail page as its first real consumer; disposed the asset
+  at a gain (proceeds ৳3,500.00) and confirmed the posted `ASSET_DISPOSAL` entry was exactly 3
+  lines (`Dr Bank ৳3,500.00 / Cr Fixed Assets ৳3,000.00 / Cr Gain on Asset Disposal ৳500.00`);
+  confirmed the Dashboard correctly returned Company Assets to ৳0.00 and increased net worth by
+  exactly the ৳500.00 gain; confirmed double-dispose rejection at both the UI level (Dispose button
+  gone) and the service level (a direct second API call returned `400 VALIDATION_ERROR: "This
+asset has already been disposed"`); attached a tag via `EntityTagPicker` and confirmed the Assets
+  list's tag filter correctly returned the asset for its own tag and correctly returned empty for
+  an unrelated tag. No service bugs found this round. Test fixtures (3 journal entries including
+  the funding Capital Contribution, 1 asset, 1 Money Account) reversed/archived afterward;
+  `verify:rollback` (9 migrations), `verify:audit-trail` (622 rows, unbroken), and `audit:db` (9
+  passed, 1 pre-existing unrelated warning, 0 failed) all confirmed clean.
 
 ---
 
@@ -624,7 +701,7 @@ a rigid mandate):
  5. Bank Reconciliation Engine        (Tier 1, item 4) — ✅ DONE 2026-07-23
  6. Client Due                        (Tier 1, item 5) — ✅ DONE 2026-07-23
  7. Vendor Due                        (Tier 1, item 6) — ✅ DONE 2026-07-23
- 8. Company Asset Register            (Tier 1, item 7)
+ 8. Company Asset Register            (Tier 1, item 7) — ✅ DONE 2026-07-27
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
                                         could also run as early as step 2 if preferred)
 10. Subscriptions & Renewals Register (Tier 2, item 9)

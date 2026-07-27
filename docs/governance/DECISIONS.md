@@ -800,6 +800,82 @@ needs to be able to find "the bill that matches invoice #INV-9922 from Acme" wit
 N-FOS's own number onto a physical/PDF bill.
 **Date:** 2026-07-23
 
+### Company Asset Register (Architecture §13): V1 minimal scope — Register/Acquisition/Disposal/Status/Classification/Tags/Search; depreciation entirely deferred
+
+**Decision:** Build `Asset` (Register, Acquisition, Disposal, Status, Classification, Tag support,
+Search) only. Do not build: depreciation schedules, a scheduler, auto-posting, or accumulated
+depreciation — none of AS-04's machinery exists anywhere in this shipment.
+**Reason:** Research (before any code was written) found no scheduler/cron infrastructure anywhere
+in the codebase for AS-04's "auto-post," and the Development Specification itself places
+depreciation in Phase 4, not Phase 2. Founder's explicit decision (2026-07-27), matching the same
+conservative no-invented-scope discipline Client Due's BR-17 omission and Vendor Due's own scope
+cut already established.
+**Date:** 2026-07-27
+
+### Company Asset Register: Asset Register becomes the canonical workflow — the standalone Asset Conversion workflow is fully removed, not hidden
+
+**Decision:** Creating an asset atomically creates the Asset Register row, posts the
+`ASSET_CONVERSION` journal entry, and links `acquisitionJournalEntryId` — one service method
+(`AssetRegisterService.acquireAsset`), one unit of work. The old standalone
+`recordAssetConversion` (Transaction Engine method, `POST /journal/asset-conversion` route, and the
+frontend's `AssetConversionForm` picker entry) was deleted outright across ~12 backend/frontend
+files, not merely hidden behind a flag or left as an unreachable escape hatch.
+**Reason:** Founder's explicit instruction: "The old standalone Asset Conversion workflow should
+be hidden or deprecated so ledger and register cannot diverge." A reachable second path to the
+same posting shape is exactly the kind of divergence risk the instruction was foreclosing —
+interpreted as full removal, consistent with this codebase's standing "no backwards-compatibility
+hacks — if unused, delete it completely" convention rather than a hidden-but-reachable shortcut.
+**Date:** 2026-07-27
+
+### Company Asset Register: disposal accounting — gain/loss = proceeds − cost, separate Gain/Loss accounts, zero-amount lines never written
+
+**Decision:** `disposeAsset` computes `gainLoss = disposalProceeds − asset.cost` (valid because
+depreciation is deferred, so net book value always equals original cost) and posts a 2- or 3-line
+`ASSET_DISPOSAL` entry: a gain credits `7100 Gain on Asset Disposal`, a loss debits `6800 Loss on
+Asset Disposal`, and an exact break-even omits the gain/loss line entirely. When
+`disposalProceeds` is exactly zero, the money line is omitted too, producing a pure `Dr Loss / Cr
+Fixed Assets` write-off — no journal line is ever written for a zero amount.
+**Reason:** Founder's explicit decision (2026-07-27): "Create separate accounts for: Gain on Asset
+Disposal, Loss on Asset Disposal. Do not use a single netting account." The zero-amount-line
+omission follows the same "never write a zero-amount ledger line" discipline every other posting
+path in this codebase already follows (e.g. an exempt invoice's omitted VAT line).
+**Date:** 2026-07-27
+
+### Company Asset Register: Gain and Loss accounts are opposite account types to satisfy the debit-normal rule
+
+**Decision:** `6800 Loss on Asset Disposal` is type EXPENSE (debit-normal); `7100 Gain on Asset
+Disposal` is type OTHER (credit-normal, matching the existing `7300 Interest Income` precedent for
+non-operating gains). Not both EXPENSE, not both OTHER.
+**Reason:** `BalanceEngine.isDebitNormal` treats only ASSET and EXPENSE as debit-normal — everything
+else (LIABILITY, EQUITY, REVENUE, OTHER) is credit-normal. A Loss must be debited to increase it
+(EXPENSE), a Gain must be credited to increase it (OTHER); typing both the same way would have
+inverted one of their displayed signs.
+**Date:** 2026-07-27
+
+### Company Asset Register: category is metadata only — every asset still posts to 1500 Fixed Assets
+
+**Decision:** `AssetCategory` (Equipment, Furniture, Electronics, Vehicle, Other) has zero effect on
+posting — every acquisition still debits the single `1500 Fixed Assets` account regardless of
+category, proven directly by a dedicated test.
+**Reason:** Founder's explicit decision (2026-07-27): "Category is metadata only. Everything
+continues posting to 1500 Fixed Assets." No category-specific GL account exists or was invented.
+**Date:** 2026-07-27
+
+### Migration mechanics: `ALTER TYPE ... ADD VALUE` has no rollback in Postgres — the enum must be renamed, recreated, and swapped
+
+**Decision:** Adding `ASSET_DISPOSAL` to the existing `JournalEntryType` enum (the first migration
+in this project to add a value to an already-live enum, rather than create a brand-new one) required
+a hand-written `rollback.sql` that renames the enum to `_old`, recreates it with the original
+14-value list, runs `ALTER TABLE journal_entries ALTER COLUMN entry_type TYPE ... USING
+(entry_type::text::"JournalEntryType")`, then drops the renamed original.
+**Reason:** Postgres has no `ALTER TYPE ... DROP VALUE`, so a straight reversal is impossible.
+This rename-recreate-swap sequence is the standard, verified workaround — proven correct by a full
+apply → rollback → reapply cycle against the disposable scratch database (`npm run
+verify:rollback`), and only succeeds if no row currently holds the value being removed, exactly as
+that drill's own scratch-database, never-touch-the-real-database design already guarantees.
+Recorded here as a new precedent for any future migration that extends rather than adds an enum.
+**Date:** 2026-07-27
+
 ---
 
-**Last Updated:** 2026-07-23
+**Last Updated:** 2026-07-27

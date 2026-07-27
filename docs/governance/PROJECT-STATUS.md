@@ -33,154 +33,184 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      6fb5df0 (HEAD) — feature commit landed; this
+Current Git Commit      66b2264 (HEAD) — feature commit landed; this
                         governance sync is the follow-up docs commit
                         (two-commit pattern, per every prior round)
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 7 of 18, Vendor Due (Architecture §14.2),
-                        COMPLETE AND LIVE-VERIFIED as of 2026-07-23.
-                        Per explicit founder directive: "Follow the
-                        roadmap exactly."
-Current Step            Vendor Due: research done, approved,
-                        implemented, then fully live-verified in a
-                        real authenticated browser session against the
-                        real database. Researched first, per
-                        instruction, explicitly reviewing the existing
-                        Client Due implementation before writing any
-                        code: found Architecture §14.2 has no
-                        BR-10-equivalent fixed payment term for bills,
-                        no DU-03-equivalent overdue rule, and no VAT
-                        rule of any kind for vendor bills; the
-                        Development Specification's `bills` schema
-                        sketch has no `due_date` field at all. Reported
-                        all of it rather than guessing; founder
-                        resolved every open question explicitly
-                        (2026-07-23): a Bill's due date is always
-                        founder-supplied, never a computed default
-                        term; only due calculation, aging calculation,
-                        the status badge, and the dashboard widget are
-                        genuinely shared with Client Due (repositories,
-                        CRUD services, and unit-of-work classes stay
-                        deliberately separate); a Bill carries both an
-                        internal Trigger-9 `BILL-YYYY-NNNNNN` number
-                        and a free-text vendor reference number; Bills
-                        remain metadata-only, a Payment is the only
-                        ledger-writing event, atomically with its
-                        journal entry; gateway-fee tracking stays
-                        deferred, matching Client Due's own precedent.
-                        See DECISIONS.md for the full reasoning on all
-                        of it.
+                        item 7 of 18, Company Asset Register
+                        (Architecture §13), COMPLETE AND LIVE-VERIFIED
+                        as of 2026-07-27. Per explicit founder
+                        directive: "Follow the roadmap exactly."
+Current Step            Company Asset Register: research done,
+                        approved, implemented, then fully
+                        live-verified in a real authenticated browser
+                        session against the real database. Researched
+                        first, per instruction, reviewing the
+                        Architecture, Development Specification,
+                        existing Asset-related accounts, Journal/
+                        Transaction Engine, Audit Trail, Event
+                        Platform, Tags infrastructure, Timeline,
+                        Dashboard, Report Service, and Documents Vault
+                        roadmap before writing any code: found
+                        Architecture §13 has only five rules (AS-01
+                        through AS-05); `recordAssetConversion` already
+                        existed live since Phase 1A, hardcoded to post
+                        `Dr 1500 Fixed Assets / Cr Money`, its own code
+                        comment anticipating exactly this Phase 2
+                        wrapping; no scheduler/cron infrastructure
+                        exists anywhere for AS-04's "auto-post," and
+                        the Development Specification places
+                        depreciation in Phase 4, not Phase 2; no
+                        Gain/Loss-on-disposal account existed;
+                        `EntityTagPicker` was fully built and generic
+                        since the Tags round but had never been
+                        consumed by a real page; Documents Vault
+                        doesn't exist and depends on Asset Register,
+                        not the reverse; the Dashboard's "Company
+                        Assets" figure was already live via
+                        `FinancialCalculationService.getMoneySnapshot`,
+                        needing zero new backend work. Reported all of
+                        it rather than guessing; founder resolved seven
+                        open questions explicitly (2026-07-27): V1
+                        scope is Register/Acquisition/Disposal/Status/
+                        Classification/Tags/Search only, depreciation
+                        entirely deferred (no schedules, scheduler,
+                        auto-posting, accumulated depreciation); Asset
+                        Register becomes the sole, canonical posting
+                        path -- the standalone Asset Conversion
+                        workflow is fully removed, not hidden, so
+                        ledger and register cannot diverge; disposal is
+                        a tracked, once-only accounting event; Gain and
+                        Loss on Disposal get separate accounts, never a
+                        netting account; category is metadata only,
+                        every asset still posts to 1500 Fixed Assets;
+                        Documents Vault stays deferred. See
+                        DECISIONS.md for the full reasoning on all of
+                        it.
 
-                        The shared infrastructure was extracted and
-                        regression-tested BEFORE any Vendor Due code
-                        was written: `services/due-tracking/` (pure,
-                        domain-agnostic `computeDue`/`bucketForDate`/
-                        `buildAgingBuckets`), `dto/due-tracking.ts`,
-                        and a generic `components/due-tracking/`
-                        (`DueStatusBadge`/`DueWidget`) replacing the
-                        Client-Due-specific versions -- full Client Due
-                        backend + frontend regression stayed green
-                        after every extraction step.
+                        Built: `Asset` (purely additive except one enum
+                        extension -- migration
+                        `20260727174242_asset_register`):
+                        `AssetCategory`/`AssetStatus` enums, plus
+                        `ASSET_DISPOSAL` added to the existing
+                        `JournalEntryType` enum -- the first migration
+                        in this project to extend a live enum rather
+                        than create a new one, whose hand-written
+                        rollback does the standard Postgres
+                        rename-recreate-swap dance. Two new Chart of
+                        Accounts entries, `6800 Loss on Asset Disposal`
+                        (EXPENSE) and `7100 Gain on Asset Disposal`
+                        (OTHER) -- typed opposite each other to satisfy
+                        `BalanceEngine.isDebitNormal`'s ASSET/EXPENSE-
+                        only debit-normal rule -- bringing the
+                        shared+per-founder total to 35 accounts. A new
+                        `AssetUnitOfWork` serves both atomic operations
+                        this round needs (acquire and dispose), still
+                        its own dedicated file per the founder's
+                        standing "keep UnitOfWork separate"
+                        instruction. `AssetRegisterService`:
+                        `acquireAsset` atomically posts a 2-line
+                        `ASSET_CONVERSION` entry and creates the Asset
+                        row; `disposeAsset` computes `gainLoss =
+                        proceeds - cost` and posts a 2- or 3-line
+                        `ASSET_DISPOSAL` entry, omitting the gain/loss
+                        line on an exact break-even and the money line
+                        entirely when proceeds are zero -- no
+                        zero-amount journal line is ever written -- and
+                        rejects a second disposal outright. The old
+                        standalone `recordAssetConversion` (Transaction
+                        Engine method, `POST /journal/asset-conversion`
+                        route, frontend picker form) was deleted across
+                        ~12 backend/frontend files. Full API/DTOs/SDK.
+                        New `asset.*` events plus `journal.posted`
+                        (republished, same reasoning as every prior
+                        round's own posting-event republish) feed the
+                        existing Audit Trail chain, zero new
+                        infrastructure. Frontend: Assets list
+                        (category/status/tag filters, search, Acquire
+                        Asset dialog), Asset detail (cost, category,
+                        status select restricted to IN_USE/IDLE,
+                        Dispose/Archive, `EntityTagPicker`'s first real
+                        production usage, Ledger links to both the
+                        acquisition and disposal entries), nav entry --
+                        no new Dashboard widget needed.
 
-                        Built: `Vendor`/`Bill`/`BillLine`/`Payment`/
-                        `BillNumberCounter` (purely additive
-                        migration); Trigger 9 (`BILL-YYYY-NNNNNN`
-                        numbering, mirroring Trigger 8's exact shape,
-                        its own independent counter table); a
-                        `VendorDueService` whose `recordPayment` is
-                        genuinely atomic -- a new, narrowly-scoped
-                        `PaymentUnitOfWork` (deliberately separate from
-                        `ReceiptUnitOfWork`, not a shared or widened
-                        unit of work) wraps one database transaction
-                        around both
-                        `JournalPostingService.postWithinTransaction`
-                        and `PaymentRepository.create`. A Payment posts
-                        `Dr <category EXPENSE account> / Cr <Money
-                        Location GL account>` -- exactly 2 lines, never
-                        3, since there is no VAT line to add; unlike a
-                        Receipt, a Payment is an outflow and can be
-                        genuinely rejected by Trigger 3 (the Two-Check
-                        Rule/BR-19) for insufficient funds -- proven by
-                        its own dedicated live-database test. Vendor
-                        Due/aging/overdue computed live via the shared
-                        due-tracking module, never a Postgres VIEW or a
-                        stored column. Full API/DTOs/SDK. New
-                        `vendor.*`/`bill.*`/`vendor.paymentRecorded`
-                        events plus `journal.posted` (republished, same
-                        reasoning as Client Due's own receipt-posting
-                        republish) feed the existing Audit Trail chain,
-                        zero new infrastructure. Frontend: Vendors
-                        list, Vendor detail (bill list, New Bill with a
-                        mandatory Due date field), Bill detail (lines,
-                        payments, Record Payment form), a Vendor Due
-                        Dashboard widget built on the now-generic
-                        `DueWidget` (rendered alongside Client Due's),
-                        nav entry.
-
-                        **Live-verified 2026-07-23 in a real
+                        **Live-verified 2026-07-27 in a real
                         authenticated browser session:** the same
-                        hand-minted-`RefreshToken` technique the Client
-                        Due round established (never a password) --
-                        funded a test Money Account via a Capital
-                        Investment, created a vendor, created a bill
-                        (confirmed dual numbering -- internal
-                        `BILL-2026-000001` alongside a founder-typed
-                        vendor reference `HOST-INV-8842` -- and Total ==
-                        Subtotal, confirming no VAT split anywhere),
-                        recorded a ৳500.00 partial payment against a
-                        ৳1,200.00 bill and confirmed the posted journal
-                        entry was exactly 2 lines (`Dr Professional
-                        Fees / Cr Bank Account`, no VAT line), watched
-                        Bill status transition Unpaid -> Partially Paid
-                        with outstanding updating live (৳1,200.00 ->
-                        ৳700.00), and confirmed the Dashboard showed the
-                        Client Due and Vendor Due widgets side by side,
-                        with Vendor Due's own CURRENT-bucket aging
-                        figure matching. No service bugs found this
-                        round. Test fixtures (2 journal entries, 1
-                        bill, 1 vendor, 1 Money Account) reversed/
-                        archived afterward; `verify:rollback` (8
-                        migrations), `verify:audit-trail` (453 rows,
-                        unbroken), and `audit:db` (9 passed, 1
-                        pre-existing unrelated warning, 0 failed) all
-                        confirmed clean.
-Last Completed Task     Vendor Due, fully live-verified and complete.
-                        New: `apps/api/prisma/migrations/
-                        20260723042248_vendor_due_engine/` (applied),
-                        `apps/api/src/repositories/{vendor,bill,
-                        payment}-repository/`,
-                        `apps/api/src/repositories/payment-unit-of-
-                        work/`, `apps/api/src/services/{due-tracking,
-                        vendor-due-service}/`,
-                        `apps/api/src/routes/vendor-due.ts`,
-                        `apps/api/src/api-contracts/vendor-due.ts`,
-                        `apps/web/src/pages/{vendors-page,vendor-
-                        detail-page,bill-detail-page}.tsx`,
-                        `apps/web/src/components/{vendors,due-
-                        tracking}/`. 11 new shared due-tracking tests +
-                        5 new Trigger 9 tests + 17 new
-                        `VendorDueServiceImpl` tests + 3 new
-                        live-database atomicity tests (including the
-                        Two-Check-Rule insufficient-funds rejection) on
-                        the backend, plus new frontend page/component
-                        tests, on top of the 416/293 baseline = 452
-                        backend / 314 frontend passing, 0 regressions.
-                        One pre-existing type gap (an implicitly-`any`
-                        test-mock callback parameter, caught only by
-                        `tsc -p tsconfig.test.json`, not the plain
-                        build) fixed in both the new
-                        `vendor-due.service.test.ts` and the
-                        pre-existing `client-due.service.test.ts` while
-                        wiring the root `npm run typecheck` gate --
-                        not a regression, a genuine pre-existing gap
-                        this round's own quality-gate pass caught.
-                        Typecheck/lint clean across apps/api + apps/web
-                        + packages/shared.
-Next Planned Task       Roadmap item 8, Company Asset Register
-                        (Architecture §13) -- research first, per the
-                        same 11-step pipeline every prior item
-                        followed.
+                        hand-minted-`RefreshToken` technique, never a
+                        password -- confirmed the old Asset Conversion
+                        picker entry is gone from the Journal
+                        Workspace; funded a test Money Account, acquired
+                        an asset ("Standing Desk," Furniture,
+                        ৳3,000.00) and confirmed the posted
+                        `ASSET_CONVERSION` entry was exactly 2 lines;
+                        confirmed the Dashboard's Company Assets figure
+                        and Timeline entry updated with zero new
+                        backend code; confirmed `EntityTagPicker`
+                        renders on the asset detail page as its first
+                        real consumer; disposed the asset at a gain
+                        (proceeds ৳3,500.00) and confirmed the posted
+                        `ASSET_DISPOSAL` entry was exactly 3 lines (`Dr
+                        Bank ৳3,500.00 / Cr Fixed Assets ৳3,000.00 / Cr
+                        Gain on Asset Disposal ৳500.00`); confirmed the
+                        Dashboard correctly returned Company Assets to
+                        ৳0.00 and increased net worth by exactly the
+                        ৳500.00 gain; confirmed double-dispose rejection
+                        at BOTH the UI level (Dispose button gone) and
+                        the service level (a direct second API call
+                        returned `400 VALIDATION_ERROR: "This asset has
+                        already been disposed"`); attached a tag via
+                        `EntityTagPicker` and confirmed the Assets
+                        list's tag filter correctly returned the asset
+                        for its own tag and correctly returned empty
+                        for an unrelated tag. No service bugs found
+                        this round. Test fixtures (3 journal entries
+                        including the funding Capital Contribution, 1
+                        asset, 1 Money Account) reversed/archived
+                        afterward; `verify:rollback` (9 migrations),
+                        `verify:audit-trail` (622 rows, unbroken), and
+                        `audit:db` (9 passed, 1 pre-existing unrelated
+                        warning, 0 failed) all confirmed clean.
+Last Completed Task     Company Asset Register, fully live-verified and
+                        complete. New:
+                        `apps/api/prisma/migrations/
+                        20260727174242_asset_register/` (applied),
+                        `apps/api/src/repositories/{asset,asset-unit-
+                        of-work}/`,
+                        `apps/api/src/services/asset-register-service/`,
+                        `apps/api/src/routes/asset-register.ts`,
+                        `apps/api/src/api-contracts/asset-register.ts`,
+                        `apps/web/src/pages/{assets-page,asset-detail-
+                        page}.tsx`,
+                        `apps/web/src/components/assets/`. 15 new
+                        `AssetRegisterServiceImpl` tests + 5 new
+                        live-database atomicity tests (including a real
+                        ৳5,000.00 gain disposal and double-dispose
+                        rejection) on the backend, plus new frontend
+                        page/component tests, on top of the 452/314
+                        baseline = 469 backend / 322 frontend passing,
+                        0 regressions. Two pre-existing test
+                        fragilities surfaced by this round's own
+                        additions: `api-integration.test.ts`'s
+                        hardcoded account count updated to 35, and --
+                        found only after this round's own live
+                        verification funded a test Money Account -- five
+                        more absolute-founder-capital-balance
+                        assertions broke the same way
+                        `report.service.test.ts` did during Vendor Due;
+                        rather than patch five more files, this round's
+                        own funding Capital Contribution was reversed
+                        instead, restoring the shared dev database's
+                        baseline exactly, and
+                        `asset-register.atomicity.test.ts`'s own
+                        equivalent absolute assertion was rewritten to
+                        a before/after delta. Typecheck/lint clean
+                        across apps/api + apps/web + packages/shared.
+Next Planned Task       Roadmap item 9, Profit & Loss Report
+                        (Architecture §26, Tier 2 item 8) -- research
+                        first, per the same 11-step pipeline every
+                        prior item followed.
 Current Blockers        None. Docker/Postgres is reachable and the
                         live database is confirmed pristine. Same
                         unchanged, unrelated operational prerequisite
@@ -188,21 +218,22 @@ Current Blockers        None. Docker/Postgres is reachable and the
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             452 backend / 314 frontend passing, 0
+Test Status             469 backend / 322 frontend passing, 0
                         regressions, all against the real live
                         database this round (not fakes-only).
-                        `verify:rollback` PASS (8 migrations),
-                        `verify:audit-trail` PASS (453 rows, unbroken),
+                        `verify:rollback` PASS (9 migrations),
+                        `verify:audit-trail` PASS (622 rows, unbroken),
                         `audit:db` PASS (9 passed, 1 pre-existing
                         unrelated warning, 0 failed). Typecheck clean
                         across apps/api + apps/web + packages/shared,
                         including test/ (root `npm run typecheck`).
                         Lint clean (root `npm run lint`).
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 6
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 7
                         marked ✅ DONE with the live-verification
                         outcome notes), DECISIONS.md (6 new entries),
-                        and PROJECT-STATUS.md updated this round.
-Last Updated Timestamp  2026-07-23
+                        CHANGELOG.md (new entry), and PROJECT-STATUS.md
+                        updated this round.
+Last Updated Timestamp  2026-07-27
 ==================================================
 ```
 
@@ -517,14 +548,54 @@ scope.
   unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward. See
   V1-IMPLEMENTATION-ROADMAP.md item 6 for the full outcome writeup.
 
+- ✔ **Company Asset Register (2026-07-27, built and live-verified same session — roadmap item 8 of
+  18, Tier 1)**. Researched first per instruction, reviewing the Architecture, Development
+  Specification, existing Asset-related accounts, Journal/Transaction Engine, Audit Trail, Event
+  Platform, Tags infrastructure, Timeline, Dashboard, Report Service, and Documents Vault roadmap
+  before writing any code: found Architecture §13 has only five rules; `recordAssetConversion`
+  already existed live since Phase 1A with its own code comment anticipating exactly this Phase 2
+  wrapping; no scheduler/cron infrastructure exists anywhere for AS-04's "auto-post," and the
+  Development Specification places depreciation in Phase 4; `EntityTagPicker` had never been
+  consumed by a real page. Reported all of it; founder resolved seven open questions explicitly —
+  see DECISIONS.md (6 new entries): V1 scope is Register/Acquisition/Disposal/Status/
+  Classification/Tags/Search only, depreciation entirely deferred; Asset Register becomes the sole
+  canonical posting path — the standalone Asset Conversion workflow is fully removed, not hidden;
+  disposal is a tracked, once-only event; Gain and Loss on Disposal get separate accounts; category
+  is metadata only. Built `Asset` (purely additive except one enum extension — the first migration
+  in this project to extend a live enum, `ASSET_DISPOSAL` added to `JournalEntryType`, whose
+  rollback does the standard Postgres rename-recreate-swap dance), two new accounts (`6800 Loss on
+Asset Disposal` EXPENSE, `7100 Gain on Asset Disposal` OTHER — typed opposite to satisfy
+  `BalanceEngine.isDebitNormal`), and an `AssetRegisterService` whose `acquireAsset`/`disposeAsset`
+  are both genuinely atomic with their journal entries via a shared `AssetUnitOfWork`. A disposal
+  posts `gainLoss = proceeds − cost` as a 2- or 3-line entry, never writing a zero-amount line. The
+  old standalone Asset Conversion workflow was deleted outright across ~12 files. Full API/DTOs/SDK
+  and a two-page frontend (Assets list, Asset detail with `EntityTagPicker`'s first real
+  consumption) — no new Dashboard widget needed, since the Money Snapshot's existing "Company
+  Assets" figure already reflected every acquisition/disposal live. Live-verified in a real
+  authenticated browser session (the same hand-minted `RefreshToken`, never a password): acquired
+  an asset, confirmed the 2-line `ASSET_CONVERSION` posting, disposed it at a gain, confirmed the
+  3-line `ASSET_DISPOSAL` posting and the Dashboard's exact ৳500.00 net-worth increase, confirmed
+  double-dispose rejection at both the UI and service level, and confirmed the tag filter genuinely
+  filters (not a no-op). No service bugs found this round. 20 new backend tests + new frontend
+  tests, 469 backend / 322 frontend passing, 0 regressions. Found and fixed two pre-existing test
+  fragilities: `api-integration.test.ts`'s hardcoded account count, and five absolute-founder-
+  capital-balance assertions across `equity-engine`/`balance-engine`/`transaction-engine`/
+  `trigger-3`/the scenario library that broke once this round's own live verification funded a test
+  Money Account — fixed by reversing that funding Capital Contribution (restoring the shared dev
+  database's baseline exactly) rather than patching five more files, plus rewriting
+  `asset-register.atomicity.test.ts`'s own equivalent absolute assertion to a before/after delta.
+  `verify:rollback` (9 migrations), `verify:audit-trail` (622 rows, unbroken), `audit:db` (9
+  passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived
+  afterward. See V1-IMPLEMENTATION-ROADMAP.md item 7 for the full outcome writeup.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Vendor Due (roadmap item 7) is complete and live-verified; roadmap
-item 8 (Company Asset Register) has not yet started.
+Nothing currently in progress — Company Asset Register (roadmap item 8) is complete and
+live-verified; roadmap item 9 (Profit & Loss Report) has not yet started.
 
 ## Blocked
 
@@ -534,8 +605,8 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 8, Company Asset Register (Architecture §13) — research first, per the same
-   11-step pipeline every prior item followed.
+1. Roadmap item 9, Profit & Loss Report (Architecture §26, Tier 2 item 8) — research first, per the
+   same 11-step pipeline every prior item followed.
 
 ## Known Issues
 
@@ -571,36 +642,74 @@ that's actually informative:
 | V1 Roadmap item 5 (Bank Reconciliation Engine)        | Complete — 377 backend / 280 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 6 (Client Due)                        | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 7 (Vendor Due)                        | Complete — 452 backend / 314 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 8 (Company Asset Register)            | Complete — 469 backend / 322 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-23 (this session — researched, built, and live-verified Vendor Due,
-roadmap item 7. Researched first per instruction, explicitly reviewing the existing Client Due
-implementation before writing any code: found Architecture §14.2 has no BR-10-equivalent fixed
-payment term for bills, no DU-03-equivalent overdue rule, and no VAT rule of any kind for vendor
-bills; the Development Specification's `bills` schema sketch has no `due_date` field at all.
-Reported all of it; founder resolved every open question explicitly — see DECISIONS.md's 6 new
-entries. The shared due/aging/status-badge/dashboard-widget infrastructure was extracted from
-Client Due and regression-tested BEFORE any Vendor Due code was written; repositories, CRUD
-services, and unit-of-work classes stayed deliberately separate, per the founder's own explicit
-instruction. Built `Vendor`/`Bill`/`BillLine`/`Payment`, Trigger 9 (BILL numbering, mirroring
-Trigger 8's exact shape), and a `VendorDueService` whose `recordPayment` is genuinely atomic with
-its journal entry via a new, narrowly-scoped `PaymentUnitOfWork` — deliberately separate from
-`ReceiptUnitOfWork`, matching the founder's explicit "keep... UnitOfWork separate" instruction. A
-Payment posts exactly 2 ledger lines (no VAT line, unlike a Receipt's up-to-3) and, unlike a
-Receipt, is a genuine outflow that can be rejected by the Two-Check Rule (BR-19) — proven by its
-own dedicated live-database test. Full API/DTOs/SDK/three-page frontend/Dashboard widget built on
-the now-generic `DueWidget`. Live-verified in a real authenticated browser session — the same
-hand-minted `RefreshToken` technique the Client Due round established: every step of the real flow
-(create vendor → create bill with founder-supplied due date → record payment → verify the posted
-journal entry's exact 2-line EXPENSE shape → watch status transition live → confirm the Dashboard
-showed both Due widgets side by side) worked correctly on the first fully-formed attempt, no
-service bugs found. 36 new backend tests + new frontend tests, 452 backend / 314 frontend passing,
-0 regressions. `verify:rollback` (8 migrations), `verify:audit-trail` (453 rows, unbroken),
+**Last Updated:** 2026-07-27 (this session — researched, built, and live-verified Company Asset
+Register, roadmap item 8. Researched first per instruction, reviewing the Architecture, Development
+Specification, existing Asset-related accounts, Journal/Transaction Engine, Audit Trail, Event
+Platform, Tags infrastructure, Timeline, Dashboard, Report Service, and Documents Vault roadmap
+before writing any code: found Architecture §13 has only five rules; `recordAssetConversion`
+already existed live since Phase 1A with its own code comment anticipating exactly this Phase 2
+wrapping; no scheduler/cron infrastructure exists anywhere for AS-04's "auto-post," and the
+Development Specification places depreciation in Phase 4; `EntityTagPicker` had never been consumed
+by a real page. Reported all of it; founder resolved seven open questions explicitly — see
+DECISIONS.md's 6 new entries. Built `Asset` (the first migration in this project to extend a live
+enum — `ASSET_DISPOSAL` added to `JournalEntryType`, whose rollback does the standard Postgres
+rename-recreate-swap dance), two new accounts (`6800 Loss on Asset Disposal`/`7100 Gain on Asset
+Disposal`, typed opposite to satisfy `BalanceEngine.isDebitNormal`), and an `AssetRegisterService`
+whose `acquireAsset`/`disposeAsset` are both genuinely atomic with their journal entries via a
+shared `AssetUnitOfWork` — deliberately one unit of work serving both operations, since they share
+the identical "one transaction, one journal post, one repository write" shape. The old standalone
+Asset Conversion workflow was deleted outright across ~12 files, not hidden, so ledger and register
+cannot diverge. Full API/DTOs/SDK/two-page frontend — no new Dashboard widget needed, since the
+Money Snapshot's existing figure already reflected every acquisition/disposal live.
+`EntityTagPicker` got its first real production usage. Live-verified in a real authenticated
+browser session — the same hand-minted `RefreshToken` technique: acquired an asset, confirmed the
+2-line `ASSET_CONVERSION` posting, disposed it at a gain, confirmed the 3-line `ASSET_DISPOSAL`
+posting and the Dashboard's exact ৳500.00 net-worth increase, confirmed double-dispose rejection at
+both the UI and service level, and confirmed the tag filter genuinely filters. No service bugs
+found this round. 20 new backend tests + new frontend tests, 469 backend / 322 frontend passing, 0
+regressions. Found and fixed two pre-existing test fragilities exposed by this round's own live
+verification, not caused by new logic: a hardcoded account-count assertion, and five
+absolute-founder-capital-balance assertions across `equity-engine`/`balance-engine`/
+`transaction-engine`/`trigger-3`/the scenario library — fixed by reversing this round's own funding
+Capital Contribution (restoring the shared dev database's baseline exactly, the simpler and more
+targeted fix over patching five more files) plus rewriting
+`asset-register.atomicity.test.ts`'s own equivalent absolute assertion to a before/after delta.
+`verify:rollback` (9 migrations), `verify:audit-trail` (622 rows, unbroken), `audit:db` (9 passed,
+1 pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward,
+development database confirmed pristine. Roadmap item 8 is genuinely Complete, meeting the same
+live-verification bar as every other item in the table above. Next: roadmap item 9, Profit & Loss
+Report.)
+
+**Previous entry, unchanged below — 2026-07-23 (Vendor Due, roadmap item 7, implementation round.
+Researched first per instruction, explicitly reviewing the existing Client Due implementation
+before writing any code: found Architecture §14.2 has no BR-10-equivalent fixed payment term for
+bills, no DU-03-equivalent overdue rule, and no VAT rule of any kind for vendor bills; the
+Development Specification's `bills` schema sketch has no `due_date` field at all. Reported all of
+it; founder resolved every open question explicitly — see DECISIONS.md's 6 new entries. The shared
+due/aging/status-badge/dashboard-widget infrastructure was extracted from Client Due and
+regression-tested BEFORE any Vendor Due code was written; repositories, CRUD services, and
+unit-of-work classes stayed deliberately separate, per the founder's own explicit instruction.
+Built `Vendor`/`Bill`/`BillLine`/`Payment`, Trigger 9 (BILL numbering, mirroring Trigger 8's exact
+shape), and a `VendorDueService` whose `recordPayment` is genuinely atomic with its journal entry
+via a new, narrowly-scoped `PaymentUnitOfWork` — deliberately separate from `ReceiptUnitOfWork`,
+matching the founder's explicit "keep... UnitOfWork separate" instruction. A Payment posts exactly
+2 ledger lines (no VAT line, unlike a Receipt's up-to-3) and, unlike a Receipt, is a genuine
+outflow that can be rejected by the Two-Check Rule (BR-19) — proven by its own dedicated
+live-database test. Full API/DTOs/SDK/three-page frontend/Dashboard widget built on the now-generic
+`DueWidget`. Live-verified in a real authenticated browser session — the same hand-minted
+`RefreshToken` technique the Client Due round established: every step of the real flow (create
+vendor → create bill with founder-supplied due date → record payment → verify the posted journal
+entry's exact 2-line EXPENSE shape → watch status transition live → confirm the Dashboard showed
+both Due widgets side by side) worked correctly on the first fully-formed attempt, no service bugs
+found. 36 new backend tests + new frontend tests, 452 backend / 314 frontend passing, 0
+regressions. `verify:rollback` (8 migrations), `verify:audit-trail` (453 rows, unbroken),
 `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures
 reversed/archived afterward, development database confirmed pristine. Roadmap item 7 is genuinely
-Complete, meeting the same live-verification bar as every other item in the table above. Next:
-roadmap item 8, Company Asset Register.)
+Complete, meeting the same live-verification bar as every other item in the table above.)
 
 **Previous entry, unchanged below — 2026-07-23 (Client Due, roadmap item 6, implementation round.
 Research found the Development Specification's own §14.1 schema sketch substantially larger than

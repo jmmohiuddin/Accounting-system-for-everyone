@@ -7,6 +7,99 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-27 — `feat(asset-register): build and live-verify Company Asset Register — V1 roadmap item 8`
+
+Founder directive following approval of Vendor Due: "Proceed to Roadmap Item 8 — Company Asset
+Register. Research first." See [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item
+7's outcome note and [`DECISIONS.md`](DECISIONS.md)'s six new entries for the full research
+findings and the founder's resolutions.
+
+**Research findings worth restating here:** Architecture §13 has only five rules, AS-01 through
+AS-05. `recordAssetConversion` already existed live since Phase 1A, hardcoded to post `Dr 1500
+Fixed Assets / Cr Money` — its own code comment anticipated a future Phase 2 wrapping it, which is
+exactly what this round does. No scheduler/cron infrastructure exists anywhere for AS-04's
+"auto-post," and the Development Specification places depreciation in Phase 4, not Phase 2. No
+Gain/Loss-on-disposal account existed. `EntityTagPicker` was fully built and generic since the Tags
+round but had never been consumed by a real page — Asset Register is its first real consumer.
+Documents Vault doesn't exist and depends on Asset Register, not the reverse. The Dashboard's
+"Company Assets" figure was already live via `FinancialCalculationService.getMoneySnapshot`
+(reads account `1500`'s balance), needing zero new backend work. Founder resolved seven open
+questions explicitly (2026-07-27) — see DECISIONS.md: V1 scope is Register/Acquisition/
+Disposal/Status/Classification/Tags/Search only, depreciation entirely deferred; Asset Register
+becomes the sole, canonical posting path (the standalone Asset Conversion workflow is fully
+removed, not hidden); disposal is a tracked, once-only accounting event; Gain and Loss on Disposal
+get separate accounts, never a netting account; category is metadata only, every asset still posts
+to `1500 Fixed Assets`; Documents Vault stays deferred.
+
+**Backend:** `Asset` (purely additive except one enum extension; migration
+`20260727174242_asset_register`) — `AssetCategory`/`AssetStatus` enums, plus `ASSET_DISPOSAL` added
+to the existing `JournalEntryType` enum (the first migration in this project to extend a live enum
+rather than create a new one — its hand-written rollback does the standard Postgres
+rename-recreate-swap dance, see DECISIONS.md). Two new Chart of Accounts entries: `6800 Loss on
+Asset Disposal` (EXPENSE, debit-normal) and `7100 Gain on Asset Disposal` (OTHER, credit-normal),
+bringing the shared+per-founder total to 35 accounts. `repositories/asset-repository/` (a
+tag-filtered `findMany` doing the two-step `EntityTag` lookup every tag-filterable repository needs
+since there's no DB-level FK across `entityType`); a new `repositories/asset-unit-of-work/` serving
+BOTH atomic operations this round needs (acquire and dispose), still its own dedicated file per the
+founder's standing "keep UnitOfWork separate" instruction. `services/asset-register-service/`:
+`acquireAsset` atomically posts a 2-line `ASSET_CONVERSION` entry and creates the Asset row, then
+links `acquisitionJournalEntryId`; `disposeAsset` computes `gainLoss = proceeds − cost`, builds a
+2- or 3-line `ASSET_DISPOSAL` entry (gain/loss line and money line both omitted when zero), and is
+rejected outright on a second attempt against an already-disposed asset. The old standalone
+`recordAssetConversion` (Transaction Engine method, `POST /journal/asset-conversion` route,
+frontend picker form) was deleted, not hidden — across ~12 backend/frontend files. Full API + DTOs
+(`api-contracts/asset-register.ts`, `@nfos/shared`'s `dto/asset-register.ts`) + SDK. New
+`asset.created`/`asset.updated`/`asset.archived`/`asset.disposed` audit events, plus a republished
+`journal.posted` (same reasoning as every prior round's own posting-event republish).
+
+**Frontend:** `/assets` (list — category/status/tag filters, search, Acquire Asset dialog),
+`/assets/:id` (detail — cost, category, status `<Select>` restricted to IN_USE/IDLE, Dispose/
+Archive actions, `<EntityTagPicker>` — its first real production usage — and Ledger links to both
+the acquisition and, once disposed, the disposal journal entry), nav entry. No new Dashboard widget
+needed — the Money Snapshot's existing "Company Assets" figure already reflects every acquisition/
+disposal live, with zero frontend changes.
+
+**Tests:** 15 new `AssetRegisterServiceImpl` orchestration/validation tests against hand-written
+fakes (acquire validation, category-is-metadata proof, gain/exact-cost/loss/zero-proceeds disposal
+branches, double-dispose rejection), 5 new live-database atomicity tests (successful acquisition
+re-proving Architecture §7 Example F on the new atomic path, failed-write rollback for both acquire
+and dispose, a real ৳5,000.00 gain disposal, double-dispose rejection), on top of the 452/314
+baseline = 469 backend / 322 frontend passing, 0 regressions. Two pre-existing test fragilities
+surfaced by this round's own additions, not caused by new logic: `api-integration.test.ts`'s
+hardcoded "33 accounts" assertion needed updating to 35 (the two new seeded accounts), and — found
+only after this round's own live browser verification funded a test Money Account — five more
+absolute-founder-capital-balance assertions across `equity-engine`, `balance-engine`,
+`transaction-engine`, `trigger-3`, and the scenario library broke the same way
+`report.service.test.ts` did during the Vendor Due round. Rather than patch five more files with
+relative comparisons, the round's own test-fixture Capital Contribution was reversed instead,
+restoring the shared dev database's founder-capital baseline exactly — the simpler, more targeted
+fix, and the one `asset-register.atomicity.test.ts`'s own equivalent absolute-balance assertion
+(caught by the same class of bug) was also rewritten to a before/after delta to guard against next
+time.
+
+**Live-verified 2026-07-27** in a real authenticated browser session (the same hand-minted
+`RefreshToken` technique established in the Client Due round, never a password): confirmed the old
+Asset Conversion picker entry is gone from the Journal Workspace; funded a test Money Account,
+acquired an asset ("Standing Desk," Furniture, ৳3,000.00) and confirmed the posted `ASSET_CONVERSION`
+entry was exactly 2 lines (`Dr Fixed Assets / Cr Bank`); confirmed the Dashboard's Company Assets
+figure (৳3,000.00) and Timeline entry updated with zero new backend code; confirmed `EntityTagPicker`
+renders on the asset detail page as its first real consumer; disposed the asset at a gain (proceeds
+৳3,500.00) and confirmed the posted `ASSET_DISPOSAL` entry was exactly 3 lines (`Dr Bank ৳3,500.00 /
+Cr Fixed Assets ৳3,000.00 / Cr Gain on Asset Disposal ৳500.00`); confirmed the Dashboard correctly
+returned Company Assets to ৳0.00, increased Liquid by ৳3,500.00, and increased net worth by exactly
+the ৳500.00 gain; confirmed double-dispose rejection at BOTH the UI level (Dispose button gone once
+disposed) and the service level (a direct second API call returned `400 VALIDATION_ERROR: "This
+asset has already been disposed"`); attached a tag via `EntityTagPicker` and confirmed the Assets
+list's tag filter correctly returned the asset for its own tag and correctly returned empty for an
+unrelated tag, proving the two-step `EntityTag` lookup genuinely filters rather than no-oping. No
+service bugs found this round. Test fixtures (3 journal entries including the funding Capital
+Contribution, 1 asset, 1 Money Account) reversed/archived afterward, restoring the ledger's net
+financial effect to zero; `verify:rollback` (9 migrations), `verify:audit-trail` (622 rows,
+unbroken), and `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all confirmed
+clean.
+
+---
+
 ## [Unreleased] — 2026-07-23 — `feat(vendor-due): build and live-verify Vendor Due — V1 roadmap item 7`
 
 Founder directive following approval of Client Due: "Proceed to Roadmap Item 7 — Vendor Due.
