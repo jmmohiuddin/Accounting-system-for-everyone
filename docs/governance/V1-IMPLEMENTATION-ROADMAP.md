@@ -516,7 +516,7 @@ asset has already been disposed"`); attached a tag via `EntityTagPicker` and con
 Rounds out the financial picture (P&L, Tax, Budgets) and closes real operational risk (Backup)
 without which the system works but is thinner or less safe than it should be.
 
-### 8. Profit & Loss Report (Architecture §26)
+### 8. Profit & Loss Report (Architecture §26) — ✅ DONE (2026-07-30, live-verified)
 
 - **Backend:** one new Report Service method — Revenue accounts minus Expense accounts over a
   period — following the exact pattern already proven by Trial Balance and the Founder Equity
@@ -530,6 +530,65 @@ without which the system works but is thinner or less safe than it should be.
 - **Suggested order:** Eighth by strict tier grouping, but the founder may reasonably choose to
   pull this earlier — it could run in parallel with almost anything in Tier 1 with no conflict,
   since it touches only the read-only Report Service.
+- **Outcome:** Researched first, per instruction, reviewing Architecture §26, the existing Trial
+  Balance implementation, Financial Calculation Service, Balance Engine, Journal Engine, Timeline,
+  Dashboard, Report Service, and the existing CSV/Print infrastructure before writing any code —
+  found Architecture §26 itself has no worked example or rule numbers (unlike most other sections),
+  every existing balance method (`getAccountBalance`, `getMoneyAccountBalanceAsOf`) computes
+  since-inception or as-of-a-point, never a bounded PERIOD movement, so a P&L's core arithmetic was
+  genuinely new; and — the highest-leverage finding — the Profit/Loss Allocation sweep (§7.3) that
+  Architecture describes as "real-time, continuous... on every revenue/expense posting" has **no
+  caller anywhere in the live system**: `EquityEngine.allocateProfitOrLoss` is fully built and
+  unit-tested but is dead code, never invoked by `recordExpense`/`recordIncome` or any event
+  subscriber. Reported all of it rather than guessing; founder resolved six open questions
+  explicitly (2026-07-27): the report must be computed directly from Revenue/Expense/Other account
+  movements, never from Profit Share balances, `3900 P&L Summary (Clearing)`, or the sweep — kept
+  completely independent of that (still-deferred) mechanism; the structure is Revenue / Expenses /
+  Operating Profit / Other Income / Other Expense / Net Profit, with `3900` unconditionally
+  excluded from every section; "P&L by Client" is deferred, V1 covers overall P&L plus GL-account
+  ("service line") classification only; the default period is the current calendar month, with any
+  custom period selectable; Trend charts and YoY comparison are deferred, no charting library is
+  introduced, V1 ships single-period report + CSV export + Print only; a Dashboard widget reusing
+  the exact same calculation as the report (never a duplicate implementation) shows This Month
+  Revenue/Expenses/Net Profit.
+
+  Built: `BalanceEngine.getAccountMovementForPeriod` (new — the same debit/credit-normal sign
+  convention as `getAccountBalance`, scoped by an `entryDate` range instead of since-inception, on
+  top of the existing `aggregateDebitCredit` primitive — zero repository changes needed).
+  `ReportServiceImpl.getProfitAndLoss(startDate, endDate)`: validates `startDate <= endDate`,
+  classifies every non-zero REVENUE/EXPENSE/OTHER account's period movement (mirroring
+  `getTrialBalance`'s own per-account, non-zero-only, `Promise.all`-batched pattern), and buckets
+  OTHER accounts into Other Income vs. Other Expense by their own sign FOR THAT PERIOD — the same
+  "abnormal but valid position" convention `getTrialBalance` already uses, applied per-period
+  instead of since-inception, so a future OTHER account is classified correctly with zero code
+  changes and no hardcoded income-vs-expense list. `3900` is filtered out by account code before
+  any classification runs. Full API (`GET /reports/profit-and-loss?startDate=&endDate=`) + DTOs +
+  SDK. Frontend: `/reports/profit-and-loss` (required start/end date inputs defaulting to the
+  current calendar month via a new shared `lib/current-month.ts`, four line-item sections plus
+  Operating Profit/Net Profit summary rows, Export CSV and Print reusing the existing
+  `lib/csv-export.ts`/`window.print()` infrastructure verbatim, a `ReportCard` entry on `/reports`)
+  and a Dashboard "This Month" widget that calls the identical `useProfitAndLoss` hook/endpoint
+  with `lib/current-month.ts`'s computed range — no second calculation, no new backend route for
+  the widget.
+
+  20 new backend tests (`getAccountMovementForPeriod` date-window isolation, `getProfitAndLoss`
+  classification/exclusion/bucketing/validation, one new `api-integration.test.ts` self-consistency
+  case) + 12 new frontend tests (report page defaults/sections/export/print, Dashboard widget,
+  Dashboard page wiring), on top of the 469/322 baseline = 474 backend / 331 frontend passing, 0
+  regressions. Typecheck/lint clean across apps/api + apps/web + packages/shared.
+
+  **Live-verified 2026-07-30** in a real authenticated browser session (the same hand-minted
+  `RefreshToken` technique, never a password): funded a test Money Account, posted a real Income
+  (Consulting Revenue, ৳2,000.00) and Expense (Facilities, ৳800.00), and confirmed the report showed
+  exactly `Revenue ৳2,000.00 / Expenses ৳800.00 / Operating Profit ৳1,200.00 / Net Profit
+৳1,200.00`; confirmed the Dashboard's "This Month" widget showed the identical three figures,
+  proving the shared-calculation requirement; confirmed switching to a custom date range (June,
+  with no activity) correctly refetched and showed all-empty sections; confirmed Export CSV
+  triggered a correctly-named download and Print called `window.print()`. No service bugs found
+  this round. Test fixtures (3 journal entries, 1 Money Account) reversed/archived afterward;
+  `verify:rollback` (9 migrations — no new migration this round, a pure read-side addition),
+  `verify:audit-trail` (666 rows, unbroken), and `audit:db` (9 passed, 1 pre-existing unrelated
+  warning, 0 failed) all confirmed clean.
 
 ### 9. Subscriptions & Renewals Register (Architecture §15)
 
@@ -703,7 +762,7 @@ a rigid mandate):
  7. Vendor Due                        (Tier 1, item 6) — ✅ DONE 2026-07-23
  8. Company Asset Register            (Tier 1, item 7) — ✅ DONE 2026-07-27
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
-                                        could also run as early as step 2 if preferred)
+                                        could also run as early as step 2 if preferred) — ✅ DONE 2026-07-30
 10. Subscriptions & Renewals Register (Tier 2, item 9)
 11. Budgets                           (Tier 2, item 10)
 12. Tax / VAT Tracking                (Tier 2, item 11 — gated on founder/accountant

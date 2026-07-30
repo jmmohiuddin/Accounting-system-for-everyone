@@ -7,6 +7,66 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-30 — `feat(reports): build and live-verify Profit & Loss Report — V1 roadmap item 9`
+
+Founder directive following approval of Company Asset Register: "Proceed to Roadmap Item 9 —
+Profit & Loss Report. Research first." See [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md)
+item 8's outcome note and [`DECISIONS.md`](DECISIONS.md)'s four new entries for the full research
+findings and the founder's resolutions.
+
+**Research findings worth restating here:** Architecture §26 itself has no worked example or rule
+numbers, unlike most other sections. Every existing balance method computes since-inception or
+as-of-a-point, never a bounded period movement — a P&L's core arithmetic was genuinely new. The
+highest-leverage finding: the Profit/Loss Allocation sweep (§7.3), described as "real-time,
+continuous... on every revenue/expense posting," has **no caller anywhere in the live system** —
+`EquityEngine.allocateProfitOrLoss` is fully built and unit-tested but is dead code. Reported all of
+it rather than guessing; founder resolved six open questions explicitly (2026-07-27): the report is
+computed directly from Revenue/Expense/Other movements, never from Profit Share balances, `3900
+P&L Summary (Clearing)`, or the sweep, keeping it completely independent of that still-deferred
+mechanism; structure is Revenue / Expenses / Operating Profit / Other Income / Other Expense / Net
+Profit, `3900` unconditionally excluded; "P&L by Client" deferred, V1 covers overall P&L plus
+GL-account classification only; default period is the current calendar month, any custom period
+selectable; Trend/YoY deferred, no charting library introduced; a Dashboard widget reuses the exact
+same calculation as the report, never a duplicate.
+
+**Backend:** `BalanceEngine.getAccountMovementForPeriod` (new — the same debit/credit-normal sign
+convention as `getAccountBalance`, scoped by an `entryDate` range instead of since-inception, built
+entirely on the existing `aggregateDebitCredit` primitive, zero repository changes).
+`ReportServiceImpl.getProfitAndLoss(startDate, endDate)`: validates the range, classifies every
+non-zero REVENUE/EXPENSE/OTHER account's period movement mirroring `getTrialBalance`'s own
+per-account pattern, and buckets OTHER accounts into Other Income vs. Other Expense by their own
+sign for that period — the same "abnormal but valid position" convention `getTrialBalance` already
+uses, so a future OTHER account classifies correctly with zero code changes and no hardcoded
+income-vs-expense list. `3900` is filtered out by account code before classification runs. No new
+migration — a pure read-side addition. Full API (`GET /reports/profit-and-loss`) + DTOs
+(`api-contracts/report.ts`, `@nfos/shared`'s `dto/report.ts`) + SDK.
+
+**Frontend:** `/reports/profit-and-loss` (required start/end date inputs defaulting to the current
+calendar month via a new shared `lib/current-month.ts`, four line-item sections plus Operating
+Profit/Net Profit summary rows, Export CSV and Print reusing the existing `lib/csv-export.ts`/
+`window.print()` infrastructure verbatim, a `ReportCard` entry on `/reports`) and a Dashboard "This
+Month" widget calling the identical `useProfitAndLoss` hook/endpoint with `lib/current-month.ts`'s
+computed range — no second calculation, no new backend route for the widget.
+
+**Tests:** 20 new backend tests (`getAccountMovementForPeriod` date-window isolation, `2 live-DB
+getProfitAndLoss classification/exclusion/bucketing/validation tests, one new
+`api-integration.test.ts` self-consistency case) + 12 new frontend tests (report page defaults/
+sections/export/print, Dashboard widget, Dashboard page wiring), on top of the 469/322 baseline =
+474 backend / 331 frontend passing, 0 regressions.
+
+**Live-verified 2026-07-30** in a real authenticated browser session (the same hand-minted
+`RefreshToken` technique, never a password): funded a test Money Account, posted a real Income
+(Consulting Revenue, ৳2,000.00) and Expense (Facilities, ৳800.00), and confirmed the report showed
+exactly `Revenue ৳2,000.00 / Expenses ৳800.00 / Operating Profit ৳1,200.00 / Net Profit ৳1,200.00`;
+confirmed the Dashboard's "This Month" widget showed the identical three figures, proving the
+shared-calculation requirement; confirmed a custom date range with no activity correctly refetched
+and showed all-empty sections; confirmed Export CSV and Print both worked. No service bugs found
+this round. Test fixtures (3 journal entries, 1 Money Account) reversed/archived afterward;
+`verify:rollback` (9 migrations), `verify:audit-trail` (666 rows, unbroken), and `audit:db` (9
+passed, 1 pre-existing unrelated warning, 0 failed) all confirmed clean.
+
+---
+
 ## [Unreleased] — 2026-07-27 — `feat(asset-register): build and live-verify Company Asset Register — V1 roadmap item 8`
 
 Founder directive following approval of Vendor Due: "Proceed to Roadmap Item 8 — Company Asset

@@ -876,6 +876,74 @@ that drill's own scratch-database, never-touch-the-real-database design already 
 Recorded here as a new precedent for any future migration that extends rather than adds an enum.
 **Date:** 2026-07-27
 
+### Profit & Loss Report (Architecture §26): V1 scope — overall P&L and service-line classification only, computed independent of the Profit/Loss Allocation sweep
+
+**Decision:** The report is computed directly from Revenue/Expense/Other account movements for the
+selected period — never from Profit Share balances, `3900 P&L Summary (Clearing)`, or the
+Profit/Loss Allocation sweep mechanism. "P&L by Client" is deferred; V1 covers overall P&L plus
+GL-account ("service line") classification only. Trend charts and YoY comparison are deferred, and
+no charting library is introduced — V1 ships a single-period report with CSV export and Print only.
+The default period is the current calendar month; any custom period is selectable.
+**Reason:** Founder's explicit decisions (2026-07-27), resolving the research report's central
+finding that Architecture §7.3's "real-time, continuous" sweep has no caller anywhere in the live
+system (see the next entry) — a P&L tied to that mechanism would have been visibly wrong the moment
+it shipped. "By Client" would require a schema change (`JournalLine` has no `clientId`) and only
+covers Client-Due-sourced revenue, not `recordIncome` revenue — deferred rather than half-built.
+Trend/YoY would introduce this codebase's first charting dependency, a materially larger scope than
+every other report shipped so far.
+**Date:** 2026-07-27
+
+### Discovery: the Profit/Loss Allocation sweep (Architecture §7.3) has never been wired into the live posting path — logged, not silently fixed
+
+**Decision:** Research for the Profit & Loss Report traced every caller of
+`EquityEngine.allocateProfitOrLoss` and found none outside its own test suite — not in
+`recordExpense`/`recordIncome`, not in any event subscriber, not behind any route. The method is
+fully built and unit-tested in isolation but is dead code in production: no revenue or expense
+posting today ever triggers it. This was reported to the founder rather than silently worked around
+or silently fixed; the founder's ruling (see the entry above) was to build the P&L Report
+completely independent of the sweep, leaving the sweep itself deferred rather than expanding this
+roadmap item's scope to wire it up.
+**Reason:** Matches this project's standing research discipline — a real gap between the
+Architecture's description and the live system must be surfaced, not assumed away or silently
+patched as an unplanned expansion of an unrelated roadmap item (the same discipline that surfaced
+BR-04/BR-07 during Bank Reconciliation and MFA's own SEC-02 gap during the 2026-07-19 documentation
+reconciliation). Consequence for any future reader: Profit Share balances and the Dashboard's
+Founder Equity widget do **not** currently reflect real P&L activity — they only move when
+`allocateProfitOrLoss` is invoked directly (currently only in tests). Wiring the sweep up remains
+unscoped, available for a future roadmap item.
+**Date:** 2026-07-27
+
+### Profit & Loss Report: structure is Revenue / Expenses / Operating Profit / Other Income / Other Expense / Net Profit, with OTHER accounts bucketed dynamically by their own period sign
+
+**Decision:** `getProfitAndLoss` unconditionally excludes `3900 P&L Summary (Clearing)` from every
+section, regardless of its balance. Every other OTHER-type account (e.g. `7100 Gain on Asset
+Disposal`, `7300 Interest Income`) is bucketed into Other Income when its period movement is
+positive (its own normal, credit-normal position) or Other Expense when negative — the same
+"abnormal but valid position" convention `getTrialBalance` already uses for any account type,
+applied per-period instead of since-inception. There is no hardcoded list of which OTHER accounts
+are "income-flavored" vs. "expense-flavored."
+**Reason:** Founder's explicit structure decision (2026-07-27): Revenue, Expenses, Operating
+Profit, Other Income, Other Expense, Net Profit/Loss, with `3900` never included. The dynamic
+sign-based bucketing (rather than a maintained classification list) was an engineering choice
+consistent with this codebase's own established preference for deriving classification from
+existing account-type conventions over inventing a new lookup table (see Trial Balance's own
+identical convention) — it also means a future OTHER-type account (there are currently only two)
+is classified correctly with zero code changes.
+**Date:** 2026-07-27
+
+### Profit & Loss Report: the Dashboard "This Month" widget calls the identical report endpoint, never a second calculation
+
+**Decision:** `ThisMonthPnlWidget` is rendered from the exact same `ProfitAndLossDto` the full
+report page renders, fetched via the identical `useProfitAndLoss(startDate, endDate)` hook and
+`GET /reports/profit-and-loss` endpoint — just called with the current month's start-to-today range
+(a new shared `lib/current-month.ts`, used by both the widget and the report page's own default).
+No new backend route, no second Revenue/Expense classification implementation exists anywhere.
+**Reason:** Founder's explicit instruction: "Reuse the exact same calculation as the report. Do not
+duplicate business logic." Matches this codebase's established pattern of a Dashboard widget being
+a narrower VIEW over an existing read, never an independent calculation (Architecture DW-02, "no
+widget introduces new data").
+**Date:** 2026-07-27
+
 ---
 
-**Last Updated:** 2026-07-27
+**Last Updated:** 2026-07-30

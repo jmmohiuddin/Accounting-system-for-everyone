@@ -33,207 +33,174 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      66b2264 (HEAD) — feature commit landed; this
+Current Git Commit      84cfb53 (HEAD) — feature commit landed; this
                         governance sync is the follow-up docs commit
                         (two-commit pattern, per every prior round)
 Current Branch          master
-Current Phase           V1 Implementation Roadmap execution — Tier 1
-                        item 7 of 18, Company Asset Register
-                        (Architecture §13), COMPLETE AND LIVE-VERIFIED
-                        as of 2026-07-27. Per explicit founder
+Current Phase           V1 Implementation Roadmap execution — Tier 2
+                        item 8 of 18, Profit & Loss Report
+                        (Architecture §26), COMPLETE AND LIVE-VERIFIED
+                        as of 2026-07-30. Per explicit founder
                         directive: "Follow the roadmap exactly."
-Current Step            Company Asset Register: research done,
-                        approved, implemented, then fully
-                        live-verified in a real authenticated browser
-                        session against the real database. Researched
-                        first, per instruction, reviewing the
-                        Architecture, Development Specification,
-                        existing Asset-related accounts, Journal/
-                        Transaction Engine, Audit Trail, Event
-                        Platform, Tags infrastructure, Timeline,
-                        Dashboard, Report Service, and Documents Vault
-                        roadmap before writing any code: found
-                        Architecture §13 has only five rules (AS-01
-                        through AS-05); `recordAssetConversion` already
-                        existed live since Phase 1A, hardcoded to post
-                        `Dr 1500 Fixed Assets / Cr Money`, its own code
-                        comment anticipating exactly this Phase 2
-                        wrapping; no scheduler/cron infrastructure
-                        exists anywhere for AS-04's "auto-post," and
-                        the Development Specification places
-                        depreciation in Phase 4, not Phase 2; no
-                        Gain/Loss-on-disposal account existed;
-                        `EntityTagPicker` was fully built and generic
-                        since the Tags round but had never been
-                        consumed by a real page; Documents Vault
-                        doesn't exist and depends on Asset Register,
-                        not the reverse; the Dashboard's "Company
-                        Assets" figure was already live via
-                        `FinancialCalculationService.getMoneySnapshot`,
-                        needing zero new backend work. Reported all of
-                        it rather than guessing; founder resolved seven
-                        open questions explicitly (2026-07-27): V1
-                        scope is Register/Acquisition/Disposal/Status/
-                        Classification/Tags/Search only, depreciation
-                        entirely deferred (no schedules, scheduler,
-                        auto-posting, accumulated depreciation); Asset
-                        Register becomes the sole, canonical posting
-                        path -- the standalone Asset Conversion
-                        workflow is fully removed, not hidden, so
-                        ledger and register cannot diverge; disposal is
-                        a tracked, once-only accounting event; Gain and
-                        Loss on Disposal get separate accounts, never a
-                        netting account; category is metadata only,
-                        every asset still posts to 1500 Fixed Assets;
-                        Documents Vault stays deferred. See
-                        DECISIONS.md for the full reasoning on all of
-                        it.
+Current Step            Profit & Loss Report: research done, approved,
+                        implemented, then fully live-verified in a
+                        real authenticated browser session against the
+                        real database. Researched first, per
+                        instruction, reviewing Architecture §26, the
+                        existing Trial Balance implementation,
+                        Financial Calculation Service, Balance Engine,
+                        Journal Engine, Timeline, Dashboard, Report
+                        Service, and the existing CSV/Print
+                        infrastructure before writing any code: found
+                        Architecture §26 itself has no worked example
+                        or rule numbers, unlike most other sections;
+                        every existing balance method computes
+                        since-inception or as-of-a-point, never a
+                        bounded period movement -- a P&L's core
+                        arithmetic was genuinely new; and, the
+                        highest-leverage finding, the Profit/Loss
+                        Allocation sweep (§7.3), described as
+                        "real-time, continuous... on every
+                        revenue/expense posting," has no caller
+                        anywhere in the live system --
+                        `EquityEngine.allocateProfitOrLoss` is fully
+                        built and unit-tested but is dead code.
+                        Reported all of it rather than guessing;
+                        founder resolved six open questions explicitly
+                        (2026-07-27): the report is computed directly
+                        from Revenue/Expense/Other movements, never
+                        from Profit Share balances, `3900 P&L Summary
+                        (Clearing)`, or the sweep, keeping it
+                        completely independent of that still-deferred
+                        mechanism; structure is Revenue / Expenses /
+                        Operating Profit / Other Income / Other Expense
+                        / Net Profit, `3900` unconditionally excluded;
+                        "P&L by Client" deferred, V1 covers overall P&L
+                        plus GL-account classification only; default
+                        period is the current calendar month, any
+                        custom period selectable; Trend/YoY deferred,
+                        no charting library introduced; a Dashboard
+                        widget reuses the exact same calculation as the
+                        report, never a duplicate. See DECISIONS.md for
+                        the full reasoning on all of it.
 
-                        Built: `Asset` (purely additive except one enum
-                        extension -- migration
-                        `20260727174242_asset_register`):
-                        `AssetCategory`/`AssetStatus` enums, plus
-                        `ASSET_DISPOSAL` added to the existing
-                        `JournalEntryType` enum -- the first migration
-                        in this project to extend a live enum rather
-                        than create a new one, whose hand-written
-                        rollback does the standard Postgres
-                        rename-recreate-swap dance. Two new Chart of
-                        Accounts entries, `6800 Loss on Asset Disposal`
-                        (EXPENSE) and `7100 Gain on Asset Disposal`
-                        (OTHER) -- typed opposite each other to satisfy
-                        `BalanceEngine.isDebitNormal`'s ASSET/EXPENSE-
-                        only debit-normal rule -- bringing the
-                        shared+per-founder total to 35 accounts. A new
-                        `AssetUnitOfWork` serves both atomic operations
-                        this round needs (acquire and dispose), still
-                        its own dedicated file per the founder's
-                        standing "keep UnitOfWork separate"
-                        instruction. `AssetRegisterService`:
-                        `acquireAsset` atomically posts a 2-line
-                        `ASSET_CONVERSION` entry and creates the Asset
-                        row; `disposeAsset` computes `gainLoss =
-                        proceeds - cost` and posts a 2- or 3-line
-                        `ASSET_DISPOSAL` entry, omitting the gain/loss
-                        line on an exact break-even and the money line
-                        entirely when proceeds are zero -- no
-                        zero-amount journal line is ever written -- and
-                        rejects a second disposal outright. The old
-                        standalone `recordAssetConversion` (Transaction
-                        Engine method, `POST /journal/asset-conversion`
-                        route, frontend picker form) was deleted across
-                        ~12 backend/frontend files. Full API/DTOs/SDK.
-                        New `asset.*` events plus `journal.posted`
-                        (republished, same reasoning as every prior
-                        round's own posting-event republish) feed the
-                        existing Audit Trail chain, zero new
-                        infrastructure. Frontend: Assets list
-                        (category/status/tag filters, search, Acquire
-                        Asset dialog), Asset detail (cost, category,
-                        status select restricted to IN_USE/IDLE,
-                        Dispose/Archive, `EntityTagPicker`'s first real
-                        production usage, Ledger links to both the
-                        acquisition and disposal entries), nav entry --
-                        no new Dashboard widget needed.
+                        Built: `BalanceEngine.getAccountMovementForPeriod`
+                        (new -- the same debit/credit-normal sign
+                        convention as `getAccountBalance`, scoped by an
+                        `entryDate` range instead of since-inception,
+                        built entirely on the existing
+                        `aggregateDebitCredit` primitive, zero
+                        repository changes needed).
+                        `ReportServiceImpl.getProfitAndLoss(startDate,
+                        endDate)`: validates the range, classifies
+                        every non-zero REVENUE/EXPENSE/OTHER account's
+                        period movement mirroring `getTrialBalance`'s
+                        own per-account, non-zero-only, `Promise.all`-
+                        batched pattern, and buckets OTHER accounts
+                        into Other Income vs. Other Expense by their
+                        own sign for that period -- the same "abnormal
+                        but valid position" convention `getTrialBalance`
+                        already uses, so a future OTHER account
+                        classifies correctly with zero code changes and
+                        no hardcoded income-vs-expense list. `3900` is
+                        filtered out by account code before any
+                        classification runs. No new migration -- a pure
+                        read-side addition. Full API (`GET
+                        /reports/profit-and-loss?startDate=&endDate=`)
+                        + DTOs + SDK. Frontend: `/reports/profit-and-loss`
+                        (required start/end date inputs defaulting to
+                        the current calendar month via a new shared
+                        `lib/current-month.ts`, four line-item sections
+                        plus Operating Profit/Net Profit summary rows,
+                        Export CSV and Print reusing the existing
+                        `lib/csv-export.ts`/`window.print()`
+                        infrastructure verbatim, a `ReportCard` entry
+                        on `/reports`) and a Dashboard "This Month"
+                        widget that calls the identical
+                        `useProfitAndLoss` hook/endpoint with
+                        `lib/current-month.ts`'s computed range -- no
+                        second calculation, no new backend route for
+                        the widget.
 
-                        **Live-verified 2026-07-27 in a real
+                        **Live-verified 2026-07-30 in a real
                         authenticated browser session:** the same
                         hand-minted-`RefreshToken` technique, never a
-                        password -- confirmed the old Asset Conversion
-                        picker entry is gone from the Journal
-                        Workspace; funded a test Money Account, acquired
-                        an asset ("Standing Desk," Furniture,
-                        ৳3,000.00) and confirmed the posted
-                        `ASSET_CONVERSION` entry was exactly 2 lines;
-                        confirmed the Dashboard's Company Assets figure
-                        and Timeline entry updated with zero new
-                        backend code; confirmed `EntityTagPicker`
-                        renders on the asset detail page as its first
-                        real consumer; disposed the asset at a gain
-                        (proceeds ৳3,500.00) and confirmed the posted
-                        `ASSET_DISPOSAL` entry was exactly 3 lines (`Dr
-                        Bank ৳3,500.00 / Cr Fixed Assets ৳3,000.00 / Cr
-                        Gain on Asset Disposal ৳500.00`); confirmed the
-                        Dashboard correctly returned Company Assets to
-                        ৳0.00 and increased net worth by exactly the
-                        ৳500.00 gain; confirmed double-dispose rejection
-                        at BOTH the UI level (Dispose button gone) and
-                        the service level (a direct second API call
-                        returned `400 VALIDATION_ERROR: "This asset has
-                        already been disposed"`); attached a tag via
-                        `EntityTagPicker` and confirmed the Assets
-                        list's tag filter correctly returned the asset
-                        for its own tag and correctly returned empty
-                        for an unrelated tag. No service bugs found
-                        this round. Test fixtures (3 journal entries
-                        including the funding Capital Contribution, 1
-                        asset, 1 Money Account) reversed/archived
-                        afterward; `verify:rollback` (9 migrations),
-                        `verify:audit-trail` (622 rows, unbroken), and
-                        `audit:db` (9 passed, 1 pre-existing unrelated
-                        warning, 0 failed) all confirmed clean.
-Last Completed Task     Company Asset Register, fully live-verified and
+                        password -- funded a test Money Account, posted
+                        a real Income (Consulting Revenue, ৳2,000.00)
+                        and Expense (Facilities, ৳800.00), and confirmed
+                        the report showed exactly `Revenue ৳2,000.00 /
+                        Expenses ৳800.00 / Operating Profit ৳1,200.00 /
+                        Net Profit ৳1,200.00`; confirmed the Dashboard's
+                        "This Month" widget showed the identical three
+                        figures, proving the shared-calculation
+                        requirement; confirmed switching to a custom
+                        date range (June, with no activity) correctly
+                        refetched and showed all-empty sections;
+                        confirmed Export CSV triggered a
+                        correctly-named download and Print called
+                        `window.print()`. No service bugs found this
+                        round. Test fixtures (3 journal entries, 1
+                        Money Account) reversed/archived afterward;
+                        `verify:rollback` (9 migrations -- no new
+                        migration this round), `verify:audit-trail`
+                        (666 rows, unbroken), and `audit:db` (9 passed,
+                        1 pre-existing unrelated warning, 0 failed) all
+                        confirmed clean.
+Last Completed Task     Profit & Loss Report, fully live-verified and
                         complete. New:
-                        `apps/api/prisma/migrations/
-                        20260727174242_asset_register/` (applied),
-                        `apps/api/src/repositories/{asset,asset-unit-
-                        of-work}/`,
-                        `apps/api/src/services/asset-register-service/`,
-                        `apps/api/src/routes/asset-register.ts`,
-                        `apps/api/src/api-contracts/asset-register.ts`,
-                        `apps/web/src/pages/{assets-page,asset-detail-
-                        page}.tsx`,
-                        `apps/web/src/components/assets/`. 15 new
-                        `AssetRegisterServiceImpl` tests + 5 new
-                        live-database atomicity tests (including a real
-                        ৳5,000.00 gain disposal and double-dispose
-                        rejection) on the backend, plus new frontend
-                        page/component tests, on top of the 452/314
-                        baseline = 469 backend / 322 frontend passing,
-                        0 regressions. Two pre-existing test
-                        fragilities surfaced by this round's own
-                        additions: `api-integration.test.ts`'s
-                        hardcoded account count updated to 35, and --
-                        found only after this round's own live
-                        verification funded a test Money Account -- five
-                        more absolute-founder-capital-balance
-                        assertions broke the same way
-                        `report.service.test.ts` did during Vendor Due;
-                        rather than patch five more files, this round's
-                        own funding Capital Contribution was reversed
-                        instead, restoring the shared dev database's
-                        baseline exactly, and
-                        `asset-register.atomicity.test.ts`'s own
-                        equivalent absolute assertion was rewritten to
-                        a before/after delta. Typecheck/lint clean
-                        across apps/api + apps/web + packages/shared.
-Next Planned Task       Roadmap item 9, Profit & Loss Report
-                        (Architecture §26, Tier 2 item 8) -- research
-                        first, per the same 11-step pipeline every
-                        prior item followed.
+                        `apps/web/src/pages/profit-and-loss-report-
+                        page.tsx`,
+                        `apps/web/src/components/dashboard/this-month-
+                        pnl-widget.tsx`,
+                        `apps/web/src/lib/current-month.ts`. Extended:
+                        `BalanceEngine`/`ReportService`
+                        (`getAccountMovementForPeriod`/
+                        `getProfitAndLoss`), `routes/reports.ts`,
+                        `api-contracts/report.ts`,
+                        `packages/shared/src/dto/report.ts`. 20 new
+                        backend tests
+                        (`getAccountMovementForPeriod` date-window
+                        isolation, live-DB `getProfitAndLoss`
+                        classification/exclusion/bucketing/validation,
+                        one new `api-integration.test.ts`
+                        self-consistency case) + 12 new frontend tests
+                        (report page defaults/sections/export/print,
+                        Dashboard widget, Dashboard page wiring), on
+                        top of the 469/322 baseline = 474 backend / 331
+                        frontend passing, 0 regressions. Typecheck/lint
+                        clean across apps/api + apps/web +
+                        packages/shared.
+Next Planned Task       Roadmap item 10, Subscriptions & Renewals
+                        Register (Architecture §15, Tier 2 item 9) --
+                        research first, per the same 11-step pipeline
+                        every prior item followed.
 Current Blockers        None. Docker/Postgres is reachable and the
-                        live database is confirmed pristine. Same
+                        live database is confirmed pristine (Docker
+                        Desktop was slow to start this round -- a
+                        recurring, previously-documented flakiness, not
+                        a new issue -- but came up on its own; DB-
+                        independent work continued meanwhile). Same
                         unchanged, unrelated operational prerequisite
                         as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             469 backend / 322 frontend passing, 0
+Test Status             474 backend / 331 frontend passing, 0
                         regressions, all against the real live
                         database this round (not fakes-only).
                         `verify:rollback` PASS (9 migrations),
-                        `verify:audit-trail` PASS (622 rows, unbroken),
+                        `verify:audit-trail` PASS (666 rows, unbroken),
                         `audit:db` PASS (9 passed, 1 pre-existing
                         unrelated warning, 0 failed). Typecheck clean
                         across apps/api + apps/web + packages/shared,
                         including test/ (root `npm run typecheck`).
                         Lint clean (root `npm run lint`).
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 7
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 8
                         marked ✅ DONE with the live-verification
-                        outcome notes), DECISIONS.md (6 new entries),
+                        outcome notes), DECISIONS.md (4 new entries),
                         CHANGELOG.md (new entry), and PROJECT-STATUS.md
                         updated this round.
-Last Updated Timestamp  2026-07-27
+Last Updated Timestamp  2026-07-30
 ==================================================
 ```
 
@@ -588,14 +555,50 @@ Asset Disposal` EXPENSE, `7100 Gain on Asset Disposal` OTHER — typed opposite 
   passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived
   afterward. See V1-IMPLEMENTATION-ROADMAP.md item 7 for the full outcome writeup.
 
+- ✔ **Profit & Loss Report (2026-07-30, built and live-verified same session — roadmap item 9 of
+  18, Tier 2)**. Researched first per instruction, reviewing Architecture §26, the existing Trial
+  Balance implementation, Financial Calculation Service, Balance Engine, Journal Engine, Timeline,
+  Dashboard, Report Service, and the existing CSV/Print infrastructure before writing any code:
+  found Architecture §26 itself has no worked example or rule numbers, unlike most other sections;
+  every existing balance method computes since-inception or as-of-a-point, never a bounded period
+  movement; and, the highest-leverage finding, the Profit/Loss Allocation sweep (§7.3), described
+  as "real-time, continuous," has no caller anywhere in the live system —
+  `EquityEngine.allocateProfitOrLoss` is fully built and unit-tested but is dead code. Reported all
+  of it; founder resolved six open questions explicitly — see DECISIONS.md (4 new entries): the
+  report is computed directly from Revenue/Expense/Other movements, never from Profit Share
+  balances, `3900 P&L Summary (Clearing)`, or the sweep; structure is Revenue / Expenses /
+  Operating Profit / Other Income / Other Expense / Net Profit, `3900` unconditionally excluded;
+  "P&L by Client" deferred, V1 covers overall P&L plus GL-account classification only; default
+  period is the current calendar month; Trend/YoY deferred, no charting library introduced; a
+  Dashboard widget reuses the exact same calculation as the report. Built
+  `BalanceEngine.getAccountMovementForPeriod` (new — the same sign convention as
+  `getAccountBalance`, scoped by an `entryDate` range, built on the existing
+  `aggregateDebitCredit` primitive) and `ReportServiceImpl.getProfitAndLoss` (per-account
+  classification mirroring `getTrialBalance`'s own pattern, OTHER accounts bucketed into Other
+  Income/Other Expense by their own per-period sign — the same "abnormal but valid position"
+  convention `getTrialBalance` already uses, so a future OTHER account classifies correctly with
+  zero code changes). No new migration — a pure read-side addition. Full API/DTOs/SDK and a report
+  page (required date-range picker defaulting to the current calendar month, CSV export and Print
+  reusing existing infrastructure verbatim) plus a Dashboard "This Month" widget calling the
+  identical endpoint/hook — no second calculation, no new backend route for the widget.
+  Live-verified in a real authenticated browser session (the same hand-minted `RefreshToken`,
+  never a password): posted a real Income and Expense, confirmed the report showed the exact
+  expected Revenue/Expenses/Operating Profit/Net Profit figures, confirmed the Dashboard widget
+  showed identical figures, confirmed a custom date range with no activity correctly refetched to
+  all-empty, and confirmed Export CSV and Print both worked. No service bugs found this round. 20
+  new backend tests + 12 new frontend tests, 474 backend / 331 frontend passing, 0 regressions.
+  `verify:rollback` (9 migrations), `verify:audit-trail` (666 rows, unbroken), `audit:db` (9
+  passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived
+  afterward. See V1-IMPLEMENTATION-ROADMAP.md item 8 for the full outcome writeup.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Company Asset Register (roadmap item 8) is complete and
-live-verified; roadmap item 9 (Profit & Loss Report) has not yet started.
+Nothing currently in progress — Profit & Loss Report (roadmap item 9) is complete and
+live-verified; roadmap item 10 (Subscriptions & Renewals Register) has not yet started.
 
 ## Blocked
 
@@ -605,8 +608,8 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 9, Profit & Loss Report (Architecture §26, Tier 2 item 8) — research first, per the
-   same 11-step pipeline every prior item followed.
+1. Roadmap item 10, Subscriptions & Renewals Register (Architecture §15, Tier 2 item 9) — research
+   first, per the same 11-step pipeline every prior item followed.
 
 ## Known Issues
 
@@ -643,10 +646,50 @@ that's actually informative:
 | V1 Roadmap item 6 (Client Due)                        | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 7 (Vendor Due)                        | Complete — 452 backend / 314 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 8 (Company Asset Register)            | Complete — 469 backend / 322 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 9 (Profit & Loss Report)              | Complete — 474 backend / 331 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-27 (this session — researched, built, and live-verified Company Asset
+**Last Updated:** 2026-07-30 (this session — researched, built, and live-verified the Profit & Loss
+Report, roadmap item 9. Researched first per instruction, reviewing Architecture §26, the existing
+Trial Balance implementation, Financial Calculation Service, Balance Engine, Journal Engine,
+Timeline, Dashboard, Report Service, and the existing CSV/Print infrastructure before writing any
+code: found Architecture §26 itself has no worked example or rule numbers, unlike most other
+sections; every existing balance method computes since-inception or as-of-a-point, never a bounded
+period movement; and, the highest-leverage finding, the Profit/Loss Allocation sweep (§7.3),
+described as "real-time, continuous... on every revenue/expense posting," has no caller anywhere in
+the live system — `EquityEngine.allocateProfitOrLoss` is fully built and unit-tested but is dead
+code. Reported all of it; founder resolved six open questions explicitly — see DECISIONS.md's 4 new
+entries: the report is computed directly from Revenue/Expense/Other movements, never from Profit
+Share balances, `3900 P&L Summary (Clearing)`, or the sweep, keeping it completely independent of
+that still-deferred mechanism; structure is Revenue / Expenses / Operating Profit / Other Income /
+Other Expense / Net Profit, `3900` unconditionally excluded; "P&L by Client" deferred, V1 covers
+overall P&L plus GL-account classification only; default period is the current calendar month, any
+custom period selectable; Trend/YoY deferred, no charting library introduced; a Dashboard widget
+reuses the exact same calculation as the report, never a duplicate. Built
+`BalanceEngine.getAccountMovementForPeriod` (the same debit/credit-normal sign convention as
+`getAccountBalance`, scoped by an `entryDate` range instead of since-inception, built entirely on
+the existing `aggregateDebitCredit` primitive) and `ReportServiceImpl.getProfitAndLoss` (per-account
+classification mirroring `getTrialBalance`'s own pattern, OTHER accounts bucketed into Other
+Income/Other Expense by their own per-period sign — the same "abnormal but valid position"
+convention `getTrialBalance` already uses, so a future OTHER account classifies correctly with zero
+code changes and no hardcoded income-vs-expense list). No new migration — a pure read-side addition.
+Full API/DTOs/SDK and a report page (required date-range picker defaulting to the current calendar
+month, CSV export and Print reusing existing infrastructure verbatim) plus a Dashboard "This Month"
+widget calling the identical endpoint/hook — no second calculation, no new backend route for the
+widget. Live-verified in a real authenticated browser session — the same hand-minted `RefreshToken`
+technique, never a password: posted a real Income and Expense, confirmed the report showed the
+exact expected Revenue/Expenses/Operating Profit/Net Profit figures, confirmed the Dashboard widget
+showed identical figures (proving the shared-calculation requirement), confirmed a custom date
+range with no activity correctly refetched to all-empty, and confirmed Export CSV and Print both
+worked. No service bugs found this round. 20 new backend tests + 12 new frontend tests, 474 backend
+/ 331 frontend passing, 0 regressions. `verify:rollback` (9 migrations), `verify:audit-trail` (666
+rows, unbroken), `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test
+fixtures reversed/archived afterward, development database confirmed pristine. Roadmap item 9 is
+genuinely Complete, meeting the same live-verification bar as every other item in the table above.
+Next: roadmap item 10, Subscriptions & Renewals Register.)
+
+**Previous entry, unchanged below — 2026-07-27 (Company Asset Register, roadmap item 8,
 Register, roadmap item 8. Researched first per instruction, reviewing the Architecture, Development
 Specification, existing Asset-related accounts, Journal/Transaction Engine, Audit Trail, Event
 Platform, Tags infrastructure, Timeline, Dashboard, Report Service, and Documents Vault roadmap
