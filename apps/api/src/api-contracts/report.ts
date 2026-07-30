@@ -1,12 +1,16 @@
 import type {
   FounderEquityStatementDto,
   FounderEquityStatementLineDto,
+  ProfitAndLossDto,
+  ProfitAndLossLineDto,
   TrialBalanceDto,
   TrialBalanceLineDto,
 } from '@nfos/shared';
 import type {
   FounderEquityStatement,
   FounderEquityStatementLine,
+  ProfitAndLossLine,
+  ProfitAndLossReport,
   TrialBalanceLine,
   TrialBalanceReport,
 } from '../services/report-service/types.js';
@@ -15,6 +19,8 @@ import { toIsoString, toMoneyString } from './common.js';
 export type {
   FounderEquityStatementDto,
   FounderEquityStatementLineDto,
+  ProfitAndLossDto,
+  ProfitAndLossLineDto,
   TrialBalanceDto,
   TrialBalanceLineDto,
 };
@@ -61,5 +67,30 @@ export function toFounderEquityStatementDto(
     profitShareEntries: statement.profitShareEntries.map(toFounderEquityStatementLineDto),
     closingCapital: toMoneyString(statement.closingCapital),
     closingProfitShare: toMoneyString(statement.closingProfitShare),
+  };
+}
+
+function toProfitAndLossLineDto(line: ProfitAndLossLine): ProfitAndLossLineDto {
+  return {
+    accountCode: line.accountCode,
+    accountName: line.accountName,
+    amount: toMoneyString(line.amount),
+  };
+}
+
+export function toProfitAndLossDto(report: ProfitAndLossReport): ProfitAndLossDto {
+  return {
+    startDate: toIsoString(report.startDate),
+    endDate: toIsoString(report.endDate),
+    revenueLines: report.revenueLines.map(toProfitAndLossLineDto),
+    totalRevenue: toMoneyString(report.totalRevenue),
+    expenseLines: report.expenseLines.map(toProfitAndLossLineDto),
+    totalExpense: toMoneyString(report.totalExpense),
+    operatingProfit: toMoneyString(report.operatingProfit),
+    otherIncomeLines: report.otherIncomeLines.map(toProfitAndLossLineDto),
+    totalOtherIncome: toMoneyString(report.totalOtherIncome),
+    otherExpenseLines: report.otherExpenseLines.map(toProfitAndLossLineDto),
+    totalOtherExpense: toMoneyString(report.totalOtherExpense),
+    netProfit: toMoneyString(report.netProfit),
   };
 }

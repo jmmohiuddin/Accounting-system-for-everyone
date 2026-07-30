@@ -8,13 +8,20 @@ import {
 } from '../../helpers/db-test.js';
 import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
+import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { ReportServiceImpl } from '../../../src/services/report-service/report.service.js';
-import { NotFoundError } from '../../../src/errors/AppError.js';
+import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
 function buildReports(repos: ReturnType<typeof txRepositories>): ReportServiceImpl {
-  return new ReportServiceImpl(repos.accounts, repos.founders, repos.reports);
+  const balances = new BalanceEngineImpl(
+    repos.accounts,
+    repos.moneyAccounts,
+    repos.founders,
+    repos.journalLines,
+  );
+  return new ReportServiceImpl(repos.accounts, repos.founders, repos.reports, balances);
 }
 
 describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
@@ -98,6 +105,189 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
       const after = await reports.getFounderEquityStatement(maruf.id);
       expect(after.capitalEntries).toHaveLength(before.capitalEntries.length + 2);
       expect(after.closingCapital.minus(before.closingCapital).toFixed(2)).toBe('70000.00');
+    });
+  });
+
+  it('getProfitAndLoss classifies Revenue/Expense/Other correctly, excludes 3900, and ignores out-of-range activity', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const reports = buildReports(repos);
+      const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const revenueAccount = await tx.account.findUniqueOrThrow({ where: { code: '4100' } });
+      const expenseAccount = await tx.account.findUniqueOrThrow({ where: { code: '6100' } });
+      const interestIncomeAccount = await tx.account.findUniqueOrThrow({ where: { code: '7300' } });
+      const clearingAccount = await tx.account.findUniqueOrThrow({ where: { code: '3900' } });
+
+      // Deliberately far in the past -- isolates this test from the real
+      // dev database's own accumulated history (see report.service.test.ts's
+      // own before/after precedent above and balance-engine.service.test.ts's
+      // identical reasoning for its period-movement test).
+      const inRange = new Date('2021-03-10T00:00:00.000Z');
+      const outOfRange = new Date('2021-04-10T00:00:00.000Z');
+      const start = new Date('2021-03-01T00:00:00.000Z');
+      const end = new Date('2021-03-31T23:59:59.999Z');
+
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '10000.00', moneyAccountId: bank.id },
+          { accountId: revenueAccount.id, credit: '10000.00' },
+        ],
+      });
+      await posting.post({
+        entryType: 'EXPENSE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: expenseAccount.id, debit: '4000.00' },
+          { accountId: bankGL.id, credit: '4000.00', moneyAccountId: bank.id },
+        ],
+      });
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '500.00', moneyAccountId: bank.id },
+          { accountId: interestIncomeAccount.id, credit: '500.00' },
+        ],
+      });
+      // The sweep's own clearing leg -- must never surface in the report,
+      // no matter how large its real balance is (founder decision
+      // 2026-07-27).
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '999.00', moneyAccountId: bank.id },
+          { accountId: clearingAccount.id, credit: '999.00' },
+        ],
+      });
+      // Out of range -- must not affect any total below.
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: outOfRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '50000.00', moneyAccountId: bank.id },
+          { accountId: revenueAccount.id, credit: '50000.00' },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const pnl = await reports.getProfitAndLoss(start, end);
+
+      expect(pnl.revenueLines).toEqual([
+        { accountCode: '4100', accountName: revenueAccount.name, amount: expect.anything() },
+      ]);
+      expect(pnl.totalRevenue.toFixed(2)).toBe('10000.00');
+      expect(pnl.expenseLines).toEqual([
+        { accountCode: '6100', accountName: expenseAccount.name, amount: expect.anything() },
+      ]);
+      expect(pnl.totalExpense.toFixed(2)).toBe('4000.00');
+      expect(pnl.operatingProfit.toFixed(2)).toBe('6000.00');
+      expect(pnl.otherIncomeLines).toEqual([
+        { accountCode: '7300', accountName: interestIncomeAccount.name, amount: expect.anything() },
+      ]);
+      expect(pnl.totalOtherIncome.toFixed(2)).toBe('500.00');
+      expect(pnl.otherExpenseLines).toEqual([]);
+      expect(pnl.totalOtherExpense.toFixed(2)).toBe('0.00');
+      expect(pnl.netProfit.toFixed(2)).toBe('6500.00');
+
+      const allLines = [
+        ...pnl.revenueLines,
+        ...pnl.expenseLines,
+        ...pnl.otherIncomeLines,
+        ...pnl.otherExpenseLines,
+      ];
+      expect(allLines.some((line) => line.accountCode === '3900')).toBe(false);
+    });
+  });
+
+  it('getProfitAndLoss buckets an OTHER account with a negative period movement into Other Expense, not Other Income', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const reports = buildReports(repos);
+      const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const interestIncomeAccount = await tx.account.findUniqueOrThrow({ where: { code: '7300' } });
+
+      const inRange = new Date('2021-05-10T00:00:00.000Z');
+      const start = new Date('2021-05-01T00:00:00.000Z');
+      const end = new Date('2021-05-31T23:59:59.999Z');
+
+      // Fund the money account first so the Two-Check Rule (BR-19) doesn't
+      // reject the larger of the two postings below -- this test isolates
+      // the Other Income/Expense bucketing, not cash sufficiency. Dated
+      // well outside the query range and posted to Capital (not Revenue/
+      // Expense/Other), so it cannot affect the P&L figures asserted below.
+      const capitalAccount = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
+      });
+      await posting.post({
+        entryType: 'CAPITAL_CONTRIBUTION',
+        entryDate: new Date('2021-01-01T00:00:00.000Z'),
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '2000.00', moneyAccountId: bank.id },
+          { accountId: capitalAccount.id, credit: '2000.00', founderId: maruf.id },
+        ],
+      });
+
+      // A small credit (ordinary income shape)...
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '500.00', moneyAccountId: bank.id },
+          { accountId: interestIncomeAccount.id, credit: '500.00' },
+        ],
+      });
+      // ...outweighed by a larger debit in the SAME period, flipping this
+      // account into an abnormal (debit) position for this period only --
+      // the same "abnormal but valid position" convention getTrialBalance
+      // already uses, applied per-period instead of since-inception.
+      await posting.post({
+        entryType: 'EXPENSE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: interestIncomeAccount.id, debit: '800.00' },
+          { accountId: bankGL.id, credit: '800.00', moneyAccountId: bank.id },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const pnl = await reports.getProfitAndLoss(start, end);
+
+      expect(pnl.otherIncomeLines).toEqual([]);
+      expect(pnl.totalOtherIncome.toFixed(2)).toBe('0.00');
+      expect(pnl.otherExpenseLines).toEqual([
+        { accountCode: '7300', accountName: interestIncomeAccount.name, amount: expect.anything() },
+      ]);
+      expect(pnl.totalOtherExpense.toFixed(2)).toBe('300.00');
+      expect(pnl.otherExpenseLines[0]!.amount.toFixed(2)).toBe('300.00');
+    });
+  });
+
+  it('getProfitAndLoss rejects a startDate after endDate', async () => {
+    await withRollback(async (tx) => {
+      const reports = buildReports(txRepositories(tx));
+      await expect(
+        reports.getProfitAndLoss(
+          new Date('2021-06-30T00:00:00.000Z'),
+          new Date('2021-06-01T00:00:00.000Z'),
+        ),
+      ).rejects.toBeInstanceOf(ValidationError);
     });
   });
 });

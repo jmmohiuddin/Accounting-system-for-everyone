@@ -127,6 +127,27 @@ export const FounderEquityStatementDtoSchema = z.object({
   closingProfitShare: MoneyString,
 });
 
+const ProfitAndLossLineDtoSchema = z.object({
+  accountCode: z.string(),
+  accountName: z.string(),
+  amount: MoneyString,
+});
+
+export const ProfitAndLossDtoSchema = z.object({
+  startDate: IsoDateString,
+  endDate: IsoDateString,
+  revenueLines: z.array(ProfitAndLossLineDtoSchema),
+  totalRevenue: MoneyString,
+  expenseLines: z.array(ProfitAndLossLineDtoSchema),
+  totalExpense: MoneyString,
+  operatingProfit: MoneyString,
+  otherIncomeLines: z.array(ProfitAndLossLineDtoSchema),
+  totalOtherIncome: MoneyString,
+  otherExpenseLines: z.array(ProfitAndLossLineDtoSchema),
+  totalOtherExpense: MoneyString,
+  netProfit: MoneyString,
+});
+
 export const MoneySnapshotDtoSchema = z.object({
   moneyLocations: z.array(
     z.object({

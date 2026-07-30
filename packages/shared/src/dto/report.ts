@@ -33,3 +33,30 @@ export interface FounderEquityStatementDto {
   closingCapital: MoneyString;
   closingProfitShare: MoneyString;
 }
+
+export interface ProfitAndLossLineDto {
+  accountCode: string;
+  accountName: string;
+  amount: MoneyString;
+}
+
+/**
+ * Computed directly from Revenue/Expense/Other account movements for the
+ * period (Architecture §26, founder decisions 2026-07-27) — never from
+ * Profit Share balances or the P&L clearing account, both deliberately
+ * independent of the (currently unwired) Profit/Loss Allocation sweep.
+ */
+export interface ProfitAndLossDto {
+  startDate: IsoDateString;
+  endDate: IsoDateString;
+  revenueLines: ProfitAndLossLineDto[];
+  totalRevenue: MoneyString;
+  expenseLines: ProfitAndLossLineDto[];
+  totalExpense: MoneyString;
+  operatingProfit: MoneyString;
+  otherIncomeLines: ProfitAndLossLineDto[];
+  totalOtherIncome: MoneyString;
+  otherExpenseLines: ProfitAndLossLineDto[];
+  totalOtherExpense: MoneyString;
+  netProfit: MoneyString;
+}

@@ -115,6 +115,7 @@ describe('FinancialCalculationServiceImpl.getRunway (CF-02)', () => {
       getAllMoneyAccountBalances: vi.fn(),
       getTotalLiquidBalance: vi.fn().mockResolvedValue(liquidBalance),
       getAccountBalance: vi.fn(),
+      getAccountMovementForPeriod: vi.fn(),
       getFounderEquity: vi.fn(),
       getAllFounderEquity: vi.fn(),
       getTrialBalanceTotals: vi.fn(),

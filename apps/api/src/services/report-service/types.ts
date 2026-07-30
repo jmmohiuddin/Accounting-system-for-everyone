@@ -36,6 +36,47 @@ export interface FounderEquityStatement {
   closingProfitShare: Prisma.Decimal;
 }
 
+export interface ProfitAndLossLine {
+  accountCode: string;
+  accountName: string;
+  /** Signed, in the account's own normal-balance direction for this
+   * period — positive in the ordinary case, negative only if the account
+   * sat in an abnormal position for this specific period (e.g. a
+   * reversal outweighing new activity). Never pre-absoluted, so a
+   * negative line is an honest number, not a hidden one. */
+  amount: Prisma.Decimal;
+}
+
+/**
+ * Architecture §26 / founder decisions (2026-07-27):
+ * - Computed directly from REVENUE/EXPENSE/OTHER account movements for
+ *   the period — never from Profit Share balances, `3900 P&L Summary
+ *   (Clearing)`, or the (currently unwired) Profit/Loss Allocation
+ *   sweep. `3900` is unconditionally excluded from every section.
+ * - OTHER-type accounts (e.g. `7100 Gain on Asset Disposal`, `7300
+ *   Interest Income`) are their own two sections below Operating Profit,
+ *   never folded into Revenue/Expense. An OTHER account is bucketed into
+ *   Other Income or Other Expense by its OWN sign for THIS period (same
+ *   "abnormal but valid position" convention `getTrialBalance` already
+ *   uses) — there is no hardcoded income-vs-expense account list, so a
+ *   future OTHER account is classified correctly with zero code changes.
+ */
+export interface ProfitAndLossReport {
+  startDate: Date;
+  endDate: Date;
+  revenueLines: ProfitAndLossLine[];
+  totalRevenue: Prisma.Decimal;
+  expenseLines: ProfitAndLossLine[];
+  totalExpense: Prisma.Decimal;
+  operatingProfit: Prisma.Decimal;
+  otherIncomeLines: ProfitAndLossLine[];
+  totalOtherIncome: Prisma.Decimal;
+  otherExpenseLines: ProfitAndLossLine[];
+  totalOtherExpense: Prisma.Decimal;
+  /** Operating Profit + Other Income − Other Expense. */
+  netProfit: Prisma.Decimal;
+}
+
 /**
  * Built entirely on Balance Engine's live totals plus Journal Query
  * Service's line-level history — never a second, independently-maintained
@@ -52,4 +93,5 @@ export interface FounderEquityStatement {
 export interface ReportService {
   getTrialBalance(): Promise<TrialBalanceReport>;
   getFounderEquityStatement(founderId: string): Promise<FounderEquityStatement>;
+  getProfitAndLoss(startDate: Date, endDate: Date): Promise<ProfitAndLossReport>;
 }

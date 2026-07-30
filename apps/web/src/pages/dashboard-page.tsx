@@ -1,12 +1,20 @@
 import { Building2, Users } from 'lucide-react';
-import { useClientDueReport, useDashboard, useTimeline, useVendorDueReport } from '@/query';
+import {
+  useClientDueReport,
+  useDashboard,
+  useProfitAndLoss,
+  useTimeline,
+  useVendorDueReport,
+} from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { MoneySnapshotWidget } from '@/components/dashboard/money-snapshot-widget.js';
 import { FounderEquityWidget } from '@/components/dashboard/founder-equity-widget.js';
 import { RunwayWidget } from '@/components/dashboard/runway-widget.js';
 import { RecentActivityWidget } from '@/components/dashboard/recent-activity-widget.js';
+import { ThisMonthPnlWidget } from '@/components/dashboard/this-month-pnl-widget.js';
 import { DueWidget } from '@/components/due-tracking/due-widget.js';
+import { firstOfCurrentMonthIso, todayIso } from '@/lib/current-month.js';
 
 /**
  * Founder Home (Architecture §28) — the first real business screen.
@@ -30,6 +38,7 @@ export function DashboardPage() {
   const timeline = useTimeline({ limit: 5 });
   const clientDue = useClientDueReport();
   const vendorDue = useVendorDueReport();
+  const thisMonthPnl = useProfitAndLoss(firstOfCurrentMonthIso(), todayIso());
 
   return (
     <div className="space-y-8 p-6">
@@ -86,6 +95,14 @@ export function DashboardPage() {
             report={vendorDue.data}
           />
         )}
+      </QueryBoundary>
+
+      <QueryBoundary
+        isLoading={thisMonthPnl.isLoading}
+        isError={thisMonthPnl.isError}
+        error={thisMonthPnl.error}
+      >
+        {thisMonthPnl.data && <ThisMonthPnlWidget pnl={thisMonthPnl.data} />}
       </QueryBoundary>
 
       <QueryBoundary

@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { NotFoundError } from '../../errors/AppError.js';
+import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
 import { createEvent } from '../../events/event-factory.js';
 import { accountRepository } from '../../repositories/account-repository/account.repository.js';
@@ -13,10 +13,18 @@ import type { BalanceEngine } from '../balance-engine/types.js';
 import type {
   FounderEquityStatement,
   FounderEquityStatementLine,
+  ProfitAndLossLine,
+  ProfitAndLossReport,
   ReportService,
   TrialBalanceLine,
   TrialBalanceReport,
 } from './types.js';
+
+/** The Profit/Loss Allocation sweep's own clearing leg (Architecture §7.3)
+ * — never a real Revenue/Expense/Other figure. Founder decision
+ * (2026-07-27): the P&L Report must never include this account, under
+ * any section, regardless of its balance. */
+const PL_CLEARING_ACCOUNT_CODE = '3900';
 
 export class ReportServiceImpl implements ReportService {
   constructor(
@@ -92,6 +100,77 @@ export class ReportServiceImpl implements ReportService {
       totalDebit,
       totalCredit,
       balanced: totalDebit.equals(totalCredit),
+    };
+  }
+
+  async getProfitAndLoss(startDate: Date, endDate: Date): Promise<ProfitAndLossReport> {
+    if (startDate > endDate) {
+      throw new ValidationError('startDate must not be after endDate');
+    }
+
+    const accounts = await this.accounts.findMany();
+    const relevant = accounts.filter(
+      (account) =>
+        (account.type === 'REVENUE' || account.type === 'EXPENSE' || account.type === 'OTHER') &&
+        account.code !== PL_CLEARING_ACCOUNT_CODE,
+    );
+    const movements = await Promise.all(
+      relevant.map((account) =>
+        this.balances.getAccountMovementForPeriod(account.id, startDate, endDate),
+      ),
+    );
+
+    const revenueLines: ProfitAndLossLine[] = [];
+    const expenseLines: ProfitAndLossLine[] = [];
+    const otherIncomeLines: ProfitAndLossLine[] = [];
+    const otherExpenseLines: ProfitAndLossLine[] = [];
+    let totalRevenue = new Prisma.Decimal(0);
+    let totalExpense = new Prisma.Decimal(0);
+    let totalOtherIncome = new Prisma.Decimal(0);
+    let totalOtherExpense = new Prisma.Decimal(0);
+
+    for (const [index, account] of relevant.entries()) {
+      const movement = movements[index]!;
+      if (movement.isZero()) continue;
+      const line = { accountCode: account.code, accountName: account.name };
+
+      if (account.type === 'REVENUE') {
+        revenueLines.push({ ...line, amount: movement });
+        totalRevenue = totalRevenue.plus(movement);
+      } else if (account.type === 'EXPENSE') {
+        expenseLines.push({ ...line, amount: movement });
+        totalExpense = totalExpense.plus(movement);
+      } else if (movement.isPositive()) {
+        // OTHER, in its own normal (credit) position for this period —
+        // an ordinary gain/non-operating income.
+        otherIncomeLines.push({ ...line, amount: movement });
+        totalOtherIncome = totalOtherIncome.plus(movement);
+      } else {
+        // OTHER, in an abnormal (debit) position for this period —
+        // treated as an other-expense-shaped line, magnitude only.
+        const magnitude = movement.abs();
+        otherExpenseLines.push({ ...line, amount: magnitude });
+        totalOtherExpense = totalOtherExpense.plus(magnitude);
+      }
+    }
+
+    const operatingProfit = totalRevenue.minus(totalExpense);
+    const netProfit = operatingProfit.plus(totalOtherIncome).minus(totalOtherExpense);
+
+    this.events.publish(createEvent('report.generated', { reportType: 'profit-and-loss' }));
+    return {
+      startDate,
+      endDate,
+      revenueLines,
+      totalRevenue,
+      expenseLines,
+      totalExpense,
+      operatingProfit,
+      otherIncomeLines,
+      totalOtherIncome,
+      otherExpenseLines,
+      totalOtherExpense,
+      netProfit,
     };
   }
 

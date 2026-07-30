@@ -235,6 +235,7 @@ describe('ReconciliationServiceImpl', () => {
       getAllMoneyAccountBalances: vi.fn(),
       getTotalLiquidBalance: vi.fn(),
       getAccountBalance: vi.fn(),
+      getAccountMovementForPeriod: vi.fn(),
       getFounderEquity: vi.fn(),
       getAllFounderEquity: vi.fn(),
       getTrialBalanceTotals: vi.fn(),

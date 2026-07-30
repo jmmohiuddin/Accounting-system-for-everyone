@@ -222,6 +222,41 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(res.json().balanced).toBe(true);
   });
 
+  it('GET /reports/profit-and-loss is internally consistent and rejects an invalid range', async () => {
+    const res = await app.inject({
+      url: '/api/v1/reports/profit-and-loss?startDate=2020-01-01&endDate=2030-12-31',
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const pnl = res.json();
+    // Self-consistency, not an absolute figure -- this shares the live dev
+    // database with every other round's own accumulated history.
+    expect(Number(pnl.operatingProfit)).toBeCloseTo(
+      Number(pnl.totalRevenue) - Number(pnl.totalExpense),
+      2,
+    );
+    expect(Number(pnl.netProfit)).toBeCloseTo(
+      Number(pnl.operatingProfit) + Number(pnl.totalOtherIncome) - Number(pnl.totalOtherExpense),
+      2,
+    );
+    // The sweep's own clearing account must never surface in any section.
+    const allLines = [
+      ...pnl.revenueLines,
+      ...pnl.expenseLines,
+      ...pnl.otherIncomeLines,
+      ...pnl.otherExpenseLines,
+    ];
+    expect(allLines.some((line: { accountCode: string }) => line.accountCode === '3900')).toBe(
+      false,
+    );
+
+    const invalid = await app.inject({
+      url: '/api/v1/reports/profit-and-loss?startDate=2026-12-31&endDate=2026-01-01',
+      headers: auth(),
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
   it('tag lifecycle: create -> read -> rename -> duplicate rejected -> archive', async () => {
     const created = await app.inject({
       method: 'POST',

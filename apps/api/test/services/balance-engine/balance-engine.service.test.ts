@@ -79,6 +79,62 @@ describe.skipIf(!dbAvailable)('BalanceEngineImpl (live database)', () => {
     });
   });
 
+  it('getAccountMovementForPeriod sums only journal lines whose entry date falls within the range', async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const balances = new BalanceEngineImpl(
+        repos.accounts,
+        repos.moneyAccounts,
+        repos.founders,
+        repos.journalLines,
+      );
+      const bankGLAccount = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const revenueAccount = await tx.account.findUniqueOrThrow({ where: { code: '4100' } });
+
+      // Deliberately far in the past -- isolates this test from the real
+      // dev database's own accumulated history (every prior round's live
+      // browser verification leaves real, never-deleted journal entries
+      // dated close to "today" -- see report.service.test.ts's identical
+      // reasoning for its own before/after rescoping).
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: new Date('2020-06-15T00:00:00.000Z'),
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '5000.00', moneyAccountId: bank.id },
+          { accountId: revenueAccount.id, credit: '5000.00' },
+        ],
+      });
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: new Date('2020-07-15T00:00:00.000Z'),
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGLAccount.id, debit: '9000.00', moneyAccountId: bank.id },
+          { accountId: revenueAccount.id, credit: '9000.00' },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const movement = await balances.getAccountMovementForPeriod(
+        revenueAccount.id,
+        new Date('2020-06-01T00:00:00.000Z'),
+        new Date('2020-06-30T23:59:59.999Z'),
+      );
+      expect(movement.toFixed(2)).toBe('5000.00');
+
+      const wholeSummer = await balances.getAccountMovementForPeriod(
+        revenueAccount.id,
+        new Date('2020-06-01T00:00:00.000Z'),
+        new Date('2020-07-31T23:59:59.999Z'),
+      );
+      expect(wholeSummer.toFixed(2)).toBe('14000.00');
+    });
+  });
+
   it('getTrialBalanceTotals stays balanced after posting', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);

@@ -111,6 +111,19 @@ export class BalanceEngineImpl implements BalanceEngine {
     return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
   }
 
+  async getAccountMovementForPeriod(
+    accountId: string,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<Prisma.Decimal> {
+    const account = await this.accounts.getByIdOrThrow(accountId);
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({
+      accountId,
+      journalEntry: { entryDate: { gte: startDate, lte: endDate } },
+    });
+    return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
+  }
+
   async getFounderEquity(founderId: string): Promise<FounderEquityBalance> {
     const founder = await this.founders.findById(founderId);
     if (!founder) {

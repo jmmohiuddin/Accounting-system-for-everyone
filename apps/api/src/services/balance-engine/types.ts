@@ -44,6 +44,18 @@ export interface BalanceEngine {
   getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]>;
   getTotalLiquidBalance(): Promise<Prisma.Decimal>;
   getAccountBalance(accountId: string): Promise<Prisma.Decimal>;
+  /** Same sign convention as `getAccountBalance` (positive when the account
+   * sits in its own normal-balance direction), but scoped to only the
+   * journal lines whose entry date falls within `[startDate, endDate]`
+   * (inclusive both ends) instead of since-inception. Built for the
+   * Profit & Loss Report (Architecture §26), which needs a period's
+   * Revenue/Expense movement, not a running balance — no other caller
+   * needs this yet, so it isn't retrofitted onto every account query. */
+  getAccountMovementForPeriod(
+    accountId: string,
+    startDate: Date,
+    endDate: Date,
+  ): Promise<Prisma.Decimal>;
   getFounderEquity(founderId: string): Promise<FounderEquityBalance>;
   getAllFounderEquity(): Promise<FounderEquityBalance[]>;
   getTrialBalanceTotals(): Promise<TrialBalanceTotals>;

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Scale, UserCircle } from 'lucide-react';
+import { Scale, TrendingUp, UserCircle } from 'lucide-react';
 import { useFounders } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
@@ -49,6 +49,12 @@ export function ReportsPage() {
             title="Trial Balance"
             description="Every account's live debit/credit balance, as of now."
             onAction={() => navigate('/reports/trial-balance')}
+          />
+          <ReportCard
+            icon={TrendingUp}
+            title="Profit & Loss"
+            description="Revenue, expenses, and net profit for a chosen period."
+            onAction={() => navigate('/reports/profit-and-loss')}
           />
           {(founders ?? []).map((founder) => (
             <ReportCard

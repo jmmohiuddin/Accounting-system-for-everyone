@@ -6,18 +6,25 @@ import type {
   ClientDueReportDto,
   DashboardDto,
   PaginatedResponseDto,
+  ProfitAndLossDto,
   TimelineEntryDto,
   VendorDueReportDto,
 } from '@nfos/shared';
 import { DashboardPage } from './dashboard-page.js';
 
-const { getDashboardMock, getTimelineMock, getClientDueReportMock, getVendorDueReportMock } =
-  vi.hoisted(() => ({
-    getDashboardMock: vi.fn(),
-    getTimelineMock: vi.fn(),
-    getClientDueReportMock: vi.fn(),
-    getVendorDueReportMock: vi.fn(),
-  }));
+const {
+  getDashboardMock,
+  getTimelineMock,
+  getClientDueReportMock,
+  getVendorDueReportMock,
+  getProfitAndLossMock,
+} = vi.hoisted(() => ({
+  getDashboardMock: vi.fn(),
+  getTimelineMock: vi.fn(),
+  getClientDueReportMock: vi.fn(),
+  getVendorDueReportMock: vi.fn(),
+  getProfitAndLossMock: vi.fn(),
+}));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
@@ -26,8 +33,26 @@ vi.mock('@/api', async () => {
     timelineApi: { getTimeline: getTimelineMock },
     clientDueApi: { getClientDueReport: getClientDueReportMock },
     vendorDueApi: { getVendorDueReport: getVendorDueReportMock },
+    reportsApi: { getProfitAndLoss: getProfitAndLossMock },
   };
 });
+
+function profitAndLoss(): ProfitAndLossDto {
+  return {
+    startDate: '2026-07-01T00:00:00.000Z',
+    endDate: '2026-07-28T23:59:59.999Z',
+    revenueLines: [],
+    totalRevenue: '0.00',
+    expenseLines: [],
+    totalExpense: '0.00',
+    operatingProfit: '0.00',
+    otherIncomeLines: [],
+    totalOtherIncome: '0.00',
+    otherExpenseLines: [],
+    totalOtherExpense: '0.00',
+    netProfit: '0.00',
+  };
+}
 
 function clientDueReport(): ClientDueReportDto {
   return {
@@ -103,6 +128,7 @@ describe('DashboardPage', () => {
     getDashboardMock.mockResolvedValue(dashboard());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
+    getProfitAndLossMock.mockResolvedValue(profitAndLoss());
     getTimelineMock.mockResolvedValue(
       timelinePage([
         {
@@ -131,6 +157,7 @@ describe('DashboardPage', () => {
     getDashboardMock.mockResolvedValue(dashboard());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
+    getProfitAndLossMock.mockResolvedValue(profitAndLoss());
     getTimelineMock.mockRejectedValue(new Error('boom'));
 
     renderPage();
@@ -153,6 +180,7 @@ describe('DashboardPage', () => {
     } satisfies DashboardDto);
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
+    getProfitAndLossMock.mockResolvedValue(profitAndLoss());
     getTimelineMock.mockResolvedValue(timelinePage([]));
 
     renderPage();

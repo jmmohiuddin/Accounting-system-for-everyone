@@ -16,3 +16,10 @@ export function useFounderEquityStatement(founderId: string | undefined) {
     enabled: Boolean(founderId),
   });
 }
+
+export function useProfitAndLoss(startDate: string, endDate: string) {
+  return useQuery({
+    queryKey: queryKeys.reports.profitAndLoss(startDate, endDate),
+    queryFn: () => reportsApi.getProfitAndLoss(startDate, endDate),
+  });
+}

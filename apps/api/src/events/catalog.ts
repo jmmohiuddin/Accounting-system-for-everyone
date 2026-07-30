@@ -71,7 +71,7 @@ export interface TimelineChangedPayload {
 }
 
 export interface ReportGeneratedPayload {
-  reportType: 'trial-balance' | 'founder-equity-statement';
+  reportType: 'trial-balance' | 'founder-equity-statement' | 'profit-and-loss';
 }
 
 export interface TagCreatedPayload {
