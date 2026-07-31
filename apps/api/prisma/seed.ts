@@ -194,6 +194,10 @@ async function main() {
       reconciliationCurrency: 10,
     },
     founder_loan_interest_enabled: false,
+    // Subscriptions & Renewals Register (Architecture §15, founder
+    // decision 2026-07-30) — SUB-02's "reminder N days before renewal
+    // (configurable)". This Policy's first real Service Layer consumer.
+    subscription_reminder_window_days: 14,
   };
   for (const [key, value] of Object.entries(policies)) {
     await prisma.policy.upsert({

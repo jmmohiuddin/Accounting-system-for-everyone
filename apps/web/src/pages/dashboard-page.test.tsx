@@ -7,6 +7,7 @@ import type {
   DashboardDto,
   PaginatedResponseDto,
   ProfitAndLossDto,
+  SubscriptionListResponseDto,
   TimelineEntryDto,
   VendorDueReportDto,
 } from '@nfos/shared';
@@ -18,12 +19,14 @@ const {
   getClientDueReportMock,
   getVendorDueReportMock,
   getProfitAndLossMock,
+  listSubscriptionsMock,
 } = vi.hoisted(() => ({
   getDashboardMock: vi.fn(),
   getTimelineMock: vi.fn(),
   getClientDueReportMock: vi.fn(),
   getVendorDueReportMock: vi.fn(),
   getProfitAndLossMock: vi.fn(),
+  listSubscriptionsMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -34,6 +37,7 @@ vi.mock('@/api', async () => {
     clientDueApi: { getClientDueReport: getClientDueReportMock },
     vendorDueApi: { getVendorDueReport: getVendorDueReportMock },
     reportsApi: { getProfitAndLoss: getProfitAndLossMock },
+    subscriptionsApi: { listSubscriptions: listSubscriptionsMock },
   };
 });
 
@@ -111,6 +115,10 @@ function timelinePage(items: TimelineEntryDto[] = []): PaginatedResponseDto<Time
   return { items, nextCursor: null };
 }
 
+function subscriptionsResponse(): SubscriptionListResponseDto {
+  return { items: [], reminderWindowDays: 14 };
+}
+
 function renderPage(
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
@@ -129,6 +137,7 @@ describe('DashboardPage', () => {
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
+    listSubscriptionsMock.mockResolvedValue(subscriptionsResponse());
     getTimelineMock.mockResolvedValue(
       timelinePage([
         {
@@ -158,6 +167,7 @@ describe('DashboardPage', () => {
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
+    listSubscriptionsMock.mockResolvedValue(subscriptionsResponse());
     getTimelineMock.mockRejectedValue(new Error('boom'));
 
     renderPage();
@@ -181,6 +191,7 @@ describe('DashboardPage', () => {
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
+    listSubscriptionsMock.mockResolvedValue(subscriptionsResponse());
     getTimelineMock.mockResolvedValue(timelinePage([]));
 
     renderPage();

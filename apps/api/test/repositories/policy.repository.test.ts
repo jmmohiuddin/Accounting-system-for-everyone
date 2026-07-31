@@ -12,12 +12,13 @@ import { PrismaPolicyRepository } from '../../src/repositories/policy-repository
 const dbAvailable = await isLiveDatabaseAvailable();
 
 describe.skipIf(!dbAvailable)('PrismaPolicyRepository (live database)', () => {
-  it('findAll returns the 7 seeded default policies', async () => {
+  it('findAll returns the 8 seeded default policies', async () => {
     await withRollback(async (tx) => {
       const repo = new PrismaPolicyRepository(tx);
       const policies = await repo.findAll();
-      expect(policies).toHaveLength(7);
+      expect(policies).toHaveLength(8);
       expect(policies.map((p) => p.key)).toContain('expense_receipt_threshold');
+      expect(policies.map((p) => p.key)).toContain('subscription_reminder_window_days');
     });
   });
 

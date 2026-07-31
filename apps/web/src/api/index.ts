@@ -24,3 +24,4 @@ export * as auditEventsApi from './endpoints/audit-events.js';
 export * as clientDueApi from './endpoints/client-due.js';
 export * as vendorDueApi from './endpoints/vendor-due.js';
 export * as assetRegisterApi from './endpoints/asset-register.js';
+export * as subscriptionsApi from './endpoints/subscriptions.js';

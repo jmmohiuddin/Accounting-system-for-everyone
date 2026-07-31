@@ -97,22 +97,6 @@ export function withdrawProfit(input: FounderEquityActionInput): Promise<Journal
   });
 }
 
-export interface RecordSubscriptionPaymentInput {
-  subscriptionName: string;
-  categoryAccountCode?: string;
-  amount: string;
-  moneyAccountId: string;
-  entryDate?: string;
-}
-export function recordSubscriptionPayment(
-  input: RecordSubscriptionPaymentInput,
-): Promise<JournalEntryDto> {
-  return request<JournalEntryDto>('/journal/subscription-payment', {
-    method: 'POST',
-    body: input,
-  });
-}
-
 export interface RecordVendorPaymentInput {
   vendorName: string;
   categoryAccountCode: string;

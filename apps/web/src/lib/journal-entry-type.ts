@@ -89,7 +89,11 @@ export function entryTypeBadgeVariant(type: JournalEntryType): NonNullable<Badge
  * can trigger both — as of Company Asset Register (Architecture §13,
  * founder decision 2026-07-27) they're only ever produced atomically
  * through the Asset Register's own Acquire/Dispose actions, never this
- * generic picker, so the ledger and register can never diverge. */
+ * generic picker, so the ledger and register can never diverge.
+ * `subscription-payment` was removed the same way 2026-07-30 — as of the
+ * Subscriptions & Renewals Register (Architecture §15), a renewal is
+ * only ever produced atomically through the register's own "Mark as
+ * Renewed" action (SubscriptionService.markRenewed), never this picker. */
 export const POSTABLE_ENTRY_TYPES = [
   'expense',
   'income',
@@ -97,7 +101,6 @@ export const POSTABLE_ENTRY_TYPES = [
   'capital-investment',
   'capital-return',
   'profit-withdrawal',
-  'subscription-payment',
   'vendor-payment',
   'client-payment',
 ] as const;
@@ -110,7 +113,6 @@ export const POSTABLE_ENTRY_TYPE_LABELS: Record<PostableEntryType, string> = {
   'capital-investment': 'Capital Investment',
   'capital-return': 'Capital Return',
   'profit-withdrawal': 'Profit Withdrawal',
-  'subscription-payment': 'Subscription Payment',
   'vendor-payment': 'Vendor Payment',
   'client-payment': 'Client Payment',
 };
@@ -122,7 +124,6 @@ export const POSTABLE_ENTRY_TYPE_DESCRIPTIONS: Record<PostableEntryType, string>
   'capital-investment': 'A founder puts personal money into the company.',
   'capital-return': "Return a founder's invested capital (capped by policy).",
   'profit-withdrawal': "Pay out a founder's share of profit.",
-  'subscription-payment': 'A recurring tool/subscription payment.',
   'vendor-payment': 'A one-off payment to a named vendor.',
   'client-payment': 'A payment received from a named client.',
 };

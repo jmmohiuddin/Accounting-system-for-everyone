@@ -24,6 +24,7 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
   let token: string;
   const createdMoneyAccountIds: string[] = [];
   const createdTagIds: string[] = [];
+  const createdSubscriptionIds: string[] = [];
 
   beforeAll(async () => {
     app = await buildApp();
@@ -32,6 +33,13 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
   });
 
   afterAll(async () => {
+    if (createdSubscriptionIds.length > 0) {
+      // Never renewed in this suite (the immutable-journal write-safety
+      // policy above), so no journal_entry/recurring_item_renewal row
+      // exists to worry about -- safe to hard-delete, same reasoning as
+      // Money Accounts.
+      await prisma.recurringItem.deleteMany({ where: { id: { in: createdSubscriptionIds } } });
+    }
     if (createdMoneyAccountIds.length > 0) {
       await prisma.moneyAccount.deleteMany({ where: { id: { in: createdMoneyAccountIds } } });
     }
@@ -255,6 +263,63 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
       headers: auth(),
     });
     expect(invalid.statusCode).toBe(400);
+  });
+
+  it('subscription lifecycle: create -> list bundles reminderWindowDays -> read with empty renewal history -> unfunded renewal rejected', async () => {
+    const { maruf } = await getSeededFounders(prisma);
+    const bankAccount = await app.inject({
+      method: 'POST',
+      url: '/api/v1/money-accounts',
+      headers: auth(),
+      payload: { type: 'BANK', name: 'API Integration Test Subscription Bank' },
+    });
+    createdMoneyAccountIds.push(bankAccount.json().id);
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/subscriptions',
+      headers: auth(),
+      payload: {
+        name: 'API Integration Test Subscription',
+        categoryAccountCode: '6200',
+        amount: '500.00',
+        cycle: 'MONTHLY',
+        nextRenewalDate: '2026-08-01',
+        moneyAccountId: bankAccount.json().id,
+        owningFounderId: maruf.id,
+      },
+    });
+    expect(created.statusCode).toBe(201);
+    const subscription = created.json();
+    createdSubscriptionIds.push(subscription.id);
+    expect(subscription.amount).toBe('500.00');
+    expect(subscription.vendorId).toBeNull();
+    expect(subscription.archivedAt).toBeNull();
+
+    const list = await app.inject({ url: '/api/v1/subscriptions', headers: auth() });
+    expect(list.statusCode).toBe(200);
+    const listBody = list.json();
+    expect(typeof listBody.reminderWindowDays).toBe('number');
+    expect(listBody.items.some((s: { id: string }) => s.id === subscription.id)).toBe(true);
+
+    const fetched = await app.inject({
+      url: `/api/v1/subscriptions/${subscription.id}`,
+      headers: auth(),
+    });
+    expect(fetched.statusCode).toBe(200);
+    expect(fetched.json().renewals).toEqual([]);
+
+    // The money account was never funded -- guaranteed to abort, same
+    // write-safety policy as this whole suite (see file header comment).
+    const renewal = await app.inject({
+      method: 'POST',
+      url: `/api/v1/subscriptions/${subscription.id}/renew`,
+      headers: auth(),
+      payload: {},
+    });
+    expect(renewal.statusCode).toBe(422);
+    expect(renewal.json().error.code).toBe('INTEGRITY_RULE_VIOLATION');
+    expect(renewal.json().error.message).toMatch(/BR-19/);
   });
 
   it('tag lifecycle: create -> read -> rename -> duplicate rejected -> archive', async () => {

@@ -18,7 +18,6 @@ import {
   CapitalReturnForm,
   ProfitWithdrawalForm,
 } from '@/components/journal/posting-forms/equity-action-form.js';
-import { SubscriptionPaymentForm } from '@/components/journal/posting-forms/subscription-payment-form.js';
 import { VendorPaymentForm } from '@/components/journal/posting-forms/vendor-payment-form.js';
 import { ClientPaymentForm } from '@/components/journal/posting-forms/client-payment-form.js';
 
@@ -32,7 +31,6 @@ const FORM_BY_KIND: Record<
   'capital-investment': CapitalInvestmentForm,
   'capital-return': CapitalReturnForm,
   'profit-withdrawal': ProfitWithdrawalForm,
-  'subscription-payment': SubscriptionPaymentForm,
   'vendor-payment': VendorPaymentForm,
   'client-payment': ClientPaymentForm,
 };

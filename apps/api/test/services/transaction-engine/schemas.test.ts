@@ -3,7 +3,6 @@ import {
   RecordExpenseSchema,
   RecordIncomeSchema,
   RecordTransferSchema,
-  RecordSubscriptionPaymentSchema,
   RecordVendorPaymentSchema,
   RecordClientPaymentSchema,
   InvestCapitalSchema,
@@ -125,44 +124,6 @@ describe('founder equity action schemas (Invest/Return/Withdraw)', () => {
     const withoutFounder: Record<string, unknown> = { ...validInput };
     delete withoutFounder.founderId;
     expect(InvestCapitalSchema.safeParse(withoutFounder).success).toBe(false);
-  });
-});
-
-describe('RecordSubscriptionPaymentSchema (Business Layer wrapper)', () => {
-  it('accepts a well-formed subscription payment and defaults categoryAccountCode to 6200', () => {
-    const result = RecordSubscriptionPaymentSchema.safeParse({
-      subscriptionName: 'GitHub',
-      amount: '2500.00',
-      moneyAccountId: VALID_UUID,
-      createdByFounderId: VALID_UUID,
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.categoryAccountCode).toBe('6200');
-    }
-  });
-
-  it('allows overriding the default category code', () => {
-    const result = RecordSubscriptionPaymentSchema.safeParse({
-      subscriptionName: 'Custom Tool',
-      categoryAccountCode: '6400',
-      amount: '1000.00',
-      moneyAccountId: VALID_UUID,
-      createdByFounderId: VALID_UUID,
-    });
-    expect(result.success).toBe(true);
-    if (result.success) {
-      expect(result.data.categoryAccountCode).toBe('6400');
-    }
-  });
-
-  it('rejects a missing subscriptionName', () => {
-    const result = RecordSubscriptionPaymentSchema.safeParse({
-      amount: '2500.00',
-      moneyAccountId: VALID_UUID,
-      createdByFounderId: VALID_UUID,
-    });
-    expect(result.success).toBe(false);
   });
 });
 

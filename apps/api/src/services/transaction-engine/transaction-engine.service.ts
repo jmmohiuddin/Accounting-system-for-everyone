@@ -13,7 +13,6 @@ import {
   RecordClientPaymentSchema,
   RecordExpenseSchema,
   RecordIncomeSchema,
-  RecordSubscriptionPaymentSchema,
   RecordTransferSchema,
   RecordVendorPaymentSchema,
   ReturnCapitalSchema,
@@ -22,7 +21,6 @@ import {
   type RecordClientPaymentInput,
   type RecordExpenseInput,
   type RecordIncomeInput,
-  type RecordSubscriptionPaymentInput,
   type RecordTransferInput,
   type RecordVendorPaymentInput,
   type ReturnCapitalInput,
@@ -151,20 +149,6 @@ export class TransactionEngineImpl implements TransactionEngine {
   // ── above. Zero duplicated posting logic: if recordExpense or
   // ── recordIncome ever changes, these three change with it automatically,
   // ── by construction, not by remembering to keep two copies in sync.
-
-  async recordSubscriptionPayment(
-    input: RecordSubscriptionPaymentInput,
-  ): Promise<JournalEntryWithLines> {
-    const parsed = RecordSubscriptionPaymentSchema.parse(input);
-    return this.recordExpense({
-      categoryAccountCode: parsed.categoryAccountCode,
-      amount: parsed.amount,
-      moneyAccountId: parsed.moneyAccountId,
-      createdByFounderId: parsed.createdByFounderId,
-      entryDate: parsed.entryDate,
-      description: `Subscription: ${parsed.subscriptionName}`,
-    });
-  }
 
   async recordVendorPayment(input: RecordVendorPaymentInput): Promise<JournalEntryWithLines> {
     const parsed = RecordVendorPaymentSchema.parse(input);

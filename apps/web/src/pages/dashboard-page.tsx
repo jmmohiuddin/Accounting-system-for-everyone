@@ -3,6 +3,7 @@ import {
   useClientDueReport,
   useDashboard,
   useProfitAndLoss,
+  useSubscriptions,
   useTimeline,
   useVendorDueReport,
 } from '@/query';
@@ -13,6 +14,7 @@ import { FounderEquityWidget } from '@/components/dashboard/founder-equity-widge
 import { RunwayWidget } from '@/components/dashboard/runway-widget.js';
 import { RecentActivityWidget } from '@/components/dashboard/recent-activity-widget.js';
 import { ThisMonthPnlWidget } from '@/components/dashboard/this-month-pnl-widget.js';
+import { RenewalsDueWidget } from '@/components/dashboard/renewals-due-widget.js';
 import { DueWidget } from '@/components/due-tracking/due-widget.js';
 import { firstOfCurrentMonthIso, todayIso } from '@/lib/current-month.js';
 
@@ -39,6 +41,7 @@ export function DashboardPage() {
   const clientDue = useClientDueReport();
   const vendorDue = useVendorDueReport();
   const thisMonthPnl = useProfitAndLoss(firstOfCurrentMonthIso(), todayIso());
+  const subscriptions = useSubscriptions();
 
   return (
     <div className="space-y-8 p-6">
@@ -103,6 +106,19 @@ export function DashboardPage() {
         error={thisMonthPnl.error}
       >
         {thisMonthPnl.data && <ThisMonthPnlWidget pnl={thisMonthPnl.data} />}
+      </QueryBoundary>
+
+      <QueryBoundary
+        isLoading={subscriptions.isLoading}
+        isError={subscriptions.isError}
+        error={subscriptions.error}
+      >
+        {subscriptions.data && (
+          <RenewalsDueWidget
+            subscriptions={subscriptions.data.items}
+            reminderWindowDays={subscriptions.data.reminderWindowDays}
+          />
+        )}
       </QueryBoundary>
 
       <QueryBoundary

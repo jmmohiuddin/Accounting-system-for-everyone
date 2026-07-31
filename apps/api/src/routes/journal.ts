@@ -11,7 +11,6 @@ import {
   RecordClientPaymentSchema,
   RecordExpenseSchema,
   RecordIncomeSchema,
-  RecordSubscriptionPaymentSchema,
   RecordVendorPaymentSchema,
 } from '../services/transaction-engine/schemas.js';
 import {
@@ -54,7 +53,6 @@ const TransferBody = z
 // Invest/Return/Withdraw share one identical input shape in the engine
 // (founderEquityActionSchema) — one route body serves all three.
 const EquityActionBody = InvestCapitalSchema.omit(omitActor);
-const SubscriptionBody = RecordSubscriptionPaymentSchema.omit(omitActor);
 const VendorBody = RecordVendorPaymentSchema.omit(omitActor);
 const ClientBody = RecordClientPaymentSchema.omit(omitActor);
 
@@ -175,9 +173,6 @@ export default async function journalRoutes(app: FastifyInstance) {
   );
   post('profit-withdrawal', 'Withdraw founder profit (WD-02 floored)', EquityActionBody, (i) =>
     transactionEngine.withdrawProfit(i),
-  );
-  post('subscription-payment', 'Record a subscription payment', SubscriptionBody, (i) =>
-    transactionEngine.recordSubscriptionPayment(i),
   );
   post('vendor-payment', 'Record a vendor payment', VendorBody, (i) =>
     transactionEngine.recordVendorPayment(i),

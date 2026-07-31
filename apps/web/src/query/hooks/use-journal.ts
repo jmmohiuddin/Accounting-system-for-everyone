@@ -7,7 +7,6 @@ import type {
   RecordClientPaymentInput,
   RecordExpenseInput,
   RecordIncomeInput,
-  RecordSubscriptionPaymentInput,
   RecordTransferInput,
   RecordVendorPaymentInput,
 } from '@/api/endpoints/journal.js';
@@ -82,9 +81,6 @@ export function useReturnCapital() {
 }
 export function useWithdrawProfit() {
   return usePostingMutation<FounderEquityActionInput>(journalApi.withdrawProfit);
-}
-export function useRecordSubscriptionPayment() {
-  return usePostingMutation<RecordSubscriptionPaymentInput>(journalApi.recordSubscriptionPayment);
 }
 export function useRecordVendorPayment() {
   return usePostingMutation<RecordVendorPaymentInput>(journalApi.recordVendorPayment);

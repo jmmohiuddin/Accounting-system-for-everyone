@@ -260,7 +260,7 @@ export class JournalPostingServiceImpl implements JournalPostingService {
  * before any database write) must pass through unchanged, or its correct
  * type and message get discarded in favor of a generic "unrecognized"
  * error. */
-function rethrowKnownOrMapDatabaseError(error: unknown): never {
+export function rethrowKnownOrMapDatabaseError(error: unknown): never {
   if (error instanceof AppError) {
     throw error;
   }

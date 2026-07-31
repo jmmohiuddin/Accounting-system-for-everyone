@@ -25,6 +25,8 @@ import { ReconciliationPage } from '@/pages/reconciliation-page.js';
 import { ReconciliationWorkspacePage } from '@/pages/reconciliation-workspace-page.js';
 import { ReconciliationReportPage } from '@/pages/reconciliation-report-page.js';
 import { ReportsPage } from '@/pages/reports-page.js';
+import { SubscriptionDetailPage } from '@/pages/subscription-detail-page.js';
+import { SubscriptionsPage } from '@/pages/subscriptions-page.js';
 import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
 import { TrialBalanceReportPage } from '@/pages/trial-balance-report-page.js';
@@ -69,6 +71,8 @@ export function AppRoutes() {
           <Route path="bills/:id" element={<BillDetailPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="assets/:id" element={<AssetDetailPage />} />
+          <Route path="subscriptions" element={<SubscriptionsPage />} />
+          <Route path="subscriptions/:id" element={<SubscriptionDetailPage />} />
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
           <Route path="reports/profit-and-loss" element={<ProfitAndLossReportPage />} />

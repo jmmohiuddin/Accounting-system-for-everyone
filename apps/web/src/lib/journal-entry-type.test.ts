@@ -63,4 +63,8 @@ describe('POSTABLE_ENTRY_TYPES', () => {
     expect(POSTABLE_ENTRY_TYPES).not.toContain('asset-conversion');
     expect(POSTABLE_ENTRY_TYPES).not.toContain('asset-disposal');
   });
+
+  it('never includes subscription-payment — the Subscriptions & Renewals Register (Architecture §15, founder decision 2026-07-30) is its only atomic entry point', () => {
+    expect(POSTABLE_ENTRY_TYPES).not.toContain('subscription-payment');
+  });
 });

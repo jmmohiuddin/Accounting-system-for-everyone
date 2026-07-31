@@ -8,6 +8,7 @@ import {
   ReconciliationMatchType,
   ReconciliationResolution,
   ReconciliationStatus,
+  RecurringCycle,
 } from '@prisma/client';
 import { z } from 'zod';
 
@@ -429,6 +430,41 @@ export const AssetDtoSchema = z.object({
   disposedByFounderId: UuidString.nullable(),
   archivedAt: IsoDateString.nullable(),
   createdAt: IsoDateString,
+});
+
+// ── Subscriptions & Renewals Register (Architecture §15, founder decisions 2026-07-30) ──
+
+export const SubscriptionDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  vendorId: UuidString.nullable(),
+  categoryAccountId: UuidString,
+  amount: MoneyString,
+  cycle: z.nativeEnum(RecurringCycle),
+  nextRenewalDate: IsoDateString,
+  moneyAccountId: UuidString,
+  owningFounderId: UuidString,
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+const SubscriptionRenewalDtoSchema = z.object({
+  id: UuidString,
+  amount: MoneyString,
+  renewalDate: IsoDateString,
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+export const SubscriptionWithRenewalsDtoSchema = SubscriptionDtoSchema.extend({
+  renewals: z.array(SubscriptionRenewalDtoSchema),
+});
+
+export const SubscriptionListResponseDtoSchema = z.object({
+  items: z.array(SubscriptionDtoSchema),
+  reminderWindowDays: z.number().int().nonnegative(),
 });
 
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */

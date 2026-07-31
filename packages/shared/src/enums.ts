@@ -62,3 +62,5 @@ export type ReconciliationResolution =
 export type AssetCategory = 'EQUIPMENT' | 'FURNITURE' | 'ELECTRONICS' | 'VEHICLE' | 'OTHER';
 
 export type AssetStatus = 'IN_USE' | 'IDLE' | 'SOLD' | 'DISPOSED';
+
+export type RecurringCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';

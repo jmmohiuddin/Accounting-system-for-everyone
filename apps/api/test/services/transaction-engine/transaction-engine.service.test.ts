@@ -226,36 +226,6 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     });
   });
 
-  it('recordSubscriptionPayment defaults to CoA 6200 and delegates entirely to recordExpense', async () => {
-    await withRollback(async (tx) => {
-      const { maruf } = await getSeededFounders(tx);
-      const bank = await createTestMoneyAccount(tx);
-      const { engine, balances } = buildEngine(tx);
-
-      await engine.investCapital({
-        founderId: maruf.id,
-        amount: '50000.00',
-        moneyAccountId: bank.id,
-        createdByFounderId: maruf.id,
-      });
-      await checkDeferredConstraintsNow(tx);
-
-      const entry = await engine.recordSubscriptionPayment({
-        subscriptionName: 'GitHub',
-        amount: '2500.00',
-        moneyAccountId: bank.id,
-        createdByFounderId: maruf.id,
-      });
-      await checkDeferredConstraintsNow(tx);
-
-      expect(entry.entryType).toBe('EXPENSE');
-      expect(entry.reason).toBe('Subscription: GitHub');
-      const toolingAccount = await tx.account.findUniqueOrThrow({ where: { code: '6200' } });
-      expect(entry.lines.some((l) => l.accountId === toolingAccount.id)).toBe(true);
-      expect((await balances.getMoneyAccountBalance(bank.id)).toFixed(2)).toBe('47500.00');
-    });
-  });
-
   it('recordVendorPayment posts as an EXPENSE with the vendor name in the reason', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);

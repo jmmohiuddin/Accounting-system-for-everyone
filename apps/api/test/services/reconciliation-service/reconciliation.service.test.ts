@@ -225,7 +225,6 @@ describe('ReconciliationServiceImpl', () => {
       investCapital: vi.fn(),
       returnCapital: vi.fn(),
       withdrawProfit: vi.fn(),
-      recordSubscriptionPayment: vi.fn(),
       recordVendorPayment: vi.fn(),
       recordClientPayment: vi.fn(),
     };

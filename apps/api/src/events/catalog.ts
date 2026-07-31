@@ -282,6 +282,28 @@ export interface AssetDisposedPayload {
   disposedByFounderId: string;
 }
 
+export interface SubscriptionCreatedPayload {
+  subscriptionId: string;
+  name: string;
+  createdByFounderId: string;
+}
+
+export interface SubscriptionUpdatedPayload {
+  subscriptionId: string;
+  name: string;
+}
+
+export interface SubscriptionArchivedPayload {
+  subscriptionId: string;
+}
+
+export interface SubscriptionRenewalRecordedPayload {
+  renewalId: string;
+  subscriptionId: string;
+  journalEntryId: string;
+  amount: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -322,6 +344,10 @@ export interface EventPayloadMap {
   'asset.updated': AssetUpdatedPayload;
   'asset.archived': AssetArchivedPayload;
   'asset.disposed': AssetDisposedPayload;
+  'subscription.created': SubscriptionCreatedPayload;
+  'subscription.updated': SubscriptionUpdatedPayload;
+  'subscription.archived': SubscriptionArchivedPayload;
+  'subscription.renewalRecorded': SubscriptionRenewalRecordedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

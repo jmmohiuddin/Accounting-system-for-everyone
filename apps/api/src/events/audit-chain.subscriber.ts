@@ -73,6 +73,10 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'asset.updated',
   'asset.archived',
   'asset.disposed',
+  'subscription.created',
+  'subscription.updated',
+  'subscription.archived',
+  'subscription.renewalRecorded',
 ]);
 
 interface ExtractedEntity {
@@ -238,6 +242,26 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
     case 'asset.disposed': {
       const p = event.payload as EventPayloadMap['asset.disposed'];
       return { entityType: 'asset', entityId: p.assetId, founderId: p.disposedByFounderId };
+    }
+    case 'subscription.created': {
+      const p = event.payload as EventPayloadMap['subscription.created'];
+      return {
+        entityType: 'subscription',
+        entityId: p.subscriptionId,
+        founderId: p.createdByFounderId,
+      };
+    }
+    case 'subscription.updated': {
+      const p = event.payload as EventPayloadMap['subscription.updated'];
+      return { entityType: 'subscription', entityId: p.subscriptionId, founderId: null };
+    }
+    case 'subscription.archived': {
+      const p = event.payload as EventPayloadMap['subscription.archived'];
+      return { entityType: 'subscription', entityId: p.subscriptionId, founderId: null };
+    }
+    case 'subscription.renewalRecorded': {
+      const p = event.payload as EventPayloadMap['subscription.renewalRecorded'];
+      return { entityType: 'renewal', entityId: p.renewalId, founderId: null };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

@@ -19,6 +19,7 @@ const NAV_LINKS = [
   { to: '/clients', label: 'Clients' },
   { to: '/vendors', label: 'Vendors' },
   { to: '/assets', label: 'Assets' },
+  { to: '/subscriptions', label: 'Subscriptions' },
 ];
 
 /**

@@ -4,7 +4,6 @@ import type {
   RecordClientPaymentInput,
   RecordExpenseInput,
   RecordIncomeInput,
-  RecordSubscriptionPaymentInput,
   RecordTransferInput,
   RecordVendorPaymentInput,
   ReturnCapitalInput,
@@ -22,13 +21,14 @@ import type {
  * exclusive responsibility).
  *
  * Two-layer module architecture (DECISIONS.md, 2026-07-16):
- * recordSubscriptionPayment/recordVendorPayment/recordClientPayment are
- * Business Layer methods — they know a subscription/vendor/client name,
- * nothing about accounting — and delegate entirely to recordExpense/
- * recordIncome (the Accounting Layer) for the actual posting. Phase 1A has
- * no Subscription/Vendor/Client domain tables yet (Phase 2 scope); these
- * will grow a real relation later without the accounting behavior
- * underneath ever changing.
+ * recordVendorPayment/recordClientPayment are Business Layer methods —
+ * they know a vendor/client name, nothing about accounting — and delegate
+ * entirely to recordExpense/recordIncome (the Accounting Layer) for the
+ * actual posting. `recordSubscriptionPayment` was this shape's third
+ * member until the Subscriptions & Renewals Register (Architecture §15,
+ * founder decision 2026-07-30) became the sole, canonical path for
+ * subscription renewals — removed here, not hidden, so the ledger and
+ * the register can never diverge (see SubscriptionService.markRenewed).
  */
 export interface TransactionEngine {
   recordExpense(input: RecordExpenseInput): Promise<JournalEntryWithLines>;
@@ -37,7 +37,6 @@ export interface TransactionEngine {
   investCapital(input: InvestCapitalInput): Promise<JournalEntryWithLines>;
   returnCapital(input: ReturnCapitalInput): Promise<JournalEntryWithLines>;
   withdrawProfit(input: WithdrawProfitInput): Promise<JournalEntryWithLines>;
-  recordSubscriptionPayment(input: RecordSubscriptionPaymentInput): Promise<JournalEntryWithLines>;
   recordVendorPayment(input: RecordVendorPaymentInput): Promise<JournalEntryWithLines>;
   recordClientPayment(input: RecordClientPaymentInput): Promise<JournalEntryWithLines>;
 }

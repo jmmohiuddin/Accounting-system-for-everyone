@@ -176,6 +176,9 @@ model Founder {
   paymentsRecorded      Payment[] @relation("PaymentRecorder")
   assetsAcquired        Asset[] @relation("AssetAcquirer")
   assetsDisposed        Asset[] @relation("AssetDisposer")
+  subscriptionsOwned    RecurringItem[]         @relation("SubscriptionOwner")
+  subscriptionsCreated  RecurringItem[]         @relation("SubscriptionCreator")
+  renewalsRecorded      RecurringItemRenewal[]  @relation("RenewalRecorder")
 
   @@map("founders")
 }
@@ -243,9 +246,10 @@ model Account {
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  journalLines JournalLine[]
-  invoices     Invoice[]
-  bills        Bill[]
+  journalLines   JournalLine[]
+  invoices       Invoice[]
+  bills          Bill[]
+  recurringItems RecurringItem[]
 
   @@map("accounts")
 }
@@ -276,6 +280,7 @@ model MoneyAccount {
   reconciliationMatches ReconciliationMatch[]
   receipts              Receipt[]
   payments              Payment[]
+  recurringItems        RecurringItem[]
 
   @@map("money_accounts")
 }
@@ -420,6 +425,12 @@ model JournalEntry {
   /// atomically with — the inverse side of Asset.disposalJournalEntryId's
   /// unique FK.
   assetDisposal Asset? @relation("AssetDisposal")
+
+  /// Set only when this entry is the one a subscription's renewal
+  /// (Subscriptions & Renewals Register, Architecture §15) posted
+  /// atomically with — the inverse side of
+  /// RecurringItemRenewal.journalEntryId's unique FK.
+  subscriptionRenewal RecurringItemRenewal?
 
   @@map("journal_entries")
 }
@@ -1083,7 +1094,8 @@ model Vendor {
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  bills Bill[]
+  bills          Bill[]
+  recurringItems RecurringItem[]
 
   @@map("vendors")
 }
@@ -1173,6 +1185,107 @@ model Payment {
 
   @@index([billId])
   @@map("payments")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Subscriptions & Renewals Register (Architecture §15, founder decisions
+// 2026-07-30). V1 scope: register, renewal (one-tap, founder-initiated —
+// never a scheduler, see DECISIONS.md), in-app reminder highlighting only
+// (no email/push/SMS), renewal history. No status enum — "lapsed" is
+// computed at runtime from `nextRenewalDate`, the same "archivedAt is
+// enough" discipline Money Account/Vendor/Client already use, deliberately
+// simpler than Asset Register's own richer AssetStatus.
+// ─────────────────────────────────────────────────────────────
+
+enum RecurringCycle {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+}
+
+model RecurringItem {
+  id   String @id @db.Uuid
+  name String
+
+  /// Optional (founder decision 2026-07-30: "Subscriptions may exist with
+  /// or without a linked Vendor") — the already-built Vendor Due entity,
+  /// never a second vendor concept.
+  vendorId String? @map("vendor_id") @db.Uuid
+  vendor   Vendor? @relation(fields: [vendorId], references: [id])
+
+  /// The expense category every renewal posts to — same "category IS the
+  /// GL account" convention as Bill.categoryAccountId, chosen once at
+  /// registration.
+  categoryAccountId String  @map("category_account_id") @db.Uuid
+  categoryAccount   Account @relation(fields: [categoryAccountId], references: [id])
+
+  /// The expected/registered amount — a renewal's own actual amount
+  /// (RecurringItemRenewal.amount) can differ (e.g. a price increase),
+  /// same "the real transaction is independently entered" discipline as
+  /// Payment.amount vs. Bill's own figures.
+  amount Decimal        @db.Decimal(18, 2)
+  cycle  RecurringCycle
+
+  /// Advanced by `nextRenewalDate + cycle interval` on every renewal —
+  /// deliberately NOT `today + cycle interval`, so a late renewal never
+  /// drifts the anniversary date forward (see SubscriptionServiceImpl's
+  /// own `addCycle` helper).
+  nextRenewalDate DateTime @map("next_renewal_date") @db.Date
+
+  /// The registered/default payment method (Architecture SUB-01) — a
+  /// renewal may still choose a different Money Location at "Mark as
+  /// Renewed" time, mirroring every other module's independently-entered
+  /// actual-transaction discipline.
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  /// Which founder this subscription belongs to (Architecture SUB-01) —
+  /// a business fact, independent of who entered the record
+  /// (`createdByFounderId`).
+  owningFounderId String  @map("owning_founder_id") @db.Uuid
+  owningFounder   Founder @relation("SubscriptionOwner", fields: [owningFounderId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("SubscriptionCreator", fields: [createdByFounderId], references: [id])
+
+  /// SUB-05: lapsed/cancelled subscriptions are archived, never deleted.
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  renewals RecurringItemRenewal[]
+
+  @@index([vendorId])
+  @@map("recurring_items")
+}
+
+/// One row per "Mark as Renewed" action (founder decision 2026-07-30:
+/// "Maintain renewal history. Each renewal must create a history record
+/// linked to its journal entry.") — always created together with its
+/// journal entry, in the same database transaction, identical discipline
+/// to Receipt/Payment.journalEntryId.
+model RecurringItemRenewal {
+  id              String        @id @db.Uuid
+  recurringItemId String        @map("recurring_item_id") @db.Uuid
+  recurringItem   RecurringItem @relation(fields: [recurringItemId], references: [id])
+
+  /// The actual amount paid at renewal — independently entered, may
+  /// differ from RecurringItem.amount.
+  amount Decimal @db.Decimal(18, 2)
+
+  /// The renewal period this payment covers — the RecurringItem's own
+  /// `nextRenewalDate` at the moment this renewal was recorded.
+  renewalDate DateTime @map("renewal_date") @db.Date
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("RenewalRecorder", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([recurringItemId])
+  @@map("recurring_item_renewals")
 }
 
 // ─────────────────────────────────────────────────────────────
