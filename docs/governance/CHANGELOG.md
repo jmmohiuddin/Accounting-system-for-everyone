@@ -7,6 +7,74 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-07-31 — `feat(subscriptions): build and live-verify Subscriptions & Renewals Register — V1 roadmap item 10`
+
+Founder directive following approval of Profit & Loss Report: "Proceed to Roadmap Item 10 —
+Subscriptions & Renewals Register. Research first." See [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md)
+item 9's outcome note and [`DECISIONS.md`](DECISIONS.md)'s six new entries for the full research
+findings and the founder's resolutions.
+
+**Research findings worth restating here:** no scheduler/cron infrastructure exists anywhere in
+this codebase — only a code comment in `event-platform.ts` naming "email, push, webhooks" as
+hypothetical future subscribers — so a real push notification was never in scope regardless of
+founder decision. `recordSubscriptionPayment` already existed live, a free-text Transaction Engine
+wrapper defaulting to `6200 Tooling & Subscriptions` and delegating to `recordExpense`, structurally
+identical to how `recordAssetConversion` predated Asset Register. `Policy` (key/value store, live
+since Phase 1B) had never been read by any Service Layer consumer. Reported all of it; founder
+resolved seven open questions explicitly (2026-07-30): Vendor is optional; the reminder is V1
+in-app only (Dashboard widget + Subscription Register highlighting, no Email/Push/SMS); the
+reminder window is a new Policy, `subscription_reminder_window_days`, default 14; the Subscription
+Register becomes the sole canonical renewal workflow — the old free-text flow is fully removed,
+mirroring Asset Register's own precedent; cycles are a fixed Monthly/Quarterly/Yearly enum; no
+status enum, "Lapsed" is computed live from `nextRenewalDate`; every renewal creates a history
+record linked to its journal entry.
+
+**Backend:** `RecurringCycle` enum + `RecurringItem` + `RecurringItemRenewal` (purely additive
+migration). `subscription_reminder_window_days: 14` seeded as `PolicyRepository`'s first real
+Service Layer consumer. `SubscriptionServiceImpl`: metadata-only create/update/archive (no ledger
+write until the first renewal); `markRenewed` is genuinely atomic with its journal entry via a new
+`SubscriptionUnitOfWork` wrapping ONE transaction around three writes (journal post, renewal-history
+row, `nextRenewalDate` advancement), write-ordered so a failed write can never leave a partial
+result. `addCycle(date, cycle)` is a pure, unit-tested date-math function that clamps to the target
+month's own last day and always advances from the subscription's own prior `nextRenewalDate`, never
+from "today." The old free-text Subscription Payment workflow was removed outright across 12 files
+(backend service/schema/route, frontend SDK/hook/form/test, `POSTABLE_ENTRY_TYPES`).
+
+**Bug found and fixed this round:** BR-19 rejections on `markRenewed` were reaching the HTTP layer
+as a generic 500 instead of the correct 422 — `JournalPostingService.postWithinTransaction()`
+deliberately never maps raw database errors itself (only `post()`/`reverse()` do), so any service
+composing its own unit-of-work around it directly must map errors itself. Fixed in
+`SubscriptionServiceImpl.markRenewed`; the identical, still-unfixed gap was found in
+`VendorDueServiceImpl.recordPayment` (masked by an atomicity test that only pattern-matched the raw
+error message, never the HTTP status) and flagged as a separate follow-up task rather than expanding
+this round's scope into already-shipped modules.
+
+**Frontend:** `/subscriptions` (list, vendor filter, live "Due Soon"/"Lapsed" badges) and
+`/subscriptions/:id` (Mark as Renewed, Archive, full renewal history with links to each journal
+entry) plus a Dashboard "Renewals Due" widget mirroring Recent Activity's own preview-plus-view-all
+shape — all three surfaces derive "due soon"/"lapsed" from one shared pure function, never a
+duplicate calculation.
+
+**Tests:** 27 new backend tests (cycle-math, service orchestration, live-database atomicity
+including a BR-19 rejection, one new `api-integration.test.ts` end-to-end BR-19-to-422 case) + 24
+new frontend tests (list/detail page lifecycle, Mark as Renewed, archive, the renewal-status pure
+function, the Dashboard widget), net of removing the old workflow's own tests, on top of the
+474/331 baseline = 497 backend / 354 frontend passing, 0 regressions.
+
+**Live-verified 2026-07-31** in a real authenticated browser session (the same hand-minted
+`RefreshToken` technique, never a password): confirmed the old "Subscription Payment" entry is
+genuinely gone from the New Entry picker; registered a subscription and confirmed it showed "Due
+Soon" immediately; funded a fresh Money Account via a real Capital Investment; Marked it as Renewed,
+confirming the posted journal entry's exact 2-line `EXPENSE` shape, the renewal history row, and
+`nextRenewalDate` advancing exactly one month with correct month-end behavior; confirmed the
+Dashboard's Money Snapshot, This-Month P&L, and Renewals Due widgets all updated consistently, and
+that the renewed subscription correctly dropped out of "due soon"; confirmed Archive preserved
+renewal history while hiding the renew/archive actions. `verify:rollback` (10 migrations),
+`verify:ledger`, and `verify:audit-trail` (779 rows, unbroken) all confirmed clean; test fixtures
+left in the shared dev database in their natural end state (archived).
+
+---
+
 ## [Unreleased] — 2026-07-30 — `feat(reports): build and live-verify Profit & Loss Report — V1 roadmap item 9`
 
 Founder directive following approval of Company Asset Register: "Proceed to Roadmap Item 9 —

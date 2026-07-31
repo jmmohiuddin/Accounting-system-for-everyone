@@ -944,6 +944,83 @@ a narrower VIEW over an existing read, never an independent calculation (Archite
 widget introduces new data").
 **Date:** 2026-07-27
 
+### Subscriptions & Renewals Register (Architecture §15): Vendor is optional, reminder is V1 in-app only, reminder window is a new Policy, the Register is the sole canonical workflow, cycle is a fixed enum, no status enum, renewal history is mandatory
+
+**Decision:** Founder resolved seven open questions from the research report explicitly (2026-07-30):
+(1) Vendor integration is in scope but `vendorId` is optional — a subscription may exist with or
+without a linked Vendor. (2) The reminder is V1 in-app only: Dashboard widget + Subscription
+Register highlighting; no Email, Push, or SMS. (3) The reminder window is a new Policy key,
+`subscription_reminder_window_days`, default 14. (4) The Subscription Register becomes the
+canonical workflow — the old free-text Subscription Payment Journal Workspace flow is
+hidden/deprecated, and renewals must always occur through the Register. (5) Subscription cycles
+are Monthly, Quarterly, Yearly — a fixed enum. (6) No status enum is added; archive state uses
+`archivedAt`, and "Lapsed" is computed from `nextRenewalDate` at runtime. (7) Renewal history is
+maintained — each renewal creates a history record linked to its journal entry.
+**Reason:** Founder's explicit decisions, resolving the four ambiguities the research report
+flagged before any implementation began.
+**Date:** 2026-07-30
+
+### Subscriptions: the old free-text Subscription Payment workflow is fully removed, not hidden — mirroring Asset Register's own precedent, not Vendor/Client Payment's
+
+**Decision:** `recordSubscriptionPayment` (the Transaction Engine wrapper defaulting to `6200
+Tooling & Subscriptions` and delegating to `recordExpense`) was removed outright — backend
+service/schema/route, frontend SDK/hook/form/test, and the `'subscription-payment'` entry in
+`POSTABLE_ENTRY_TYPES` — the same full-removal treatment Asset Register gave
+`recordAssetConversion`. This is a real, deliberately-flagged mixed precedent: `recordVendorPayment`
+and `recordClientPayment` (the structurally identical sibling wrappers) were NOT removed when
+Vendor Due/Client Due shipped, and remain live, generic journal-posting-form entries today.
+**Reason:** Founder decision 4 (above) explicitly said the Subscription Register "becomes the
+canonical workflow" and the old flow "should be hidden/deprecated" — interpreted as full removal
+per the founder's own resolution toward the Asset Register pattern specifically for Subscriptions,
+not a generalized rule that every future registered-entity module must remove its free-text
+predecessor. Recorded here so a future reader does not assume this is settled precedent for
+Vendor/Client Payment too.
+**Date:** 2026-07-30
+
+### Subscriptions: renewal date always advances from the subscription's own prior `nextRenewalDate`, never from "today"
+
+**Decision:** `markRenewed` computes `newNextRenewalDate = addCycle(subscription.nextRenewalDate,
+subscription.cycle)` — always from the subscription's own stored value, never from the current
+date. `addCycle` clamps to the target month's own last day rather than rolling into the next month
+(Jan 31 + 1 month = Feb 28, never Mar 3).
+**Reason:** Engineering judgment call (not founder-specified in this exact form, consistent with
+this project's standing allowance for reasonable implementation decisions that don't require
+stopping): a late renewal must never drag the anniversary date forward, or a founder who renews a
+few days late would permanently shift every future renewal date later too. Month-end clamping
+avoids the well-known "Jan 31 plus a month" date-arithmetic bug.
+**Date:** 2026-07-30
+
+### Subscriptions: no scheduler/notification infrastructure was built — "Mark as Renewed" is always founder-initiated, and the reminder is a passive highlight, never a push
+
+**Decision:** No cron/scheduler exists anywhere in this codebase (confirmed by research — only a
+code comment in `event-platform.ts` naming "email, push, webhooks" as hypothetical future
+subscribers). SUB-02's reminder is a live, computed highlight (Dashboard widget + Subscription
+Register), never an actual notification; SUB-03's renewal is explicitly founder-initiated via a
+one-tap action, never a scheduled job. No scheduler was built or stubbed for this round.
+**Reason:** Directly follows founder decision 2 (in-app only, no Email/Push/SMS) — building a
+scheduler for a notification channel that was explicitly ruled out would have been unscoped work.
+**Date:** 2026-07-30
+
+### Discovery and fix: `postWithinTransaction` never maps database errors on its own — any service composing its own unit-of-work around it must map errors itself, or a BR-19 rejection surfaces as a generic 500 instead of 422
+
+**Decision:** `JournalPostingServiceImpl.postWithinTransaction()` deliberately never maps a raw
+Postgres/Prisma error into a typed `AppError` — only `post()`/`reverse()` do that, by wrapping
+their own `unitOfWork.runSerializable(...)` call in `try/catch` and calling the (now exported)
+`rethrowKnownOrMapDatabaseError`. `SubscriptionServiceImpl.markRenewed` composes its own
+`SubscriptionUnitOfWork` around `postWithinTransaction` directly, so it must do this same mapping
+itself — found missing during this round's own live/integration testing (a BR-19-rejected renewal
+returned HTTP 500 `INTERNAL_ERROR` instead of 422 `INTEGRITY_RULE_VIOLATION`), fixed by wrapping
+`markRenewed`'s `runSerializable` call the same way `post()`/`reverse()` already do.
+**Reason:** This is a genuine, pre-existing implementation bug, not an accounting ambiguity — per
+the founder's standing instruction ("stop only if another accounting ambiguity appears"), it was
+self-fixed rather than escalated. The identical gap was found, still unfixed, in
+`VendorDueServiceImpl.recordPayment` — masked there because its own atomicity test only pattern-
+matched the raw error's message text, never asserted the HTTP status code — and is very likely
+present in Client Due's and Asset Register's equivalent atomic writes too. Fixing those is flagged
+as a separate follow-up task rather than folded into this round, since Vendor Due/Client Due/Asset
+Register are already-shipped modules outside Subscriptions' own roadmap item.
+**Date:** 2026-07-31
+
 ---
 
-**Last Updated:** 2026-07-30
+**Last Updated:** 2026-07-31

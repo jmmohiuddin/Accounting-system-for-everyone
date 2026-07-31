@@ -591,14 +591,60 @@ Asset Disposal` EXPENSE, `7100 Gain on Asset Disposal` OTHER — typed opposite 
   passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived
   afterward. See V1-IMPLEMENTATION-ROADMAP.md item 8 for the full outcome writeup.
 
+- ✔ **Subscriptions & Renewals Register (2026-07-31, built and live-verified same session —
+  roadmap item 10 of 18, Tier 2)**. Researched first per instruction, reviewing Architecture §15,
+  the Development Specification, Client Due, Vendor Due, Asset Register, Journal Engine, Balance
+  Engine, Event Platform, Audit Trail, Dashboard, Timeline, Report Service, and the Policies table
+  before writing any code: found no scheduler/cron infrastructure exists anywhere in this codebase
+  (only a code comment naming "email, push, webhooks" as hypothetical future subscribers);
+  `recordSubscriptionPayment` already existed live, structurally identical to how
+  `recordAssetConversion` predated Asset Register; `Policy` had never been read by any Service
+  Layer consumer. Reported all of it; founder resolved seven open questions explicitly — see
+  DECISIONS.md (6 new entries): Vendor is optional; the reminder is V1 in-app only (Dashboard
+  widget + Subscription Register highlighting, no Email/Push/SMS); the reminder window is a new
+  Policy, `subscription_reminder_window_days` (default 14); the Subscription Register becomes the
+  sole canonical renewal workflow — the old free-text flow is fully removed, mirroring Asset
+  Register's own precedent (not Vendor/Client Payment's, which stayed); cycles are a fixed
+  Monthly/Quarterly/Yearly enum; no status enum, "Lapsed" is computed live from `nextRenewalDate`;
+  every renewal creates a history record linked to its journal entry. Built `RecurringCycle` +
+  `RecurringItem` + `RecurringItemRenewal` (purely additive), the reminder-window Policy as
+  `PolicyRepository`'s first real Service Layer consumer, and a `SubscriptionServiceImpl` whose
+  `markRenewed` is genuinely atomic with its journal entry via a new `SubscriptionUnitOfWork`
+  (journal post, renewal-history row, `nextRenewalDate` advancement, in that write order so a
+  failed write can never leave a partial result). `addCycle` is a pure, unit-tested date-math
+  function that clamps to the target month's own last day and always advances from the
+  subscription's own prior `nextRenewalDate`, never from "today." The old free-text Subscription
+  Payment workflow was removed outright across 12 files. **Found and fixed a genuine bug this
+  round:** BR-19 rejections on `markRenewed` were reaching the HTTP layer as a generic 500 instead
+  of 422, because `JournalPostingService.postWithinTransaction()` deliberately never maps raw
+  database errors itself — fixed in `markRenewed`; the identical, still-unfixed gap was found in
+  `VendorDueServiceImpl.recordPayment` (masked by a test that only checked the raw error message,
+  never the HTTP status) and flagged as a separate follow-up rather than expanding this round's
+  scope. Full API/DTOs/SDK and a two-page frontend (Subscriptions list with live "Due Soon"/
+  "Lapsed" badges, Subscription detail with Mark as Renewed/Archive/renewal history) plus a
+  Dashboard "Renewals Due" widget mirroring Recent Activity's own preview-plus-view-all shape — all
+  three surfaces derive "due soon"/"lapsed" from one shared pure function. Live-verified in a real
+  authenticated browser session (the same hand-minted `RefreshToken`, never a password): confirmed
+  the old Subscription Payment entry type is genuinely gone from the New Entry picker; registered a
+  subscription and confirmed it showed "Due Soon" immediately; funded a fresh Money Account via a
+  real Capital Investment; Marked it as Renewed, confirming the posted journal entry's exact 2-line
+  `EXPENSE` shape, the renewal history row, and `nextRenewalDate` advancing exactly one month;
+  confirmed the Dashboard's Money Snapshot/This-Month P&L/Renewals Due widgets all updated
+  consistently and the renewed subscription correctly dropped out of "due soon"; confirmed Archive
+  preserved renewal history. 27 new backend tests + 24 new frontend tests, net of removing the old
+  workflow's own tests, 497 backend / 354 frontend passing, 0 regressions. `verify:rollback` (10
+  migrations), `verify:ledger`, `verify:audit-trail` (779 rows, unbroken) all clean; test fixtures
+  left in the shared dev database in their natural end state (archived). See
+  V1-IMPLEMENTATION-ROADMAP.md item 9 for the full outcome writeup.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Profit & Loss Report (roadmap item 9) is complete and
-live-verified; roadmap item 10 (Subscriptions & Renewals Register) has not yet started.
+Nothing currently in progress — Subscriptions & Renewals Register (roadmap item 10) is complete
+and live-verified; roadmap item 11 (Budgets) has not yet started.
 
 ## Blocked
 
@@ -608,8 +654,8 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 10, Subscriptions & Renewals Register (Architecture §15, Tier 2 item 9) — research
-   first, per the same 11-step pipeline every prior item followed.
+1. Roadmap item 11, Budgets (Architecture §16, Tier 2 item 10) — research first, per the same
+   11-step pipeline every prior item followed.
 
 ## Known Issues
 
@@ -623,71 +669,112 @@ same-money-location concurrent-withdrawal race, not directly tested).
 Single-number progress across 6 phases would be misleading this early — reported at the level
 that's actually informative:
 
-| Scope                                                 | Status                                                                    |
-| ----------------------------------------------------- | ------------------------------------------------------------------------- |
-| Governance / docs / branding / design system / infra  | Complete                                                                  |
-| Phase 1A (Schema, Migration, DB Tests, Service Layer) | Complete — frozen as `v1.0.0-phase-1a`                                    |
-| Phase 1B (Repository Layer)                           | Complete — 215/215 tests, 0 regressions                                   |
-| Phase 1C (API platform incl. Founder Login)           | Complete — 245/245 tests, 0 regressions                                   |
-| Phase 1D (Event Platform incl. WebSocket transport)   | Complete — 263/263 tests, 0 regressions                                   |
-| Phase 1E (Frontend Foundation)                        | Complete — 305/305 tests, 0 regressions                                   |
-| Phase 2 Module 1 (Dashboard)                          | Complete — 332/332 tests, 0 regressions                                   |
-| Phase 2 Module 2 (Journal Workspace)                  | Complete — 385/385 tests, 0 regressions                                   |
-| Phase 2 Module 3 (Money Accounts)                     | Complete — 424/424 tests, 0 regressions                                   |
-| Phase 2 Module 4 (Chart of Accounts)                  | Complete — 448/448 tests, 0 regressions                                   |
-| Phase 2 Module 5 (Timeline)                           | Complete — 476/476 tests, 0 regressions                                   |
-| Phase 2 Module 6 (Financial Reports)                  | Complete — 497/497 tests, 0 regressions                                   |
-| Phase 2 Module 7 (Founder Settings)                   | Complete — 504/504 tests, 0 regressions                                   |
-| V1 Roadmap item 1 (Rollback Verification Test)        | Complete — 504/504 tests + `verify:rollback` PASS x2                      |
-| V1 Roadmap item 2 (Tags)                              | Complete — 286 backend / 253 frontend tests, 0 regressions                |
-| V1 Roadmap item 3 (MFA / TOTP)                        | Complete — 305 backend / 261 frontend tests, 0 regressions                |
-| V1 Roadmap item 4 (Audit Trail hash-chain + Trace)    | Complete — 341 backend / 270 frontend tests, 0 regressions                |
-| V1 Roadmap item 5 (Bank Reconciliation Engine)        | Complete — 377 backend / 280 frontend tests, 0 regressions, live-verified |
-| V1 Roadmap item 6 (Client Due)                        | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
-| V1 Roadmap item 7 (Vendor Due)                        | Complete — 452 backend / 314 frontend tests, 0 regressions, live-verified |
-| V1 Roadmap item 8 (Company Asset Register)            | Complete — 469 backend / 322 frontend tests, 0 regressions, live-verified |
-| V1 Roadmap item 9 (Profit & Loss Report)              | Complete — 474 backend / 331 frontend tests, 0 regressions, live-verified |
+| Scope                                                  | Status                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| Governance / docs / branding / design system / infra   | Complete                                                                  |
+| Phase 1A (Schema, Migration, DB Tests, Service Layer)  | Complete — frozen as `v1.0.0-phase-1a`                                    |
+| Phase 1B (Repository Layer)                            | Complete — 215/215 tests, 0 regressions                                   |
+| Phase 1C (API platform incl. Founder Login)            | Complete — 245/245 tests, 0 regressions                                   |
+| Phase 1D (Event Platform incl. WebSocket transport)    | Complete — 263/263 tests, 0 regressions                                   |
+| Phase 1E (Frontend Foundation)                         | Complete — 305/305 tests, 0 regressions                                   |
+| Phase 2 Module 1 (Dashboard)                           | Complete — 332/332 tests, 0 regressions                                   |
+| Phase 2 Module 2 (Journal Workspace)                   | Complete — 385/385 tests, 0 regressions                                   |
+| Phase 2 Module 3 (Money Accounts)                      | Complete — 424/424 tests, 0 regressions                                   |
+| Phase 2 Module 4 (Chart of Accounts)                   | Complete — 448/448 tests, 0 regressions                                   |
+| Phase 2 Module 5 (Timeline)                            | Complete — 476/476 tests, 0 regressions                                   |
+| Phase 2 Module 6 (Financial Reports)                   | Complete — 497/497 tests, 0 regressions                                   |
+| Phase 2 Module 7 (Founder Settings)                    | Complete — 504/504 tests, 0 regressions                                   |
+| V1 Roadmap item 1 (Rollback Verification Test)         | Complete — 504/504 tests + `verify:rollback` PASS x2                      |
+| V1 Roadmap item 2 (Tags)                               | Complete — 286 backend / 253 frontend tests, 0 regressions                |
+| V1 Roadmap item 3 (MFA / TOTP)                         | Complete — 305 backend / 261 frontend tests, 0 regressions                |
+| V1 Roadmap item 4 (Audit Trail hash-chain + Trace)     | Complete — 341 backend / 270 frontend tests, 0 regressions                |
+| V1 Roadmap item 5 (Bank Reconciliation Engine)         | Complete — 377 backend / 280 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 6 (Client Due)                         | Complete — 416 backend / 293 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 7 (Vendor Due)                         | Complete — 452 backend / 314 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 8 (Company Asset Register)             | Complete — 469 backend / 322 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 9 (Profit & Loss Report)               | Complete — 474 backend / 331 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 10 (Subscriptions & Renewals Register) | Complete — 497 backend / 354 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-30 (this session — researched, built, and live-verified the Profit & Loss
-Report, roadmap item 9. Researched first per instruction, reviewing Architecture §26, the existing
-Trial Balance implementation, Financial Calculation Service, Balance Engine, Journal Engine,
-Timeline, Dashboard, Report Service, and the existing CSV/Print infrastructure before writing any
-code: found Architecture §26 itself has no worked example or rule numbers, unlike most other
-sections; every existing balance method computes since-inception or as-of-a-point, never a bounded
-period movement; and, the highest-leverage finding, the Profit/Loss Allocation sweep (§7.3),
-described as "real-time, continuous... on every revenue/expense posting," has no caller anywhere in
-the live system — `EquityEngine.allocateProfitOrLoss` is fully built and unit-tested but is dead
-code. Reported all of it; founder resolved six open questions explicitly — see DECISIONS.md's 4 new
-entries: the report is computed directly from Revenue/Expense/Other movements, never from Profit
-Share balances, `3900 P&L Summary (Clearing)`, or the sweep, keeping it completely independent of
-that still-deferred mechanism; structure is Revenue / Expenses / Operating Profit / Other Income /
-Other Expense / Net Profit, `3900` unconditionally excluded; "P&L by Client" deferred, V1 covers
-overall P&L plus GL-account classification only; default period is the current calendar month, any
-custom period selectable; Trend/YoY deferred, no charting library introduced; a Dashboard widget
-reuses the exact same calculation as the report, never a duplicate. Built
-`BalanceEngine.getAccountMovementForPeriod` (the same debit/credit-normal sign convention as
-`getAccountBalance`, scoped by an `entryDate` range instead of since-inception, built entirely on
-the existing `aggregateDebitCredit` primitive) and `ReportServiceImpl.getProfitAndLoss` (per-account
-classification mirroring `getTrialBalance`'s own pattern, OTHER accounts bucketed into Other
-Income/Other Expense by their own per-period sign — the same "abnormal but valid position"
-convention `getTrialBalance` already uses, so a future OTHER account classifies correctly with zero
-code changes and no hardcoded income-vs-expense list). No new migration — a pure read-side addition.
-Full API/DTOs/SDK and a report page (required date-range picker defaulting to the current calendar
-month, CSV export and Print reusing existing infrastructure verbatim) plus a Dashboard "This Month"
-widget calling the identical endpoint/hook — no second calculation, no new backend route for the
-widget. Live-verified in a real authenticated browser session — the same hand-minted `RefreshToken`
-technique, never a password: posted a real Income and Expense, confirmed the report showed the
-exact expected Revenue/Expenses/Operating Profit/Net Profit figures, confirmed the Dashboard widget
-showed identical figures (proving the shared-calculation requirement), confirmed a custom date
-range with no activity correctly refetched to all-empty, and confirmed Export CSV and Print both
-worked. No service bugs found this round. 20 new backend tests + 12 new frontend tests, 474 backend
-/ 331 frontend passing, 0 regressions. `verify:rollback` (9 migrations), `verify:audit-trail` (666
-rows, unbroken), `audit:db` (9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test
-fixtures reversed/archived afterward, development database confirmed pristine. Roadmap item 9 is
-genuinely Complete, meeting the same live-verification bar as every other item in the table above.
-Next: roadmap item 10, Subscriptions & Renewals Register.)
+**Last Updated:** 2026-07-31 (this session — researched, built, and live-verified Subscriptions &
+Renewals Register, roadmap item 10. Researched first per instruction, reviewing Architecture §15,
+the Development Specification, Client Due, Vendor Due, Asset Register, Journal Engine, Balance
+Engine, Event Platform, Audit Trail, Dashboard, Timeline, Report Service, and the Policies table
+before writing any code: found no scheduler/cron infrastructure exists anywhere in this codebase;
+`recordSubscriptionPayment` already existed live, structurally identical to how
+`recordAssetConversion` predated Asset Register; `Policy` had never been read by any Service Layer
+consumer. Reported all of it; founder resolved seven open questions explicitly — see DECISIONS.md's
+6 new entries: Vendor is optional; the reminder is V1 in-app only, no Email/Push/SMS; the reminder
+window is a new Policy, `subscription_reminder_window_days` (default 14); the Subscription Register
+becomes the sole canonical renewal workflow, the old free-text flow fully removed (mirroring Asset
+Register's own precedent, not Vendor/Client Payment's); cycles are a fixed Monthly/Quarterly/Yearly
+enum; no status enum, "Lapsed" computed live from `nextRenewalDate`; every renewal creates a linked
+history record. Built `RecurringCycle`/`RecurringItem`/`RecurringItemRenewal` (purely additive), the
+reminder-window Policy as `PolicyRepository`'s first real Service Layer consumer, and a
+`SubscriptionServiceImpl` whose `markRenewed` is genuinely atomic with its journal entry via a new
+`SubscriptionUnitOfWork` (journal post, renewal-history row, `nextRenewalDate` advancement, in that
+write order). `addCycle` clamps to the target month's own last day and always advances from the
+subscription's own prior date, never "today." The old free-text workflow was removed outright
+across 12 files. **Found and fixed a genuine bug this round:** BR-19 rejections on `markRenewed`
+were reaching the HTTP layer as a generic 500 instead of 422, because
+`JournalPostingService.postWithinTransaction()` deliberately never maps raw database errors itself
+— fixed here; the identical, still-unfixed gap was found in `VendorDueServiceImpl.recordPayment`
+and flagged as a separate follow-up rather than expanding this round's scope. Full API/DTOs/SDK and
+a two-page frontend (Subscriptions list with live "Due Soon"/"Lapsed" badges, Subscription detail
+with Mark as Renewed/Archive/renewal history) plus a Dashboard "Renewals Due" widget mirroring
+Recent Activity's own preview-plus-view-all shape. Live-verified in a real authenticated browser
+session — the same hand-minted `RefreshToken` technique, never a password: confirmed the old
+Subscription Payment entry is genuinely gone from the New Entry picker; registered a subscription,
+confirmed "Due Soon" showed immediately; funded a fresh Money Account via a real Capital Investment;
+Marked it as Renewed, confirming the posted journal entry's exact 2-line `EXPENSE` shape, the
+renewal history row, and `nextRenewalDate` advancing exactly one month; confirmed the Dashboard's
+Money Snapshot/This-Month P&L/Renewals Due widgets all updated consistently and the renewed
+subscription correctly dropped out of "due soon"; confirmed Archive preserved renewal history. 27
+new backend tests + 24 new frontend tests, net of removing the old workflow's own tests, 497
+backend / 354 frontend passing, 0 regressions. `verify:rollback` (10 migrations), `verify:ledger`,
+`verify:audit-trail` (779 rows, unbroken) all clean; test fixtures left in the shared dev database
+in their natural end state (archived). Roadmap item 10 is genuinely Complete, meeting the same
+live-verification bar as every other item in the table above. Next: roadmap item 11, Budgets.)
+
+**Previous entry, unchanged below — 2026-07-30 (Profit & Loss Report, roadmap item 9. Researched
+first per instruction, reviewing Architecture §26, the existing Trial Balance implementation,
+Financial Calculation Service, Balance Engine, Journal Engine, Timeline, Dashboard, Report Service,
+and the existing CSV/Print infrastructure before writing any code: found Architecture §26 itself
+has no worked example or rule numbers, unlike most other sections; every existing balance method
+computes since-inception or as-of-a-point, never a bounded period movement; and, the
+highest-leverage finding, the Profit/Loss Allocation sweep (§7.3), described as "real-time,
+continuous... on every revenue/expense posting," has no caller anywhere in the live system —
+`EquityEngine.allocateProfitOrLoss` is fully built and unit-tested but is dead code. Reported all of
+it; founder resolved six open questions explicitly — see DECISIONS.md's 4 new entries: the report is
+computed directly from Revenue/Expense/Other movements, never from Profit Share balances, `3900 P&L
+Summary (Clearing)`, or the sweep, keeping it completely independent of that still-deferred
+mechanism; structure is Revenue / Expenses / Operating Profit / Other Income / Other Expense / Net
+Profit, `3900` unconditionally excluded; "P&L by Client" deferred, V1 covers overall P&L plus
+GL-account classification only; default period is the current calendar month, any custom period
+selectable; Trend/YoY deferred, no charting library introduced; a Dashboard widget reuses the exact
+same calculation as the report, never a duplicate. Built `BalanceEngine.getAccountMovementForPeriod`
+(the same debit/credit-normal sign convention as `getAccountBalance`, scoped by an `entryDate`
+range instead of since-inception, built entirely on the existing `aggregateDebitCredit` primitive)
+and `ReportServiceImpl.getProfitAndLoss` (per-account classification mirroring `getTrialBalance`'s
+own pattern, OTHER accounts bucketed into Other Income/Other Expense by their own per-period sign —
+the same "abnormal but valid position" convention `getTrialBalance` already uses, so a future OTHER
+account classifies correctly with zero code changes and no hardcoded income-vs-expense list). No
+new migration — a pure read-side addition. Full API/DTOs/SDK and a report page (required date-range
+picker defaulting to the current calendar month, CSV export and Print reusing existing
+infrastructure verbatim) plus a Dashboard "This Month" widget calling the identical endpoint/hook —
+no second calculation, no new backend route for the widget. Live-verified in a real authenticated
+browser session — the same hand-minted `RefreshToken` technique, never a password: posted a real
+Income and Expense, confirmed the report showed the exact expected Revenue/Expenses/Operating
+Profit/Net Profit figures, confirmed the Dashboard widget showed identical figures (proving the
+shared-calculation requirement), confirmed a custom date range with no activity correctly refetched
+to all-empty, and confirmed Export CSV and Print both worked. No service bugs found this round. 20
+new backend tests + 12 new frontend tests, 474 backend / 331 frontend passing, 0 regressions.
+`verify:rollback` (9 migrations), `verify:audit-trail` (666 rows, unbroken), `audit:db` (9 passed, 1
+pre-existing unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward,
+development database confirmed pristine. Roadmap item 9 is genuinely Complete, meeting the same
+live-verification bar as every other item in the table above. Next: roadmap item 10, Subscriptions
+& Renewals Register.)
 
 **Previous entry, unchanged below — 2026-07-27 (Company Asset Register, roadmap item 8,
 Register, roadmap item 8. Researched first per instruction, reviewing the Architecture, Development

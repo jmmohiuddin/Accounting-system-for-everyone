@@ -590,7 +590,7 @@ without which the system works but is thinner or less safe than it should be.
   `verify:audit-trail` (666 rows, unbroken), and `audit:db` (9 passed, 1 pre-existing unrelated
   warning, 0 failed) all confirmed clean.
 
-### 9. Subscriptions & Renewals Register (Architecture §15)
+### 9. Subscriptions & Renewals Register (Architecture §15) — ✅ DONE (2026-07-31, live-verified)
 
 - **Backend:** `recurring_items` table, renewal-date tracking, "due soon" query. Reuses the
   existing Subscription Payment wrapper for the actual posting — this item only adds the register
@@ -600,6 +600,87 @@ without which the system works but is thinner or less safe than it should be.
 - **Dependencies:** None blocking.
 - **Risks:** Low.
 - **Suggested order:** Ninth.
+- **Outcome:** Researched first, per instruction, reviewing Architecture §15, the Development
+  Specification, Client Due, Vendor Due, Asset Register, Journal Engine, Balance Engine, Event
+  Platform, Audit Trail, Dashboard, Timeline, Report Service, and the Policies table before writing
+  any code — found no scheduler/cron infrastructure exists anywhere in this codebase (only a code
+  comment in `event-platform.ts` naming "email, push, webhooks" as hypothetical future subscribers),
+  so a real notification was never possible in V1 regardless of scope; found `recordSubscriptionPayment`
+  already existed live, a free-text Transaction Engine wrapper defaulting to `6200 Tooling &
+Subscriptions` and delegating to `recordExpense`, structurally identical to how `recordAssetConversion`
+  predated Asset Register; and found `Policy` (key/value store, live since Phase 1B) had never been
+  read by any Service Layer consumer. Reported all of it; founder resolved seven open questions
+  explicitly (2026-07-30) — see DECISIONS.md: Vendor is optional (`vendorId` nullable); the reminder
+  is V1 in-app only (Dashboard widget + Subscription Register highlighting), no email/push/SMS;
+  the reminder window is a new Policy key, `subscription_reminder_window_days`, default 14; the
+  Subscription Register becomes the sole canonical renewal workflow — the old free-text Subscription
+  Payment Journal Workspace flow is fully removed, not hidden, mirroring Asset Register's own removal
+  precedent; cycles are a fixed enum (Monthly/Quarterly/Yearly); no status enum — archive uses
+  `archivedAt`, "Lapsed" is computed live from `nextRenewalDate` at runtime, never stored; every
+  renewal creates a history record linked to its journal entry.
+
+  Built: `RecurringCycle` enum + `RecurringItem` + `RecurringItemRenewal` (purely additive
+  migration, no ledger-table contact), `subscription_reminder_window_days: 14` seeded as this
+  codebase's `PolicyRepository`'s first real Service Layer consumer. `SubscriptionServiceImpl`:
+  `createSubscription`/`updateSubscription`/`archiveSubscription` are metadata-only, no ledger
+  write; `markRenewed` is genuinely atomic with its journal entry via a new, narrowly-scoped
+  `SubscriptionUnitOfWork` wrapping ONE transaction around three writes — the journal post, the
+  renewal-history row, and the subscription's own `nextRenewalDate` advancement (write-ordered so
+  the history row is created before the date advances, making "no history row" alone sufficient
+  proof a failed write never partially applied). A renewal posts the same 2-line `Dr category / Cr
+money` `EXPENSE` shape every other simple expense posting in this codebase uses. `addCycle(date,
+cycle)` is a pure, independently unit-tested date-math function that advances 1/3/12 months and
+  clamps to the target month's own last day (Jan 31 + 1 month = Feb 28, never Mar 3); the next
+  renewal date is always computed from the subscription's own prior `nextRenewalDate`, never from
+  "today," so a late renewal never drags the anniversary forward. The old free-text Subscription
+  Payment workflow (service method, schema, route, frontend SDK/hook/form/test, and the
+  `'subscription-payment'` `POSTABLE_ENTRY_TYPES` entry) was removed outright across 12 files.
+
+  **Bug found and fixed this round:** `markRenewed`'s BR-19 (Two-Check Rule) rejections were
+  reaching the HTTP layer as a generic 500 `INTERNAL_ERROR` instead of the correct 422
+  `INTEGRITY_RULE_VIOLATION` — traced to `JournalPostingService.postWithinTransaction()`
+  deliberately never mapping raw database errors (only its own `post()`/`reverse()` wrap that with
+  `rethrowKnownOrMapDatabaseError`), so any service composing its own unit-of-work around
+  `postWithinTransaction` directly must do that mapping itself. `SubscriptionServiceImpl.markRenewed`
+  now does. The identical, pre-existing gap was found in `VendorDueServiceImpl.recordPayment` (masked
+  there by an atomicity test that only pattern-matched the raw error message, never asserted the
+  HTTP status) and is very likely present in Client Due and Asset Register's equivalent atomic
+  writes too — flagged as a separate follow-up task rather than expanding this round's scope, since
+  those are already-shipped modules outside Subscriptions' own roadmap item.
+
+  Full API (`POST/GET/PATCH /subscriptions`, `POST /subscriptions/:id/archive`,
+  `POST /subscriptions/:id/renew`) + DTOs + SDK. Frontend: `/subscriptions` (list, vendor filter,
+  live "Due Soon"/"Lapsed" badges computed from `nextRenewalDate` + the reminder window the list
+  endpoint bundles alongside it) and `/subscriptions/:id` (registered amount, Mark as Renewed,
+  Archive, full renewal history with links to each journal entry) plus a Dashboard "Renewals Due"
+  widget (a short preview of due-soon/lapsed subscriptions, same shape as Recent Activity's own
+  "preview + view-all link" pattern) — no second calculation anywhere, all three surfaces derive
+  "due soon"/"lapsed" from the identical pure function.
+
+  27 new backend tests (cycle-math isolation, `SubscriptionServiceImpl` orchestration, live-database
+  atomicity including a BR-19 rejection and repeated cumulative renewals, one new
+  `api-integration.test.ts` end-to-end BR-19-to-422 case) + 24 new frontend tests (list/detail page
+  lifecycle, Mark as Renewed, archive, the renewal-status pure function, the Dashboard widget), net
+  of removing the old Subscription Payment workflow's own tests = 497 backend / 354 frontend
+  passing (474/331 baseline), 0 regressions. Typecheck/lint clean across apps/api + apps/web +
+  packages/shared.
+
+  **Live-verified 2026-07-31** in a real authenticated browser session (the same hand-minted
+  `RefreshToken` technique, never a password): confirmed the old "Subscription Payment" entry is
+  genuinely gone from the New Entry picker (8 remaining types, not 9); registered a subscription
+  (GitHub, Monthly, ৳500.00, next renewal 5 days out) and confirmed it showed "Due Soon" immediately;
+  funded a fresh test Money Account via a real Capital Investment; Marked it as Renewed overriding
+  the Money Location to the funded account, and confirmed the posted journal entry's exact 2-line
+  `EXPENSE` shape (`Dr Tooling & Subscriptions / Cr Bank Account(s)`), the renewal history row
+  (correct period = the OLD `nextRenewalDate`), `nextRenewalDate` advancing exactly one month
+  (8/5/2026 → 9/5/2026), and the Dashboard's Money Snapshot/This-Month-P&L/Renewals-Due widget all
+  updating consistently (the renewed subscription correctly dropped out of "due soon" once its new
+  date moved outside the 14-day window); confirmed Archive removed the renew/archive actions and
+  showed the Archived badge while preserving renewal history. `verify:rollback` (10 migrations),
+  `verify:ledger`, and `verify:audit-trail` (779 rows, unbroken) all confirmed clean; test fixtures
+  (1 subscription, its 1 renewal, 1 Money Account, 1 Capital Investment) left in the shared dev
+  database in their natural end state (archived), matching this round's own established precedent
+  of not scrubbing verification data that a future round can equally reuse.
 
 ### 10. Budgets (Architecture §16)
 
