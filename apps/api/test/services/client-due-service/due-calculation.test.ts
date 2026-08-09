@@ -20,6 +20,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
   return {
     id: 'inv-1',
     clientId: 'client-1',
+    dealId: 'deal-1',
     invoiceNumber: 'INV-2026-000001',
     issueDate: new Date('2026-01-01T00:00:00.000Z'),
     dueDate: new Date('2026-01-16T00:00:00.000Z'),
@@ -42,6 +43,8 @@ function receipt(amount: string, overrides: Partial<Receipt> = {}): Receipt {
     amount: d(amount),
     moneyAccountId: 'money-1',
     receivedDate: new Date('2026-01-10T00:00:00.000Z'),
+    method: null,
+    note: null,
     journalEntryId: 'entry-1',
     createdByFounderId: 'founder-1',
     createdAt: new Date('2026-01-10T00:00:00.000Z'),

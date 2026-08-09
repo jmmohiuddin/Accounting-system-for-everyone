@@ -64,3 +64,5 @@ export type AssetCategory = 'EQUIPMENT' | 'FURNITURE' | 'ELECTRONICS' | 'VEHICLE
 export type AssetStatus = 'IN_USE' | 'IDLE' | 'SOLD' | 'DISPOSED';
 
 export type RecurringCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
+
+export type DealStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';

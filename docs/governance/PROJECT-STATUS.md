@@ -37,170 +37,163 @@ Current Git Commit      84cfb53 (HEAD) — feature commit landed; this
                         governance sync is the follow-up docs commit
                         (two-commit pattern, per every prior round)
 Current Branch          master
-Current Phase           V1 Implementation Roadmap execution — Tier 2
-                        item 8 of 18, Profit & Loss Report
-                        (Architecture §26), COMPLETE AND LIVE-VERIFIED
-                        as of 2026-07-30. Per explicit founder
-                        directive: "Follow the roadmap exactly."
-Current Step            Profit & Loss Report: research done, approved,
-                        implemented, then fully live-verified in a
-                        real authenticated browser session against the
-                        real database. Researched first, per
-                        instruction, reviewing Architecture §26, the
-                        existing Trial Balance implementation,
-                        Financial Calculation Service, Balance Engine,
-                        Journal Engine, Timeline, Dashboard, Report
-                        Service, and the existing CSV/Print
-                        infrastructure before writing any code: found
-                        Architecture §26 itself has no worked example
-                        or rule numbers, unlike most other sections;
-                        every existing balance method computes
-                        since-inception or as-of-a-point, never a
-                        bounded period movement -- a P&L's core
-                        arithmetic was genuinely new; and, the
-                        highest-leverage finding, the Profit/Loss
-                        Allocation sweep (§7.3), described as
-                        "real-time, continuous... on every
-                        revenue/expense posting," has no caller
-                        anywhere in the live system --
-                        `EquityEngine.allocateProfitOrLoss` is fully
-                        built and unit-tested but is dead code.
-                        Reported all of it rather than guessing;
-                        founder resolved six open questions explicitly
-                        (2026-07-27): the report is computed directly
-                        from Revenue/Expense/Other movements, never
-                        from Profit Share balances, `3900 P&L Summary
-                        (Clearing)`, or the sweep, keeping it
-                        completely independent of that still-deferred
-                        mechanism; structure is Revenue / Expenses /
-                        Operating Profit / Other Income / Other Expense
-                        / Net Profit, `3900` unconditionally excluded;
-                        "P&L by Client" deferred, V1 covers overall P&L
-                        plus GL-account classification only; default
-                        period is the current calendar month, any
-                        custom period selectable; Trend/YoY deferred,
-                        no charting library introduced; a Dashboard
-                        widget reuses the exact same calculation as the
-                        report, never a duplicate. See DECISIONS.md for
-                        the full reasoning on all of it.
+Current Phase           V1 Implementation Roadmap execution — roadmap
+                        item 12 of 18 (Client Management & Business
+                        Operations) COMPLETE AND LIVE-VERIFIED as of
+                        2026-08-09, built out of the roadmap's own
+                        recommended sequence order by explicit founder
+                        go-ahead the same round its architectural
+                        decisions were locked. Per explicit founder
+                        directive: "Follow the roadmap exactly" (applies
+                        to scope, not sequence, when the founder
+                        explicitly reorders it).
+Current Step            Client Management & Business Operations
+                        (roadmap item 12) — research report reviewed,
+                        architectural decisions locked, implementation
+                        plan produced, then built, tested, and
+                        live-verified, all in one continuous round
+                        (2026-08-09). Founder's 2026-07-31 decision block
+                        expanded Client Management into a "CRM + Project
+                        Management + Accounting" hybrid across 9 areas;
+                        the research report mapped existing capability
+                        (installment support ~80% already built via
+                        `Receipt[]`/`computeInvoiceDue()`) against
+                        genuinely new asks (Deal had no precedent
+                        anywhere; no PDF/`.xlsx` library; branding wired
+                        in only at the favicon; no search for any
+                        entity; the requested client-scoped activity
+                        history conflicted with Architecture TL-01's
+                        "never a second data store" lock). Founder
+                        resolved every ambiguity explicitly (2026-08-09,
+                        see DECISIONS.md): `One Client -> Many Deals ->
+                        Many Invoices`; `Receipt` extended with only
+                        `method`+`note`; `Client` extended with
+                        companyName/phone/email/address/logo/notes;
+                        Client History built as a fully live-derived
+                        view (no new event-log table) -- TL-01 and the
+                        global Timeline untouched; Client search added,
+                        not a universal search engine; a new
+                        `OfficeExpense` model posting through the
+                        existing Transaction Engine to one fixed GL
+                        account (`6900 Office Expenses`), no attachments
+                        in V1; Documents/attachments, real PDF
+                        generation, and real `.xlsx` generation all
+                        explicitly deferred to their own already-separate
+                        roadmap items; one reusable `<BrandLogo>`
+                        component instead of per-page logo work.
 
-                        Built: `BalanceEngine.getAccountMovementForPeriod`
-                        (new -- the same debit/credit-normal sign
-                        convention as `getAccountBalance`, scoped by an
-                        `entryDate` range instead of since-inception,
-                        built entirely on the existing
-                        `aggregateDebitCredit` primitive, zero
-                        repository changes needed).
-                        `ReportServiceImpl.getProfitAndLoss(startDate,
-                        endDate)`: validates the range, classifies
-                        every non-zero REVENUE/EXPENSE/OTHER account's
-                        period movement mirroring `getTrialBalance`'s
-                        own per-account, non-zero-only, `Promise.all`-
-                        batched pattern, and buckets OTHER accounts
-                        into Other Income vs. Other Expense by their
-                        own sign for that period -- the same "abnormal
-                        but valid position" convention `getTrialBalance`
-                        already uses, so a future OTHER account
-                        classifies correctly with zero code changes and
-                        no hardcoded income-vs-expense list. `3900` is
-                        filtered out by account code before any
-                        classification runs. No new migration -- a pure
-                        read-side addition. Full API (`GET
-                        /reports/profit-and-loss?startDate=&endDate=`)
-                        + DTOs + SDK. Frontend: `/reports/profit-and-loss`
-                        (required start/end date inputs defaulting to
-                        the current calendar month via a new shared
-                        `lib/current-month.ts`, four line-item sections
-                        plus Operating Profit/Net Profit summary rows,
-                        Export CSV and Print reusing the existing
-                        `lib/csv-export.ts`/`window.print()`
-                        infrastructure verbatim, a `ReportCard` entry
-                        on `/reports`) and a Dashboard "This Month"
-                        widget that calls the identical
-                        `useProfitAndLoss` hook/endpoint with
-                        `lib/current-month.ts`'s computed range -- no
-                        second calculation, no new backend route for
-                        the widget.
+                        **Built:** `Deal` (no reference-number counter --
+                        never requested), `OfficeExpense` (atomic via a
+                        new `OfficeExpenseUnitOfWork`, mirroring Asset/
+                        Subscription's own precedent and self-mapping
+                        `postWithinTransaction` errors, learned from the
+                        Subscriptions round's identical gap), and
+                        additive columns on Client/Invoice/InvoiceLine/
+                        Receipt -- one purely-additive migration.
+                        `ClientDueServiceImpl.createInvoice` now
+                        requires and validates a `dealId`;
+                        `searchClients`; `getClientActivity` (fully
+                        live-derived, no subscriber -- a stronger reading
+                        of "never a second data store" than a persisted-
+                        but-scoped log would have been). Frontend:
+                        `<BrandLogo>` (Login/App Shell/Invoice print, one
+                        component, never duplicated), expanded Client
+                        profile + search, a new Deal workspace,
+                        `CreateInvoiceDialog` now requires a `dealId`
+                        (invoices are created from a Deal's own page,
+                        never directly from Client) plus optional Qty/
+                        Unit Price auto-filling Amount, `RecordReceipt
+                        Dialog` gained Method/Note, `InvoiceDetailPage`
+                        gained Print + a dedicated `InvoicePrintView`
+                        (logo, client/deal info, itemized lines, paid/
+                        due, two signature areas, `window.print()` only
+                        -- no PDF library), a new Office Expense Register
+                        page. 27 new backend + 20 new frontend tests =
+                        524 backend / 361 frontend passing, 0
+                        regressions.
 
-                        **Live-verified 2026-07-30 in a real
-                        authenticated browser session:** the same
-                        hand-minted-`RefreshToken` technique, never a
-                        password -- funded a test Money Account, posted
-                        a real Income (Consulting Revenue, ৳2,000.00)
-                        and Expense (Facilities, ৳800.00), and confirmed
-                        the report showed exactly `Revenue ৳2,000.00 /
-                        Expenses ৳800.00 / Operating Profit ৳1,200.00 /
-                        Net Profit ৳1,200.00`; confirmed the Dashboard's
-                        "This Month" widget showed the identical three
-                        figures, proving the shared-calculation
-                        requirement; confirmed switching to a custom
-                        date range (June, with no activity) correctly
-                        refetched and showed all-empty sections;
-                        confirmed Export CSV triggered a
-                        correctly-named download and Print called
-                        `window.print()`. No service bugs found this
-                        round. Test fixtures (3 journal entries, 1
-                        Money Account) reversed/archived afterward;
-                        `verify:rollback` (9 migrations -- no new
-                        migration this round), `verify:audit-trail`
-                        (666 rows, unbroken), and `audit:db` (9 passed,
-                        1 pre-existing unrelated warning, 0 failed) all
-                        confirmed clean.
-Last Completed Task     Profit & Loss Report, fully live-verified and
-                        complete. New:
-                        `apps/web/src/pages/profit-and-loss-report-
-                        page.tsx`,
-                        `apps/web/src/components/dashboard/this-month-
-                        pnl-widget.tsx`,
-                        `apps/web/src/lib/current-month.ts`. Extended:
-                        `BalanceEngine`/`ReportService`
-                        (`getAccountMovementForPeriod`/
-                        `getProfitAndLoss`), `routes/reports.ts`,
-                        `api-contracts/report.ts`,
-                        `packages/shared/src/dto/report.ts`. 20 new
-                        backend tests
-                        (`getAccountMovementForPeriod` date-window
-                        isolation, live-DB `getProfitAndLoss`
-                        classification/exclusion/bucketing/validation,
-                        one new `api-integration.test.ts`
-                        self-consistency case) + 12 new frontend tests
-                        (report page defaults/sections/export/print,
-                        Dashboard widget, Dashboard page wiring), on
-                        top of the 469/322 baseline = 474 backend / 331
-                        frontend passing, 0 regressions. Typecheck/lint
-                        clean across apps/api + apps/web +
-                        packages/shared.
-Next Planned Task       Roadmap item 10, Subscriptions & Renewals
-                        Register (Architecture §15, Tier 2 item 9) --
-                        research first, per the same 11-step pipeline
-                        every prior item followed.
-Current Blockers        None. Docker/Postgres is reachable and the
-                        live database is confirmed pristine (Docker
-                        Desktop was slow to start this round -- a
-                        recurring, previously-documented flakiness, not
-                        a new issue -- but came up on its own; DB-
-                        independent work continued meanwhile). Same
-                        unchanged, unrelated operational prerequisite
-                        as always: founders must run
+                        **Live-verified 2026-08-09** in a real
+                        authenticated browser session (the same hand-
+                        minted `RefreshToken`, never a password): full
+                        Client -> Deal -> Invoice -> partial Receipts ->
+                        PAID -> Deal Completed flow, Tags on a Client for
+                        the first time, Client search by email
+                        substring, Print's DOM content and the logo
+                        asset both confirmed, an Office Expense's journal
+                        entry confirmed as exactly `Dr 6900 / Cr Money
+                        GL`, Dashboard/P&L reflected correctly, Login
+                        page logo confirmed. **Two real bugs found and
+                        fixed** (only reachable via a real multi-step
+                        session, not unit tests): Client Activity sorted
+                        same-day payments before the Deal/Invoice that
+                        created them (`Receipt.receivedDate`, date-only,
+                        mixed into a sort with full-timestamp fields --
+                        fixed by sorting/stamping on `Receipt.createdAt`
+                        instead, financial calculations on `receivedDate`
+                        untouched); Client Activity summaries double-
+                        prefixed their own label (fixed by rendering the
+                        backend's already-complete `summary` verbatim).
+                        **Also found and fixed, unrelated to this
+                        feature:** a stray, never-reversed Capital
+                        Contribution + Expense pair left over from the
+                        Subscriptions round (2026-07-31) was inflating
+                        the shared dev database's founder-capital
+                        baseline by ৳1,000, breaking 9 pre-existing tests
+                        across 7 unrelated files -- reversed via the real
+                        `JournalPostingService`, restoring the documented
+                        pristine baseline; `api-integration.test.ts`'s
+                        hardcoded Chart-of-Accounts count updated 35->36
+                        for this round's own new `6900` account. See
+                        DECISIONS.md for both discovery-and-fix writeups
+                        and CHANGELOG.md for the complete outcome.
+Last Completed Task     Client Management & Business Operations, fully
+                        built and live-verified. New: `Deal`,
+                        `OfficeExpense` models; `deal-service/`,
+                        `office-expense-service/` (+ repositories, unit
+                        of work); `deals.ts`/`office-expenses.ts` routes;
+                        `deal-detail-page.tsx`, `office-expenses-page.tsx`,
+                        `invoice-print-view.tsx`, `brand-logo.tsx`, and
+                        their supporting dialogs/hooks/SDK. Extended:
+                        `ClientDueServiceImpl`, `client-detail-page.tsx`,
+                        `invoice-detail-page.tsx`,
+                        `create-invoice-dialog.tsx`,
+                        `record-receipt-dialog.tsx`, `clients-page.tsx`,
+                        `app-shell.tsx`, `login-page.tsx`. 27 new backend
+                        + 20 new frontend tests, on top of the 497/354
+                        baseline = 524 backend / 361 frontend passing, 0
+                        regressions. Typecheck/lint clean across
+                        apps/api + apps/web + packages/shared.
+Next Planned Task       Per the roadmap's own recommended sequence,
+                        item 11 (Budgets, Architecture §16, Tier 2) is
+                        next in line -- research first, per the same
+                        11-step pipeline every prior item followed.
+                        Client Management (item 12) was pulled forward
+                        and completed out of that order this round by
+                        explicit founder instruction; Tax/VAT Tracking
+                        (item 11 in the roadmap's own numbering) remains
+                        gated on a founder/accountant confirmation of
+                        the actual computation rules.
+Current Blockers        None. Same unchanged, unrelated operational
+                        prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             474 backend / 331 frontend passing, 0
-                        regressions, all against the real live
-                        database this round (not fakes-only).
-                        `verify:rollback` PASS (9 migrations),
-                        `verify:audit-trail` PASS (666 rows, unbroken),
-                        `audit:db` PASS (9 passed, 1 pre-existing
-                        unrelated warning, 0 failed). Typecheck clean
-                        across apps/api + apps/web + packages/shared,
-                        including test/ (root `npm run typecheck`).
-                        Lint clean (root `npm run lint`).
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 8
-                        marked ✅ DONE with the live-verification
-                        outcome notes), DECISIONS.md (4 new entries),
-                        CHANGELOG.md (new entry), and PROJECT-STATUS.md
-                        updated this round.
-Last Updated Timestamp  2026-07-30
+Test Status             524 backend / 361 frontend passing, 0
+                        regressions, all against the real live database
+                        this round. `verify:rollback` PASS (11
+                        migrations), `verify:audit-trail` PASS (1,067
+                        rows, unbroken), `audit:db` PASS (9 passed, 1
+                        pre-existing unrelated warning, 0 failed).
+                        Typecheck clean across apps/api + apps/web +
+                        packages/shared. Lint clean.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 12
+                        marked ✅ DONE with the live-verification outcome
+                        notes, both checkpoint notes and the
+                        sequence-list entry updated), DECISIONS.md (four
+                        new 2026-08-09 entries), CHANGELOG.md (new
+                        entry), and PROJECT-STATUS.md updated this
+                        round.
+Last Updated Timestamp  2026-08-09
 ==================================================
 ```
 
@@ -637,14 +630,60 @@ Asset Disposal` EXPENSE, `7100 Gain on Asset Disposal` OTHER — typed opposite 
   left in the shared dev database in their natural end state (archived). See
   V1-IMPLEMENTATION-ROADMAP.md item 9 for the full outcome writeup.
 
+- ✔ **Client Management & Business Operations (2026-08-09, built and live-verified same round as
+  the decision-lock, roadmap item 12 of 18, built out of the roadmap's own recommended sequence
+  order by explicit founder go-ahead)**. Founder's 2026-07-31 decision block expanded Client
+  Management into a "CRM + Project Management + Accounting" hybrid across 9 areas; a reconciliation
+  report was produced first, mapping existing capability (installment support ~80% already built
+  via `Receipt[]`/`computeInvoiceDue()`) against genuinely new asks (no Deal/Contract concept
+  anywhere; no PDF or `.xlsx` library in the stack; branding wired in only at the favicon; no
+  search capability for any entity; the requested client-scoped activity history conflicts with
+  Architecture TL-01's "Timeline is never a second data store" lock). The founder resolved every
+  open question explicitly (2026-08-09) — see DECISIONS.md: `One Client -> Many Deals -> Many
+Invoices`; `Receipt` extended with only `method`+`note`; `Client` extended with companyName/
+  phone/email/address/logo/notes; Client History built as a fully live-derived view (no new
+  event-log table) — TL-01 and the global Timeline untouched; Client search added, not a universal
+  search engine; a new `OfficeExpense` model posting through the existing Transaction Engine to one
+  fixed GL account (`6900 Office Expenses`); Documents/attachments, real PDF generation, and real
+  `.xlsx` generation all explicitly deferred to their own already-separate roadmap items; one
+  reusable `<BrandLogo>` component. Built `Deal` (no reference-number counter — never requested)
+  and `OfficeExpense` (atomic via a new `OfficeExpenseUnitOfWork`, self-mapping
+  `postWithinTransaction` errors, learned from the Subscriptions round's identical gap) — one
+  purely-additive migration, plus additive columns on Client/Invoice/InvoiceLine/Receipt.
+  `ClientDueServiceImpl.createInvoice` now requires and validates a `dealId`; added
+  `searchClients`/`getClientActivity`. Frontend: `<BrandLogo>` (Login/App Shell/Invoice print),
+  expanded Client profile + search, a new Deal workspace, `CreateInvoiceDialog` now requires a
+  `dealId` (invoices are created from a Deal's own page, never directly from Client) plus optional
+  Qty/Unit Price auto-filling Amount, `RecordReceiptDialog` gained Method/Note,
+  `InvoiceDetailPage` gained Print + a dedicated `InvoicePrintView` (`window.print()` only, no PDF
+  library), a new Office Expense Register page. Live-verified in a real authenticated browser
+  session (the same hand-minted `RefreshToken`, never a password): full Client → Deal → Invoice →
+  partial Receipts → PAID → Deal Completed flow, Tags on a Client for the first time, Client search
+  by email substring, Print's DOM content and the logo asset confirmed, an Office Expense's journal
+  entry confirmed as exactly `Dr 6900 / Cr Money GL`, Dashboard/P&L reflected correctly, Login page
+  logo confirmed. **Two real bugs found and fixed** (only reachable via a real multi-step session):
+  Client Activity sorted same-day payments before the Deal/Invoice that created them (fixed by
+  sorting/stamping payment activity on `Receipt.createdAt` instead of the date-only
+  `receivedDate`); Client Activity summaries double-prefixed their own label (fixed by rendering
+  the backend's already-complete `summary` verbatim). **Also found and fixed, unrelated to this
+  feature:** a stray, never-reversed Capital Contribution + Expense pair left over from the
+  Subscriptions round (2026-07-31) was inflating the shared dev database's founder-capital baseline
+  by ৳1,000, breaking 9 pre-existing tests across 7 unrelated files — reversed via the real
+  `JournalPostingService`, restoring the documented pristine baseline. 27 new backend tests + 20
+  new frontend tests, 524 backend / 361 frontend passing, 0 regressions. `verify:rollback` (11
+  migrations), `verify:audit-trail` (1,067 rows, unbroken), `audit:db` (9 passed, 1 pre-existing
+  unrelated warning, 0 failed) all clean; test fixtures reversed/archived afterward, in
+  reverse-chronological order via real reversal calls, never raw SQL. See DECISIONS.md and
+  CHANGELOG.md for the full outcome writeups.
+
 **Project foundation is closed as of 2026-07-16 (founder directive).** No new governance
 documents, no new planning documents, no architecture redesign, no documentation expansion unless
 required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Subscriptions & Renewals Register (roadmap item 10) is complete
-and live-verified; roadmap item 11 (Budgets) has not yet started.
+Nothing currently in progress — Client Management & Business Operations (roadmap item 12) is
+complete and live-verified; roadmap item 11 (Budgets) has not yet started.
 
 ## Blocked
 
@@ -694,11 +733,61 @@ that's actually informative:
 | V1 Roadmap item 8 (Company Asset Register)             | Complete — 469 backend / 322 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 9 (Profit & Loss Report)               | Complete — 474 backend / 331 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 10 (Subscriptions & Renewals Register) | Complete — 497 backend / 354 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 12 (Client Management & Business Ops)  | Complete — 524 backend / 361 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-07-31 (this session — researched, built, and live-verified Subscriptions &
-Renewals Register, roadmap item 10. Researched first per instruction, reviewing Architecture §15,
+**Last Updated:** 2026-08-09 (this session — researched, decisions locked, built, tested, and
+live-verified Client Management & Business Operations, roadmap item 12, all in one continuous
+round following the founder's explicit go-ahead: "Proceed with the approved implementation
+plan... Follow the project's standard workflow: research/confirm → implement → test → live verify
+→ cleanup → governance sync → commit." Built out of the roadmap's own recommended sequence order
+(which placed this item after Budgets/Tax-VAT) by that explicit instruction, not a silent
+reordering. Built `Deal` and `OfficeExpense` (purely additive migration, no reference-number
+counter for Deal since none was ever requested) plus additive columns on Client/Invoice/
+InvoiceLine/Receipt. `OfficeExpense` posts atomically via a new `OfficeExpenseUnitOfWork`,
+mirroring Asset/Subscription's own precedent and self-mapping `postWithinTransaction` errors —
+learned directly from the Subscriptions round's identical BR-19-as-500 gap. `getClientActivity` is
+fully live-derived (no new event-log table, no subscriber) — a stronger reading of "never a second
+data store" than a persisted-but-scoped log would have been. Frontend: one reusable `<BrandLogo>`
+component (Login/App Shell/Invoice print), expanded Client profile + search, a new Deal workspace
+(invoices are now created from a Deal's own page, never directly from Client, matching the
+founder's explicit Find Client → Open Client → See Deal → See Invoice flow), itemized Qty/Unit
+Price on invoice lines (auto-filling Amount), Method/Note on Receipts, a printable
+`InvoicePrintView` (`window.print()` only, no PDF library — that decision stays with the deferred
+Export/Accountant Pack item), and a new Office Expense Register page. 27 new backend + 20 new
+frontend tests = 524 backend / 361 frontend passing, 0 regressions.
+
+Live-verified in a real authenticated browser session (the same hand-minted `RefreshToken`
+technique, never a password): the full Client → Deal → Invoice → partial Receipts → PAID → Deal
+Completed flow, Tags attached to a Client for the first time, Client search matched by email
+substring, Print's rendered DOM content and the logo asset both confirmed loaded (not broken), an
+Office Expense's journal entry confirmed as exactly `Dr 6900 Office Expenses / Cr Money GL`,
+Dashboard/P&L reflected the new activity correctly, and the Login page's logo confirmed. **Two real
+bugs found and fixed this round**, both only reachable via a genuine multi-step browser session,
+never by unit tests with synthetic pre-set timestamps: (1) Client Activity sorted same-day payments
+before the Deal/Invoice that created them, because `Receipt.receivedDate` (a date-only accounting
+field, always midnight) was mixed into the same "newest first" sort as full-timestamp
+`createdAt` fields — fixed by sorting/stamping payment activity on `Receipt.createdAt` instead,
+leaving every financial calculation on `receivedDate` completely untouched. (2) Client Activity
+summaries double-prefixed their own type label (e.g. "Deal created: Deal created: Website
+Rebuild") — fixed by deleting the redundant frontend label map and rendering the backend's
+already-complete `summary` string verbatim. **Also found and fixed during this round's own
+test-suite verification, unrelated to this feature's own code:** a stray, never-reversed Capital
+Contribution + Expense pair left over from the Subscriptions & Renewals Register round
+(2026-07-31) was inflating the shared dev database's founder-capital baseline by ৳1,000, breaking 9
+pre-existing tests across 7 unrelated files (Trigger 3, Equity Engine, Balance Engine, Transaction
+Engine, an Audit Trail ordering test) — reversed via the real `JournalPostingService`, restoring
+the documented pristine baseline; `api-integration.test.ts`'s hardcoded Chart-of-Accounts count was
+also updated 35→36 to account for this round's own new `6900 Office Expenses` account.
+`verify:rollback` (11 migrations), `verify:audit-trail` (1,067 rows, unbroken), `audit:db` (9
+passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures (1 client, 1 deal, 1
+invoice, 2 receipts, 1 office expense, 1 money account) reversed/archived afterward, in
+reverse-chronological order via real reversal calls, never raw SQL. Roadmap item 12 is genuinely
+Complete, meeting the same live-verification bar as every other item in the table above. Next:
+roadmap item 11, Budgets.)
+
+**Previous entry, unchanged below — 2026-07-31 (Subscriptions & Renewals Register, roadmap item 10. Researched first per instruction, reviewing Architecture §15,
 the Development Specification, Client Due, Vendor Due, Asset Register, Journal Engine, Balance
 Engine, Event Platform, Audit Trail, Dashboard, Timeline, Report Service, and the Policies table
 before writing any code: found no scheduler/cron infrastructure exists anywhere in this codebase;

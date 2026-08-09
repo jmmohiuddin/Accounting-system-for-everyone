@@ -21,6 +21,8 @@ import auditEventRoutes from './routes/audit-events.js';
 import authRoutes from './routes/auth.js';
 import clientDueRoutes from './routes/client-due.js';
 import dashboardRoutes from './routes/dashboard.js';
+import dealRoutes from './routes/deals.js';
+import officeExpenseRoutes from './routes/office-expenses.js';
 import financialRoutes from './routes/financial.js';
 import founderRoutes from './routes/founders.js';
 import healthRoutes from './routes/health.js';
@@ -89,6 +91,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(vendorDueRoutes, { prefix: '/api/v1' });
   await app.register(assetRegisterRoutes, { prefix: '/api/v1' });
   await app.register(subscriptionRoutes, { prefix: '/api/v1' });
+  await app.register(dealRoutes, { prefix: '/api/v1' });
+  await app.register(officeExpenseRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

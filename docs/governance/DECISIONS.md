@@ -1021,6 +1021,157 @@ as a separate follow-up task rather than folded into this round, since Vendor Du
 Register are already-shipped modules outside Subscriptions' own roadmap item.
 **Date:** 2026-07-31
 
+### Client Management & Business Operations: Deal↔Invoice↔Receipt data-model shape and Client profile schema expansion locked, resolving the 2026-07-31 research report's open architectural questions
+
+**Decision:** Founder resolved every open modeling question the 2026-08-09 research report raised,
+explicitly (2026-08-09):
+(1) **Deal↔Invoice relationship:** `One Client → Many Deals → Many Invoices`, with `Invoice`
+belonging to exactly one `Deal`. `Deal` is the business agreement/project (deliverables, features,
+contract value, dates, payment terms, notes, status Draft/Active/Completed/Cancelled); `Invoice`
+remains the billing document under it (itemized breakdown, VAT, dates). `Deal` and `Invoice` are
+never merged into one entity, and `Deal` and `Invoice` are structurally separate, mirroring the
+existing Vendor↔Bill sibling-module discipline rather than inventing a new pattern.
+(2) **Payments stay on `Receipt`/`Invoice`**, not on `Deal` — a `Deal`'s outstanding is a rollup of
+its Invoices' outstanding, never a parallel figure. No separate "installment" model is created; the
+existing `Receipt` (already supporting unlimited partial payments per Invoice, per
+`nfos-client-management-business-ops-decisions` research) is extended with exactly two new optional
+fields — `method` (payment method) and `note` — nothing else.
+(3) **Client model expansion:** `companyName`, `phone`, `email`, `address`, a profile/company logo
+reference, and `notes` are added to the existing `Client` model (today only `name` +
+free-text `contactInfo`). No new Client-adjacent entity is created for these — they are columns on
+the existing table, per this project's own preference (see Tags' `entityType` string, Subscriptions'
+`nextRenewalDate`) for extending an existing row over adding a satellite table when the data is
+1:1 with the parent.
+(4) **Client History is a scoped view, not a new ledger.** Architecture §27/TL-01 ("Timeline is a
+live rendering of the ledger + audit log, never a second data store") stays intact and unmodified.
+A separate, Client-profile-scoped Activity/History view is built instead, sourced from the existing
+domain-event catalog (`client.created`/`invoice.created`/`client.receiptRecorded`, etc. — already
+published, currently consumed only by the audit hash-chain) plus new event types for Deal
+lifecycle and client notes, added to that same catalog — never a second global Timeline, never a
+notification/reminder engine (mirroring the Subscriptions precedent: SUB-02's reminder is a passive
+computed highlight, not a push).
+(5) **Search is scoped, not universal.** A single Client search (by id/name/companyName/phone/email)
+is added; this is not a precedent for a general application-wide search feature.
+(6) **Office Expense Register is its own new model** (`date`, `category`, `description`, `amount`,
+`moneyAccountId`, `responsiblePerson`, optional `note`, mandatory `journalEntryId`), posting through
+the existing Transaction Engine's `recordExpense` exactly as every other registered-entity module
+already does (Asset Register, Subscriptions) — never a second ledger, never a duplicated posting
+path. No file/receipt upload for V1 (see next entry).
+**Reason:** Directly resolves the ambiguities the research report explicitly could not resolve on
+its own — the Deal-vs-Invoice shape, the Office Expense Register's module-vs-wrapper question, and
+the Timeline/TL-01 conflict the research flagged in area 5 (see the reconciliation report in this
+project's session history and `nfos-client-management-business-ops-decisions` memory). The `Deal →
+Invoice` (not `Deal ⊃ Invoice` merged, not `Invoice ⊃ Deal`) shape was chosen because it mirrors the
+already-proven Vendor↔Bill sibling pattern this codebase already knows how to build correctly
+(own repository, own UnitOfWork, own numbering counter), keeping the relationship "simple and
+future-proof" per the founder's own wording, rather than inventing a new architectural shape for
+this one module.
+**Date:** 2026-08-09
+
+### Client Management & Business Operations: scope discipline — what is built now vs. explicitly deferred, and which existing infrastructure must be reused rather than duplicated
+
+**Decision:** Founder locked an explicit Build-now / Defer split (2026-08-09), governed by
+[[feedback-nfos-v1-simplicity-philosophy]] and the standing "Do NOT implement all nine requirements
+as nine giant features" instruction:
+**Build now:** Client profile expansion, Deal/Contract, Deal→Invoice relationship, Receipt
+`method`/`note` + payment-percentage display, Client outstanding-balance summary (aggregated across
+a client's invoices), a Client Activity/History view (per the entry above), Client search, a simple
+Office Expense Register (no attachments), one reusable branding/logo component applied consistently
+across Login/App Shell/Dashboard/Reports/Client pages/Invoice print view, and a professional
+print-ready Invoice layout (browser print only — see below).
+**Explicitly deferred, remaining future roadmap items, not folded into this module:** Documents/
+attachments of any kind (no file-upload system, no image storage, no attachment table — Documents
+Vault, roadmap item 13, owns this entirely; the Client profile may show a placeholder
+"Documents — coming later" section but implements no storage); actual downloadable PDF generation
+(no Puppeteer/pdfkit/jsPDF introduced for this module — Phase 1 invoice presentation uses the
+existing `window.print()` infrastructure only, exactly as every current report page already does;
+real PDF export waits for the Export/Accountant Pack item's own shared PDF-library decision, item
+15, so the choice is made once, not twice); Excel/`.xlsx` generation (existing CSV export,
+`lib/csv-export.ts`, continues to be used where appropriate; the future Export/Accountant Pack item
+owns the shared `.xlsx` infrastructure); reminders/notifications beyond the existing passive-highlight
+pattern (no scheduler, mirroring the Subscriptions precedent above); any workflow/approval system,
+background worker, AI feature, or general-purpose/enterprise CRM functionality.
+**Required reuse, not optional:** the Journal/Transaction Engine is the only path an Office Expense
+posts through (no second accounting ledger); `EntityTagPicker` (already built, currently consumed
+only by Asset Detail) is the Tags mechanism for Client profiles, not a new tagging UI; the existing
+`window.print()` + Tailwind `print:` variant infrastructure is the printable-invoice mechanism;
+`lib/csv-export.ts` remains the export mechanism until Export/Accountant Pack supersedes it.
+**UI/UX requirement, binding on this module specifically:** white/cream, large readable typography,
+generous whitespace, simple cards, one primary action per screen, secondary actions as outline/ghost,
+minimal forms, no charts, no complex dashboards, no excessive tabs — the explicit test is that a
+founder must be able to go Find Client → Open Client → See Deal → See Invoice → See Paid/Due →
+Record Payment without needing to understand accounting terminology. This is a restatement and
+module-specific sharpening of [[feedback-nfos-ui-simple-first]], not a new UI rule.
+**Reason:** Founder's explicit instruction (2026-08-09): "Make Client Management useful for a real
+agency/business without turning N-FOS into a complicated ERP/CRM. Keep it simple first, complete
+first, extensible later." Every deferred item above is deferred specifically because it is either
+already a separate, sequenced roadmap item (Documents Vault, Export/Accountant Pack) that would
+otherwise have its infrastructure decision made twice, or because it falls outside this project's
+locked V1 simplicity philosophy (scheduler/notification/AI/enterprise-CRM features are excluded by
+[[feedback-nfos-v1-simplicity-philosophy]] project-wide, not specifically for this module).
+**Date:** 2026-08-09
+
+### Client Management & Business Operations: implementation-time engineering decisions, resolved without stopping (2026-08-09)
+
+**Decision:** Four small implementation-level questions the approved plan left open were resolved
+directly, per the founder's own instruction ("resolve remaining open questions only if they don't
+change the schema, business rules, or scope"):
+(1) **Deal has no reference-number counter/trigger** — the founder's decision text never asked for
+one, unlike Invoice (BR-05)/Bill, so none was built; a human-readable Deal number can be added
+later without disturbing this shape if ever requested.
+(2) **Deal deliverables/included features/payment terms are plain free-text fields, not a
+structured child table** — the plan's own draft floated a `DealDeliverable[]` child table mirroring
+`InvoiceLine`; building it went with simplicity instead, since the itemized qty/unit-price/total
+structure a professional invoice actually needs already lives on `InvoiceLine` (extended this
+round), so a second, redundant editing surface for the same data was skipped.
+(3) **`Invoice.dealId` is nullable at the DB level, mandatory at the service level** — nullable
+only for backward compatibility with any pre-existing invoice row; `ClientDueServiceImpl
+.createInvoice` requires and validates it for every new invoice (deal must exist, belong to the
+same client, and not be archived).
+(4) **Client Activity/History is fully live-derived, never persisted** — `getClientActivity`
+computes the entire feed on every read from Deal/Invoice/Receipt/Client timestamps already in the
+database (no new event-log table, no subscriber). This is a stronger reading of the locked
+decision's own "never a second data store" line than a persisted-but-scoped event log would have
+been, and needed two small additive fields to work: `Client.notesUpdatedAt` (the only "history" a
+single overwritable notes field can honestly offer) and `Deal.completedAt` (stamped exactly once,
+mirroring `archivedAt`'s existing convention).
+**Reason:** None of the four change the locked architecture, a business rule, or the approved
+scope — they are the class of implementation detail the founder's own instruction authorized
+resolving without stopping. Recorded here so a future reader knows these were deliberate, not
+oversights.
+**Date:** 2026-08-09
+
+### Discovery and fix: Client Activity ordering used `Receipt.receivedDate` (date-only) instead of `Receipt.createdAt` (real timestamp), sorting same-day payments before the Deal/Invoice that created them
+
+**Decision:** `getClientActivity` originally stamped and sorted `PAYMENT_RECEIVED`/`INVOICE_PAID`
+entries by `Receipt.receivedDate` — a `@db.Date` field with no time component, always midnight.
+Mixed into the same "newest first" sort as `Deal.createdAt`/`Invoice.createdAt` (full
+`Timestamptz(3)` precision), a same-day receipt's midnight timestamp always lost to that same day's
+actual-clock-time creation events, so live verification showed "Invoice created" ranked above "Deal
+created" and both payments ranked below the deal/invoice they followed. Fixed by sorting and
+stamping `PAYMENT_RECEIVED`/`INVOICE_PAID` by `Receipt.createdAt` instead — the accounting date
+(`receivedDate`) stays exactly as-is for every financial calculation (due/aging/VAT-split
+unaffected), this fix only changes which timestamp narrates the activity feed's own event order.
+**Reason:** A genuine, live-verification-only-catchable bug (unit tests with synthetic, pre-set
+timestamps never exercise same-day ordering the way a real multi-step browser session does) — self-
+fixed rather than escalated, matching this project's standing "engineering bug, not an accounting
+ambiguity" rule (see the `postWithinTransaction` error-mapping precedent, 2026-07-31).
+**Date:** 2026-08-09
+
+### Discovery and fix: Client Activity summary strings double-prefixed their own type label
+
+**Decision:** The frontend originally rendered `${ACTIVITY_LABEL[item.type]}: ${item.summary}`, but
+`getClientActivity`'s own `summary` values already included the same descriptive prefix (e.g.
+`"Deal created: Website Rebuild"`), producing `"Deal created: Deal created: Website Rebuild"` on
+screen. Fixed by deleting the frontend's `ACTIVITY_LABEL` map entirely and rendering `item.summary`
+verbatim — `summary` is documented as the complete, human-readable sentence for that activity item,
+so a separate frontend label was always redundant with it, not a second source of truth to keep in
+sync.
+**Reason:** Found during live verification (browser session), not caught by unit tests because the
+component test's own fixture summary strings happened to already read correctly in isolation. Self-
+fixed as a plain rendering bug.
+**Date:** 2026-08-09
+
 ---
 
-**Last Updated:** 2026-07-31
+**Last Updated:** 2026-08-09

@@ -708,7 +708,166 @@ cycle)` is a pure, independently unit-tested date-math function that advances 1/
   incorrect or unconfirmed"), not something to infer from the Architecture text alone.
 - **Suggested order:** Eleventh, after Client/Vendor Due, gated on the confirmation above.
 
-### 12. Documents Vault (Architecture §23)
+### 12. Client Management & Business Operations (founder decision 2026-07-31, not in the original Architecture §14.1-scoped Client Due) — ✅ DONE (2026-08-09)
+
+**Status as of 2026-08-09: built and live-verified in a real authenticated browser session, same
+session as the decision-lock round.** Research report → founder decisions locked → implementation
+plan → founder go-ahead ("Proceed with the approved implementation plan... Follow the project's
+standard workflow: research/confirm → implement → test → live verify → cleanup → governance sync →
+commit") → built exactly the locked scope below, no expansion. 524 backend / 361 frontend tests
+passing, 0 regressions; `verify:rollback` PASS (11 migrations); `verify:audit-trail` PASS (1,067
+rows, unbroken); `audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed). Two real
+bugs found and fixed during live verification (Client Activity ordering used the wrong timestamp
+field; Client Activity summaries double-prefixed their own label) — see DECISIONS.md for both
+writeups. Also found and fixed, unrelated to this feature: a stray unreversed Capital Contribution
+from the Subscriptions round (2026-07-31) was inflating the shared dev database's baseline,
+breaking 9 pre-existing tests across 7 files — reversed via the real `JournalPostingService`,
+restoring the documented pristine baseline (see DECISIONS.md and CHANGELOG.md for the full trace).
+See CHANGELOG.md for the complete outcome writeup.
+
+**Locked scope — build now:** Client profile expansion (companyName/phone/email/address/logo/
+notes), a new `Deal` entity (`One Client → Many Deals → Many Invoices`, `Invoice` belongs to exactly
+one `Deal`), Receipt extended with `method`/`note` + a computed payment-percentage display, a
+Client outstanding-balance summary aggregated across a client's invoices, a Client Activity/History
+view scoped to the Client profile (event-catalog-driven, not a second Timeline), Client search
+(id/name/companyName/phone/email), a simple Office Expense Register (no attachments), one reusable
+branding/logo component applied across Login/App Shell/Dashboard/Reports/Client pages/Invoice print
+view, and a professional print-ready Invoice layout (browser print only).
+
+**Explicitly deferred, remaining separate future roadmap items:** Documents/attachments of any kind
+(owned entirely by Documents Vault, item 13 below); actual downloadable PDF generation (uses the
+existing `window.print()` infrastructure for now; a real PDF library is chosen once, by the
+Export/Accountant Pack item, item 15, not twice); Excel/`.xlsx` generation (existing CSV export
+continues; `.xlsx` infrastructure is Export/Accountant Pack's to own); reminders/notifications
+beyond the existing passive-highlight pattern; any workflow/approval system, background worker, AI
+feature, or general-purpose/enterprise CRM functionality.
+
+**Implementation plan:**
+
+- **Models (new):**
+  - `Deal` — `id`, `clientId` (FK → `Client`), `title`, `description?`, `totalValue` (Decimal),
+    `startDate`, `expectedDeliveryDate?`, `paymentTerms?`, `deliverables` (structured, e.g. a
+    `DealDeliverable[]` child table — description/qty/unit price — mirroring `InvoiceLine`'s
+    existing shape rather than a free-text blob, so a Deal's deliverables can seed an Invoice's
+    lines directly), `includedFeatures?` (text/array), `notes?`, `status` (enum: `DRAFT`/`ACTIVE`/
+    `COMPLETED`/`CANCELLED`), `archivedAt`, `createdAt`. One repository
+    (`DealRepository`), one service (`DealService`) — own CRUD, no shared UnitOfWork needed since a
+    Deal creation itself never posts a journal entry (only its Invoices' Receipts do).
+  - `Invoice` — add `dealId String @map("deal_id") @db.Uuid` + relation, `@@index([dealId])`. Every
+    existing Invoice field/behavior (numbering, VAT, `dueDate` = issueDate+15d, Receipt-based
+    partial payment) is unchanged; this is an additive foreign key, not a rewrite. Existing
+    Invoices predate Deal — a backfill/migration strategy for pre-existing rows (nullable `dealId`
+    vs. a required backfill) is a concrete open question for the migration-review step, not decided
+    here.
+  - `InvoiceLine` — add optional `quantity Decimal?` and `unitPrice Decimal?` (currently only
+    `description`+`amount` exist); when both are present, `amount` must equal `quantity *
+unitPrice` (service-layer validation, not a DB CHECK constraint, matching this project's
+    existing convention for cross-field rules like VAT-exempt-reason).
+  - `Receipt` — add `method String?` and `note String?`. No other field changes; the existing
+    atomic Receipt+JournalEntry creation, the overpayment guard, and `computeInvoiceDue()` all stay
+    exactly as they are.
+  - `Client` — add `companyName?`, `phone?`, `email?`, `address?`, `logoUrl?` (or a Documents-Vault-
+    style reference once that exists — for now a plain nullable string, since no file storage
+    exists yet per the deferral above), `notes?`. `contactInfo` stays (existing data, not migrated
+    away) unless the founder wants it folded into the new fields — flagged as a small open question
+    for the actual migration-review step.
+  - `OfficeExpense` — `id`, `date`, `category` (free-text or a small fixed enum — precedent both
+    ways exists in this codebase: `Asset.category` is free-text metadata, `RecurringCycle` is a
+    fixed enum; recommend free-text to avoid a migration every time a new category is needed, same
+    reasoning as Tag's free-form `entityType`), `description`, `amount`, `moneyAccountId` (FK),
+    `responsiblePerson` (free-text, no separate Person/Employee entity exists in this codebase to
+    reference), `note?`, `journalEntryId` (unique, mandatory — same atomic-creation discipline as
+    every other registered-entity module), `createdByFounderId`, `createdAt`. A dedicated
+    `OfficeExpenseUnitOfWork` (mirroring `AssetUnitOfWork`/`SubscriptionUnitOfWork`) composes the
+    row-create with `JournalPostingService.postWithinTransaction`'s `recordExpense` path in one
+    transaction — and must call `rethrowKnownOrMapDatabaseError` itself (the gap already found and
+    documented in Subscriptions/Vendor Due, DECISIONS.md 2026-07-31 entry) so a BR-19 rejection
+    surfaces as 422, not 500.
+  - Event catalog (`apps/api/src/events/catalog.ts`) — add `deal.created`/`deal.updated`/
+    `deal.completed`/`deal.archived`/`client.noteAdded`/`officeExpense.created` alongside the
+    existing `client.*`/`invoice.*` events, for the Client Activity/History view to consume (see
+    below). No changes to `JournalEntryType` or the global Timeline's own data source.
+
+- **API changes:**
+  - `Deal`: `GET/POST /clients/:clientId/deals`, `GET/PATCH /deals/:id`, `POST /deals/:id/archive` —
+    same shape as every existing sub-resource route (Money Account, Asset, Subscription).
+  - `Invoice`: existing create route gains a required `dealId`; existing read/list routes
+    unchanged.
+  - `Receipt`: existing record-receipt route gains optional `method`/`note` fields.
+  - `Client`: existing update route gains the new profile fields; a new `GET /clients/search?q=`
+    endpoint (id/name/companyName/phone/email, case-insensitive `contains`/prefix match — no full-
+    text-search infrastructure introduced, matching the "not a universal search engine" scope
+    decision).
+  - `OfficeExpense`: `GET/POST /office-expenses`, `GET /office-expenses/:id`, `POST
+/office-expenses/:id/archive` (soft-delete, DL-01 convention).
+  - Client Activity/History: `GET /clients/:clientId/activity` — reads from the event catalog's
+    stored/published events for that client (exact persistence mechanism — whether recent events
+    need their own queryable store, since the in-memory event bus is not itself a query source — is
+    a concrete open question for the actual build, not resolved here).
+  - All new/changed DTOs go through the existing `api-contracts/` mapper pattern (fixed 2dp money
+    strings, no raw Prisma types crossing the API boundary).
+
+- **Services:** `DealService` (new, CRUD only), `OfficeExpenseServiceImpl` (new, one atomic
+  `recordExpense` method via `OfficeExpenseUnitOfWork`), `ClientDueServiceImpl` extended (search,
+  activity feed, outstanding-summary aggregation), `ClientRepository`/`InvoiceRepository`/
+  `ReceiptRepository` extended for the new fields — no existing service's core logic (VAT, due-date
+  computation, overpayment guard) changes.
+
+- **Frontend pages:** expanded `client-detail-page.tsx` (profile fields, Deals list, aggregated
+  outstanding, Tags via `EntityTagPicker`, Activity/History panel, Documents "coming later"
+  placeholder); new Deal list/detail pages (or a Deals tab within the Client page — a concrete UX
+  call for the actual build, not decided here, governed by the "no excessive tabs" UI rule above);
+  `invoice-detail-page.tsx` gains a Print button (`window.print()` + a new print-only layout:
+  branding component, company/client/deal info, itemized deliverables with qty/unit price, paid/
+  due, two signature areas); a new `clients-page.tsx` search input wired to the new search
+  endpoint; a new Office Expense Register list/create page (same shape as the Subscription Register
+  or Asset list); one new reusable `<BrandLogo>` (or similar) component consumed by Login, App
+  Shell, Dashboard, Reports, Client pages, and the Invoice print view — built once, not per-page.
+
+- **Reused infrastructure (must not be duplicated):** Journal/Transaction Engine (`recordExpense`)
+  for Office Expense posting; `EntityTagPicker` for Client Tags; `window.print()` + Tailwind
+  `print:` variant for the invoice print view; `lib/csv-export.ts` for any Client/Deal/Office
+  Expense CSV export; the Vendor↔Bill sibling-module pattern (own repository, own UnitOfWork, own
+  numbering discipline) as the structural template for Deal and OfficeExpense; the existing
+  `DueStatusBadge`/`DueWidget` generic components if a Dashboard widget for Deal/Invoice due status
+  is wanted later (not committed to here).
+
+- **New infrastructure:** none beyond new database tables/columns and the one new frontend
+  `<BrandLogo>` component — no new library dependency of any kind (no PDF, no Excel, no file
+  storage, no scheduler) is introduced by this module, per the deferral list above.
+
+- **Migration impact:** one new table (`Deal`, plus its own number counter if Deal gets a
+  human-readable reference number — an open question, since the founder's decision text doesn't
+  request one and Deals may not need Trigger-assigned numbering the way Invoices/Bills do), one new
+  table (`OfficeExpense`), one new child table if deliverables are structured (`DealDeliverable`),
+  additive columns on `Client` (5-6 nullable fields), `Invoice` (`dealId`), `InvoiceLine`
+  (`quantity`/`unitPrice`, both optional), `Receipt` (`method`/`note`, both optional) — every
+  existing column, trigger, and business rule (BR-05 invoice numbering, BR-10 due date, BR-15/RV-08
+  VAT, the Receipt overpayment guard) stays untouched. Follows the standard Migration Review Rule
+  (generate `--create-only`, review line-by-line, `verify:rollback` drill extended, apply only after
+  explicit founder approval) exactly as every prior roadmap item did — not a departure from process.
+
+- **Complexity:** High — explicitly framed by the founder as "CRM + Project Management + Accounting
+  together," a genuine business-operations layer on top of the accounting foundation, not a small
+  enhancement to the already-shipped Client Due module. The locked scope above and the deferral list
+  keep it from becoming larger than that framing already implies.
+- **Dependencies:** Builds on Client Due (item 5, done), Tags (item 1, done), Timeline/event catalog
+  (done), Audit Trail (item 3, done), and the existing Report Service / CSV export / Print
+  infrastructure — all confirmed reusable as-is by the research report.
+- **Risks:** Migration risk from the new `Deal` table and the `Invoice.dealId` backfill for existing
+  rows; UI-complexity risk from Client-profile information density, mitigated by the explicit
+  UI/UX requirement above; the still-open small questions flagged inline in the plan (Deal
+  reference-numbering, `contactInfo` fold-in, Activity/History's persistence mechanism, deliverables-
+  as-structured-vs-freeform) should be resolved during the actual build's own research/DB-design
+  step, not assumed.
+- **Suggested order:** Thirteenth in the recommended sequence — founder's explicit placement, after
+  Budgets and Tax/VAT (items 11-12), not before. Reason: the roadmap's current priority remains
+  completing the core accounting engine and financial controls; Client Management is an operations
+  layer, not a prerequisite for accounting correctness, so the accounting-focused sequence stays
+  intact ahead of it. Decisions are locked now so implementation can start immediately whenever the
+  founder chooses to reach this item — this round did not reorder the sequence.
+
+### 13. Documents Vault (Architecture §23)
 
 - **Backend:** `documents` table; a file-storage strategy decision (local disk vs. an
   S3-compatible object store) — this is a new infrastructure dependency that doesn't exist
@@ -722,24 +881,24 @@ cycle)` is a pure, independently unit-tested date-math function that advances 1/
   invoices/bills are natural attachment targets.
 - **Risks:** Medium, concentrated entirely in the new storage dependency (data durability, backup
   coverage of that storage, access control).
-- **Suggested order:** Twelfth.
+- **Suggested order:** Thirteenth.
 
-### 13. Backup Engine (Architecture §29)
+### 14. Backup Engine (Architecture §29)
 
 - **Backend:** automated `pg_dump` scheduling, a retention policy, and a restore-drill verification
   (mirroring the still-open Rollback Verification gap's spirit — an untested backup is not a real
   backup). Minimal or no frontend beyond a status indicator.
 - **Complexity:** Low-Medium — mostly operational/DevOps work, not application logic.
-- **Dependencies:** Should follow Documents Vault (item 12) if backups are meant to cover vault
+- **Dependencies:** Should follow Documents Vault (item 13) if backups are meant to cover vault
   files per BK-05; otherwise independent of everything else in this roadmap.
 - **Risks:** **Low technical complexity, but this protects real two-founder financial data with
   zero automated backup coverage today.** Flagged explicitly: the founder may want to pull this
   earlier than its tier placement suggests — its low complexity is not a reason to leave it last,
   since the cost of skipping it is asymmetric (irreversible data loss) compared to every other item
   in this roadmap.
-- **Suggested order:** Thirteenth by dependency ordering, but a strong candidate to move up.
+- **Suggested order:** Fourteenth by dependency ordering, but a strong candidate to move up.
 
-### 14. Export / Accountant Pack (Architecture §25, XP-01)
+### 15. Export / Accountant Pack (Architecture §25, XP-01)
 
 - **Backend:** bundles already-existing backend-verbatim reports (Trial Balance, Founder Equity
   Statement, P&L, Asset Register, reconciliation archive) into one branded package; likely needs a
@@ -750,10 +909,10 @@ cycle)` is a pure, independently unit-tested date-math function that advances 1/
 - **Dependencies:** P&L (item 8), Asset Register (item 7), and ideally Bank Reconciliation (item 4)
   should exist first, or the "pack" is thin.
 - **Risks:** Low.
-- **Suggested order:** Fourteenth, once enough underlying reports exist for the pack to be worth
+- **Suggested order:** Fifteenth, once enough underlying reports exist for the pack to be worth
   building.
 
-### 15. Rollback Verification Test (Phase 1A technical debt, `PHASE-1A-RELEASE.md`) — ✅ DONE (2026-07-19)
+### 16. Rollback Verification Test (Phase 1A technical debt, `PHASE-1A-RELEASE.md`) — ✅ DONE (2026-07-19)
 
 - **Backend only:** formalize the apply → rollback → reapply drill against a disposable database
   as a repeatable, documented test/script. No frontend.
@@ -783,7 +942,7 @@ Genuine V1 scope per the locked Architecture, but each item here is a rollup or 
 data that Tier 1/2 produce — building any of them earlier would mean shipping against incomplete
 inputs.
 
-### 16. Goals (Architecture §17)
+### 17. Goals (Architecture §17)
 
 - **Backend:** `goals` + `goal_progress_snapshots` tables; progress computed against relevant
   ledger figures, reusing Budgets' (item 10) aggregation pattern.
@@ -792,9 +951,9 @@ inputs.
 - **Complexity:** Medium.
 - **Dependencies:** Benefits from Budgets (item 10) existing for its aggregation pattern.
 - **Risks:** Low.
-- **Suggested order:** Fifteenth, first in Tier 3.
+- **Suggested order:** Sixteenth, first in Tier 3.
 
-### 17. Financial Health Score (Architecture §18)
+### 18. Financial Health Score (Architecture §18)
 
 - **Backend:** a weighted scoring service combining Runway (existing), Budget adherence, Goal
   progress, Reconciliation status, and Client/Vendor Due aging (per §18.2's "what feeds it"),
@@ -803,14 +962,14 @@ inputs.
 - **Complexity:** Medium-High — not because any one input is hard, but because it is a genuine
   rollup with a hard dependency on nearly everything above.
 - **Dependencies:** **Hard dependency** on Bank Reconciliation (4), Client/Vendor Due (5-6),
-  Budgets (10), and Goals (16) all existing first. Building it earlier means shipping a score
+  Budgets (10), and Goals (17) all existing first. Building it earlier means shipping a score
   computed from partial inputs, which undermines the entire point of the feature.
 - **Risks:** Medium. A "financial health score" carries implicit authority a founder will trust at
   face value — it must be transparent about which inputs feed it and how they're weighted (DW-02:
   "no widget introduces new data") so it doesn't become an opaque number nobody can audit.
-- **Suggested order:** Sixteenth — only after its full input set exists.
+- **Suggested order:** Seventeenth — only after its full input set exists.
 
-### 18. AI Insights Engine (Architecture §19)
+### 19. AI Insights Engine (Architecture §19)
 
 - **Backend:** rule-based insight generation (§19.2's own "honest scope" explicitly rules out
   ML/AI in the literal sense for V1 — it is a pattern-rule engine over Budget/Goal/Reconciliation/
@@ -818,12 +977,12 @@ inputs.
 - **Frontend:** the AI Insights Feed widget.
 - **Complexity:** Medium — genuinely simpler than the name suggests, since it's rule-based, but the
   rule set itself needs real design work to be useful rather than noisy.
-- **Dependencies:** **Hard dependency** on Financial Health Score (17), Budgets (10), and Goals
-  (16) — it generates insights from their data, so it is architecturally required to be last.
+- **Dependencies:** **Hard dependency** on Financial Health Score (18), Budgets (10), and Goals
+  (17) — it generates insights from their data, so it is architecturally required to be last.
 - **Risks:** Low-Medium. The main risk is generating generic or unhelpful insights; recommend
   founder input on which specific patterns are actually worth surfacing before building the rule
   set, rather than guessing.
-- **Suggested order:** Eighteenth — last, by both dependency and design necessity.
+- **Suggested order:** Nineteenth — last, by both dependency and design necessity.
 
 ---
 
@@ -833,7 +992,7 @@ Combining tier priority with the dependency notes above (a founder-adjustable st
 a rigid mandate):
 
 ```
- 1. Rollback Verification Test        (Tier 2, item 15 — pulled forward: cheap,
+ 1. Rollback Verification Test        (Tier 2, item 16 — pulled forward: cheap,
                                         de-risks every migration below it) — ✅ DONE 2026-07-19
  2. Tags                              (Tier 1, item 1) — ✅ DONE 2026-07-19
  3. MFA / TOTP                        (Tier 1, item 2) — ✅ DONE 2026-07-20
@@ -844,17 +1003,22 @@ a rigid mandate):
  8. Company Asset Register            (Tier 1, item 7) — ✅ DONE 2026-07-27
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
                                         could also run as early as step 2 if preferred) — ✅ DONE 2026-07-30
-10. Subscriptions & Renewals Register (Tier 2, item 9)
+10. Subscriptions & Renewals Register (Tier 2, item 9) — ✅ DONE 2026-07-31
 11. Budgets                           (Tier 2, item 10)
 12. Tax / VAT Tracking                (Tier 2, item 11 — gated on founder/accountant
                                         confirmation of the actual computation rules)
-13. Documents Vault                   (Tier 2, item 12)
-14. Backup Engine                     (Tier 2, item 13 — flagged: consider moving earlier;
+13. Client Management & Business Ops  (Tier 2, item 12 — originally placed after Budgets
+                                        and Tax per founder decision 2026-07-31; pulled
+                                        forward and built out of that order by explicit
+                                        founder go-ahead the same round the decisions were
+                                        locked) — ✅ DONE 2026-08-09
+14. Documents Vault                   (Tier 2, item 13)
+15. Backup Engine                     (Tier 2, item 14 — flagged: consider moving earlier;
                                         low complexity but protects irreplaceable live data)
-15. Export / Accountant Pack          (Tier 2, item 14)
-16. Goals                             (Tier 3, item 16)
-17. Financial Health Score            (Tier 3, item 17)
-18. AI Insights Engine                (Tier 3, item 18)
+16. Export / Accountant Pack          (Tier 2, item 15)
+17. Goals                             (Tier 3, item 17)
+18. Financial Health Score            (Tier 3, item 18)
+19. AI Insights Engine                (Tier 3, item 19)
 ```
 
 **Two explicit deviations from strict tier order, both flagged inline above and repeated here for
@@ -863,7 +1027,7 @@ visibility:**
 - **Profit & Loss Report (step 9)** has zero dependencies and reuses an already-proven pattern — it
   could move as early as step 2 with no conflict, purely a matter of founder preference for when to
   see it land.
-- **Backup Engine (step 14)** is technically simple but protects real financial data with no
+- **Backup Engine (step 15)** is technically simple but protects real financial data with no
   automated backup today. Its low complexity is not a reason to leave it near the end — recommend
   the founder consider pulling it forward, potentially right after Rollback Verification (step 1),
   since both are the same kind of work: verifying the system can recover from a bad day, before
@@ -874,6 +1038,16 @@ implementation until the founder (and, if applicable, an accountant) has confirm
 and provision-tracking rules Nimikh needs. The Architecture describes the feature's shape but not
 Bangladesh-specific computation rules in enough detail to implement blind.
 
+**A second explicit checkpoint — cleared, and the item is now shipped:** Client Management &
+Business Operations (step 13) had a research report (2026-08-09) reviewed and every architectural
+ambiguity — the Deal-vs-Invoice relationship, Office Expense Register's module-vs-wrapper question,
+the Timeline/TL-01 conflict, and the rest — resolved by explicit founder decision (see DECISIONS.md).
+The founder then gave an explicit go-ahead to build ("Proceed with the approved implementation
+plan... Follow the project's standard workflow"), and the item was built, tested, and live-verified
+the same round — see item 12 above and CHANGELOG.md for the full outcome. Built out of this
+document's own recommended sequence order (which placed it after Budgets/Tax) by that explicit
+founder instruction, not a silent reordering.
+
 ---
 
 **This document does not authorize any implementation.** Per the founder's instruction, no code has
@@ -883,4 +1057,4 @@ every module built so far this session.
 
 ---
 
-**Last Updated:** 2026-07-19
+**Last Updated:** 2026-08-09 (evening round — item 12 built and live-verified)

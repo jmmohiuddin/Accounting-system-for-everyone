@@ -16,6 +16,7 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
       data: {
         id: data.id,
         clientId: data.clientId,
+        dealId: data.dealId,
         revenueAccountId: data.revenueAccountId,
         createdByFounderId: data.createdByFounderId,
         issueDate: data.issueDate,
@@ -35,6 +36,7 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
       where: {
         ...(filter.includeArchived ? {} : { archivedAt: null }),
         ...(filter.clientId ? { clientId: filter.clientId } : {}),
+        ...(filter.dealId ? { dealId: filter.dealId } : {}),
       },
       include: { receipts: true },
       orderBy: { issueDate: 'desc' },

@@ -5,6 +5,11 @@ export interface CreateInvoiceLineData {
    * id in this codebase, never left to a database default. */
   id: string;
   description: string;
+  /** Optional itemized qty/unit price (founder decision 2026-08-09) --
+   * both present or both absent, enforced by the service layer, which
+   * also enforces amount == quantity * unitPrice when they are. */
+  quantity?: string | number | null;
+  unitPrice?: string | number | null;
   amount: string | number;
 }
 
@@ -15,6 +20,11 @@ export interface CreateInvoiceData {
    * JournalEntry.referenceNumber/Trigger 6. */
   id: string;
   clientId: string;
+  /** Nullable at the DB level only for backward compatibility with
+   * pre-Deal invoices -- the service layer requires it for every NEW
+   * invoice (founder decision 2026-08-09: "Invoice belongs to exactly
+   * one Deal"). */
+  dealId?: string | null;
   revenueAccountId: string;
   createdByFounderId: string;
   issueDate: Date;
@@ -39,6 +49,7 @@ export interface InvoiceListFilter {
   /** Defaults to false -- archived invoices excluded unless explicitly requested. */
   includeArchived?: boolean;
   clientId?: string;
+  dealId?: string;
 }
 
 /**

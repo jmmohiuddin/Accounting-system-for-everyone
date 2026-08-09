@@ -57,7 +57,30 @@ export function useArchiveClient() {
   });
 }
 
-export function useInvoices(filter: { clientId?: string; includeArchived?: boolean } = {}) {
+/** Case-insensitive match against id/name/companyName/phone/email
+ * (founder decision 2026-08-09) — not a general search endpoint. Disabled
+ * for a blank query so the empty-state clients list isn't replaced by an
+ * empty search result while the founder is still typing. */
+export function useSearchClients(q: string) {
+  return useQuery({
+    queryKey: queryKeys.clientDue.search(q),
+    queryFn: () => clientDueApi.searchClients(q),
+    enabled: q.trim().length > 0,
+  });
+}
+
+/** Live-derived Client History (founder decision 2026-08-09). */
+export function useClientActivity(clientId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.clientDue.activity(clientId ?? ''),
+    queryFn: () => clientDueApi.getClientActivity(clientId!),
+    enabled: Boolean(clientId),
+  });
+}
+
+export function useInvoices(
+  filter: { clientId?: string; dealId?: string; includeArchived?: boolean } = {},
+) {
   return useQuery({
     queryKey: queryKeys.clientDue.invoices(filter),
     queryFn: () => clientDueApi.listInvoices(filter),
@@ -76,8 +99,14 @@ export function useCreateInvoice() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateInvoiceInputDto) => clientDueApi.createInvoice(input),
-    onSuccess: () => {
+    onSuccess: (invoice) => {
       void queryClient.invalidateQueries({ queryKey: ['client-due'] });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.clientDue.activity(invoice.clientId),
+      });
+      if (invoice.dealId) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.deals.detail(invoice.dealId) });
+      }
     },
   });
 }
@@ -100,6 +129,12 @@ export function useRecordReceipt(invoiceId: string) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.clientDue.invoice(invoiceId) });
       void queryClient.invalidateQueries({ queryKey: ['client-due', 'invoices'] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.clientDue.report() });
+      // Covers every client's activity feed too (['client-due', 'clients',
+      // clientId, 'activity'] shares this prefix) — this hook doesn't know
+      // which client the invoice belongs to, and the activity view is
+      // live-derived (cheap to recompute), so a broad invalidation here is
+      // simpler than threading clientId through just for this.
+      void queryClient.invalidateQueries({ queryKey: ['client-due', 'clients'] });
       // A receipt posts a real journal entry — Dashboard/Timeline also
       // need to refresh, same as any other posting (money-account
       // balances, the Money Snapshot widget, Company Timeline).

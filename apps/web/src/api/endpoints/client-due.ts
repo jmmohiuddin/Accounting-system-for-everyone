@@ -1,4 +1,5 @@
 import type {
+  ClientActivityItemDto,
   ClientDto,
   ClientDueReportDto,
   CreateClientInputDto,
@@ -33,12 +34,24 @@ export function archiveClient(id: string): Promise<void> {
   return request<void>(`/clients/${id}/archive`, { method: 'POST' });
 }
 
+/** Case-insensitive match against id/name/companyName/phone/email
+ * (founder decision 2026-08-09) — not a general search endpoint. */
+export function searchClients(q: string): Promise<ClientDto[]> {
+  return request<ClientDto[]>('/clients/search', { query: { q } });
+}
+
+/** Live-derived Client History (founder decision 2026-08-09) — never a
+ * second Timeline. */
+export function getClientActivity(clientId: string): Promise<ClientActivityItemDto[]> {
+  return request<ClientActivityItemDto[]>(`/clients/${clientId}/activity`);
+}
+
 export function createInvoice(input: CreateInvoiceInputDto): Promise<InvoiceWithDetailsDto> {
   return request<InvoiceWithDetailsDto>('/invoices', { method: 'POST', body: input });
 }
 
 export function listInvoices(
-  filter: { clientId?: string; includeArchived?: boolean } = {},
+  filter: { clientId?: string; dealId?: string; includeArchived?: boolean } = {},
 ): Promise<InvoiceDto[]> {
   return request<InvoiceDto[]>('/invoices', { query: filter });
 }

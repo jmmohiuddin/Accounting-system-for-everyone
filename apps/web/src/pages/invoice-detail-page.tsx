@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Archive, Plus, Receipt as ReceiptIcon } from 'lucide-react';
-import { useArchiveInvoice, useInvoice } from '@/query';
+import { ArrowLeft, Archive, Plus, Printer, Receipt as ReceiptIcon } from 'lucide-react';
+import { useArchiveInvoice, useClient, useDeal, useInvoice } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
@@ -18,6 +18,7 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { RecordReceiptDialog } from '@/components/clients/record-receipt-dialog.js';
+import { InvoicePrintView } from '@/components/clients/invoice-print-view.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -33,6 +34,8 @@ export function InvoiceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const notify = useNotify();
   const { data: invoice, isLoading, isError, error } = useInvoice(id);
+  const client = useClient(invoice?.clientId);
+  const deal = useDeal(invoice?.dealId ?? undefined);
   const archiveMutation = useArchiveInvoice();
 
   const [recordReceiptOpen, setRecordReceiptOpen] = useState(false);
@@ -49,9 +52,17 @@ export function InvoiceDetailPage() {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      <Button asChild variant="ghost" size="sm" className="-ml-2">
-        <Link to={invoice ? `/clients/${invoice.clientId}` : '/clients'}>
+    <div className="space-y-6 p-6 print:p-0">
+      <Button asChild variant="ghost" size="sm" className="-ml-2 print:hidden">
+        <Link
+          to={
+            invoice?.dealId
+              ? `/deals/${invoice.dealId}`
+              : invoice
+                ? `/clients/${invoice.clientId}`
+                : '/clients'
+          }
+        >
           <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
           Back
         </Link>
@@ -64,7 +75,7 @@ export function InvoiceDetailPage() {
         loadingFallback={<DetailSkeleton />}
       >
         {invoice && (
-          <div className="space-y-6">
+          <div className="space-y-6 print:hidden" data-testid="invoice-interactive-view">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -74,9 +85,21 @@ export function InvoiceDetailPage() {
                 <p className="mt-1 text-sm text-muted-foreground">
                   Issued {new Date(invoice.issueDate).toLocaleDateString()} — due{' '}
                   {new Date(invoice.dueDate).toLocaleDateString()} (BR-10)
+                  {deal.data && (
+                    <>
+                      {' · '}
+                      <Link to={`/deals/${deal.data.id}`} className="hover:underline">
+                        {deal.data.title}
+                      </Link>
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => window.print()}>
+                  <Printer className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Print
+                </Button>
                 {invoice.status !== 'PAID' && !invoice.archivedAt && (
                   <Button size="sm" onClick={() => setRecordReceiptOpen(true)}>
                     <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -105,6 +128,9 @@ export function InvoiceDetailPage() {
               <StatCard label="Total" value={formatMoney(invoice.totalAmount)} />
               <StatCard label="Outstanding" value={formatMoney(invoice.outstandingAmount)} />
             </div>
+            <p className="text-sm text-muted-foreground">
+              {invoice.paymentPercentage.toFixed(0)}% paid
+            </p>
             {invoice.vatExempt && invoice.vatExemptReason && (
               <p className="text-sm text-muted-foreground">
                 VAT exemption reason: {invoice.vatExemptReason}
@@ -117,6 +143,8 @@ export function InvoiceDetailPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Description</TableHead>
+                    <TableHead>Qty</TableHead>
+                    <TableHead>Unit Price</TableHead>
                     <TableHead>Amount</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -124,6 +152,12 @@ export function InvoiceDetailPage() {
                   {invoice.lines.map((line) => (
                     <TableRow key={line.id}>
                       <TableCell>{line.description}</TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {line.quantity ?? '—'}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {line.unitPrice ? formatMoney(line.unitPrice) : '—'}
+                      </TableCell>
                       <TableCell>{formatMoney(line.amount)}</TableCell>
                     </TableRow>
                   ))}
@@ -144,6 +178,8 @@ export function InvoiceDetailPage() {
                     <TableRow>
                       <TableHead>Date</TableHead>
                       <TableHead>Amount</TableHead>
+                      <TableHead>Method</TableHead>
+                      <TableHead>Note</TableHead>
                       <TableHead>Journal Entry</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -152,6 +188,12 @@ export function InvoiceDetailPage() {
                       <TableRow key={receipt.id}>
                         <TableCell>{new Date(receipt.receivedDate).toLocaleDateString()}</TableCell>
                         <TableCell>{formatMoney(receipt.amount)}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {receipt.method ?? '—'}
+                        </TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {receipt.note ?? '—'}
+                        </TableCell>
                         <TableCell>
                           <Link
                             to={`/journal/${receipt.journalEntryId}`}
@@ -168,6 +210,7 @@ export function InvoiceDetailPage() {
             </div>
           </div>
         )}
+        {invoice && <InvoicePrintView invoice={invoice} client={client.data} deal={deal.data} />}
       </QueryBoundary>
 
       {invoice && (

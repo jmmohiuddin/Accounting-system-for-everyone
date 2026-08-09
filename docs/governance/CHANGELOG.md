@@ -7,6 +7,90 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-09 — `feat(client-management): build and live-verify Client Management & Business Operations — V1 roadmap item 12`
+
+Founder directive following the 2026-08-09 architectural decision-lock round: "Proceed with the
+approved implementation plan for Roadmap Item 12... Follow the project's standard workflow:
+research/confirm → implement → test → live verify → cleanup → governance sync → commit." See
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 12 and
+[`DECISIONS.md`](DECISIONS.md)'s 2026-08-09 entries for the full locked-decision and
+implementation-time reasoning.
+
+**Backend:** Purely additive migration — `Deal` (`One Client -> Many Deals -> Many Invoices`, no
+reference-number counter), `OfficeExpense` (posts to a new fixed GL account, `6900 Office
+Expenses`, seeded alongside the migration), and nullable/optional columns on `Client`
+(`companyName`/`phone`/`email`/`address`/`logoUrl`/`notes`/`notesUpdatedAt`), `Invoice` (`dealId`,
+nullable for backward compatibility), `InvoiceLine` (`quantity`/`unitPrice`), `Receipt`
+(`method`/`note`). `DealServiceImpl` (plain CRUD, no ledger write — only its Invoices' Receipts
+post). `OfficeExpenseServiceImpl` with a new `OfficeExpenseUnitOfWork`, atomic with its journal
+entry exactly like Asset/Subscription's own precedent (and maps `postWithinTransaction` errors
+itself, learned from the Subscriptions round's identical gap). `ClientDueServiceImpl` extended:
+`createInvoice` now requires and validates a `dealId`; `recordReceipt` accepts `method`/`note`;
+`searchClients` (case-insensitive id/name/companyName/phone/email); `getClientActivity` — a fully
+live-derived Client History feed (no new event-log table, no subscriber; see DECISIONS.md for why
+this is a stronger reading of "never a second data store" than a persisted log would be). Full
+API/DTOs/SDK for Deal and Office Expense; extended contracts for Client/Invoice/InvoiceLine/Receipt.
+27 new backend tests (Deal validation, Office Expense validation + live-DB atomicity incl. the
+BR-19-as-422 regression, extended Client Due suite) on top of the existing 497 = 524 backend
+passing, 0 regressions.
+
+**Frontend:** One reusable `<BrandLogo>` component (light/dark-aware, wired into Login, App Shell,
+and the new Invoice print view — never duplicated page-by-page), applied consistently per founder
+decision. Client profile expansion (companyName/phone/email/address/notes, an Edit Profile dialog,
+`EntityTagPicker`'s second real consumer after Asset Detail, a Documents "coming later" placeholder,
+an aggregated outstanding StatCard) and Client search (a search box on `/clients`, disabled while
+the query is blank so the archived-aware default list isn't clobbered). A new Deal workspace
+(`CreateDealDialog`, `DealDetailPage` — New Invoice/Mark Completed/Archive actions, its own
+invoices table with live payment %). `CreateInvoiceDialog` now requires a `dealId` (invoices are
+created from a Deal's own page, never directly from Client, matching the founder's explicit
+Find Client → Open Client → See Deal → See Invoice flow) and gained optional Qty/Unit Price inputs
+that auto-fill Amount. `RecordReceiptDialog` gained optional Method/Note fields.
+`InvoiceDetailPage` gained a Print button and a dedicated `InvoicePrintView` (`hidden print:block`,
+company logo, client/deal info, itemized qty/unit-price/total lines, paid/due, two signature areas)
+alongside the existing interactive view, which now goes `print:hidden` — the existing
+`window.print()` infrastructure only, no PDF library introduced (per the locked deferral). A new
+Office Expense Register page + create dialog. 20 new frontend tests (2 new page suites — Deal
+Detail, Office Expenses — plus updated Client/Invoice/Clients-page suites for the new fields) on
+top of the existing 341 = 361 frontend passing, 0 regressions.
+
+**Live-verified 2026-08-09 in a real authenticated browser session** (the same hand-minted
+`RefreshToken` technique, never a password): created a client with full profile fields, confirmed
+search matched by email substring, attached a Tag (`EntityTagPicker`'s first live use outside Asset
+Detail), created a Deal, created an Invoice with an itemized qty×unit-price line (auto-computed
+Amount, correct 5% VAT), recorded two partial Receipts with distinct methods/notes (confirmed
+payment % and Outstanding updated correctly, confirmed the invoice reached PAID at exactly the
+right receipt), Marked the Deal Completed, confirmed the Client Activity feed showed all six event
+types in correct chronological order, confirmed Print rendered the full `InvoicePrintView` DOM
+content and the logo asset loaded (not broken), recorded an Office Expense and confirmed its
+journal entry posted exactly `Dr 6900 Office Expenses / Cr Money GL`, confirmed Dashboard/P&L
+reflected the new activity correctly, and confirmed the Login page's logo rendered.
+
+**Two real bugs found and fixed this round** (both only reachable via a real multi-step browser
+session, not unit tests — see DECISIONS.md for the full writeups): (1) Client Activity sorted
+same-day payments before the Deal/Invoice that created them, because `Receipt.receivedDate`
+(date-only) was mixed into a sort with full-timestamp fields — fixed by sorting/stamping payment
+activity by `Receipt.createdAt` instead, leaving every financial calculation on `receivedDate`
+untouched. (2) Client Activity summaries double-prefixed their own type label (e.g. `"Deal created:
+Deal created: Website Rebuild"`) — fixed by rendering the backend's already-complete `summary`
+string verbatim, deleting the redundant frontend label map.
+
+**Also found and fixed during this round's own test-suite verification, unrelated to this
+feature's own code:** a stray, never-reversed Capital Contribution + Expense pair left over from
+the Subscriptions & Renewals Register round (2026-07-31) was inflating the shared dev database's
+founder capital baseline by ৳1,000, breaking 9 pre-existing tests across 7 unrelated files
+(Trigger 3, Equity Engine, Balance Engine, Transaction Engine, an Audit Trail ordering test).
+Reversed via the real `JournalPostingService`, restoring the documented pristine baseline; the
+`api-integration.test.ts` hardcoded Chart-of-Accounts count (35) was also updated to 36 to account
+for this round's own new `6900 Office Expenses` account. See DECISIONS.md for the full trace.
+
+**Governance:** `verify:rollback` PASS (11 migrations), `verify:audit-trail` PASS (1,067 rows,
+unbroken), `audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed); test fixtures
+(1 client, 1 deal, 1 invoice, 2 receipts, 1 office expense, 1 money account) reversed/archived
+afterward, in reverse-chronological order via real reversal calls, never raw SQL. See
+V1-IMPLEMENTATION-ROADMAP.md item 12 for the full outcome writeup.
+
+---
+
 ## [Unreleased] — 2026-07-31 — `feat(subscriptions): build and live-verify Subscriptions & Renewals Register — V1 roadmap item 10`
 
 Founder directive following approval of Profit & Loss Report: "Proceed to Roadmap Item 10 —

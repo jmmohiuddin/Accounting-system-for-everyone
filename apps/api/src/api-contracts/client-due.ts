@@ -1,6 +1,7 @@
 import type { Client, InvoiceLine, Receipt } from '@prisma/client';
 import type {
   AgingBucketDto,
+  ClientActivityItemDto,
   ClientDto,
   ClientDueDto,
   ClientDueReportDto,
@@ -12,6 +13,7 @@ import type {
 import { toIsoString, toMoneyString } from './common.js';
 import type { AgingBucket } from '../services/due-tracking/types.js';
 import type {
+  ClientActivityItem,
   ClientDue,
   ClientDueReport,
   InvoiceDue,
@@ -23,13 +25,25 @@ export function toClientDto(client: Client): ClientDto {
     id: client.id,
     name: client.name,
     contactInfo: client.contactInfo,
+    companyName: client.companyName,
+    phone: client.phone,
+    email: client.email,
+    address: client.address,
+    logoUrl: client.logoUrl,
+    notes: client.notes,
     archivedAt: client.archivedAt ? toIsoString(client.archivedAt) : null,
     createdAt: toIsoString(client.createdAt),
   };
 }
 
 export function toInvoiceLineDto(line: InvoiceLine): InvoiceLineDto {
-  return { id: line.id, description: line.description, amount: toMoneyString(line.amount) };
+  return {
+    id: line.id,
+    description: line.description,
+    quantity: line.quantity ? line.quantity.toFixed(2) : null,
+    unitPrice: line.unitPrice ? toMoneyString(line.unitPrice) : null,
+    amount: toMoneyString(line.amount),
+  };
 }
 
 export function toReceiptDto(receipt: Receipt): ReceiptDto {
@@ -39,6 +53,8 @@ export function toReceiptDto(receipt: Receipt): ReceiptDto {
     amount: toMoneyString(receipt.amount),
     moneyAccountId: receipt.moneyAccountId,
     receivedDate: toIsoString(receipt.receivedDate),
+    method: receipt.method,
+    note: receipt.note,
     journalEntryId: receipt.journalEntryId,
     createdByFounderId: receipt.createdByFounderId,
     createdAt: toIsoString(receipt.createdAt),
@@ -50,6 +66,7 @@ export function toInvoiceDto(due: InvoiceDue): InvoiceDto {
   return {
     id: invoice.id,
     clientId: invoice.clientId,
+    dealId: invoice.dealId,
     invoiceNumber: invoice.invoiceNumber,
     issueDate: toIsoString(invoice.issueDate),
     dueDate: toIsoString(invoice.dueDate),
@@ -66,6 +83,7 @@ export function toInvoiceDto(due: InvoiceDue): InvoiceDto {
     outstandingAmount: toMoneyString(due.outstandingAmount),
     status: due.status,
     overdue: due.overdue,
+    paymentPercentage: due.paymentPercentage,
   };
 }
 
@@ -86,6 +104,17 @@ export function toClientDueDto(clientDue: ClientDue): ClientDueDto {
     client: toClientDto(clientDue.client),
     totalDue: toMoneyString(clientDue.totalDue),
     invoices: clientDue.invoices.map(toInvoiceDto),
+  };
+}
+
+export function toClientActivityItemDto(item: ClientActivityItem): ClientActivityItemDto {
+  return {
+    type: item.type,
+    occurredAt: toIsoString(item.occurredAt),
+    summary: item.summary,
+    dealId: item.dealId,
+    invoiceId: item.invoiceId,
+    receiptId: item.receiptId,
   };
 }
 

@@ -70,13 +70,15 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(body.totalEquity).toMatch(/^-?\d+\.\d{2}$/);
   });
 
-  it('GET /accounts lists the 35-account Chart of Accounts; /accounts/:code resolves', async () => {
+  it('GET /accounts lists the 36-account Chart of Accounts; /accounts/:code resolves', async () => {
     const list = await app.inject({ url: '/api/v1/accounts', headers: auth() });
     expect(list.statusCode).toBe(200);
     // 33 as of the Vendor Due round, +2 for Company Asset Register's own
     // Gain/Loss on Disposal accounts (Architecture §13.4 AS-05, founder
-    // decision 2026-07-27).
-    expect(list.json().length).toBe(35);
+    // decision 2026-07-27) = 35, +1 for the Office Expense Register's own
+    // fixed posting account, `6900 Office Expenses` (founder decision
+    // 2026-08-09).
+    expect(list.json().length).toBe(36);
 
     const one = await app.inject({ url: '/api/v1/accounts/1100', headers: auth() });
     expect(one.statusCode).toBe(200);

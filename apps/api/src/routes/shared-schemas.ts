@@ -2,6 +2,7 @@ import {
   AccountType,
   AssetCategory,
   AssetStatus,
+  DealStatus,
   EquitySubtype,
   JournalEntryType,
   MoneyAccountType,
@@ -277,6 +278,12 @@ export const ClientDtoSchema = z.object({
   id: UuidString,
   name: z.string(),
   contactInfo: z.string().nullable(),
+  companyName: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  address: z.string().nullable(),
+  logoUrl: z.string().nullable(),
+  notes: z.string().nullable(),
   archivedAt: IsoDateString.nullable(),
   createdAt: IsoDateString,
 });
@@ -284,6 +291,8 @@ export const ClientDtoSchema = z.object({
 export const InvoiceLineDtoSchema = z.object({
   id: UuidString,
   description: z.string(),
+  quantity: z.string().nullable(),
+  unitPrice: MoneyString.nullable(),
   amount: MoneyString,
 });
 
@@ -293,6 +302,8 @@ export const ReceiptDtoSchema = z.object({
   amount: MoneyString,
   moneyAccountId: UuidString,
   receivedDate: IsoDateString,
+  method: z.string().nullable(),
+  note: z.string().nullable(),
   journalEntryId: UuidString,
   createdByFounderId: UuidString,
   createdAt: IsoDateString,
@@ -303,6 +314,7 @@ const InvoiceDueStatusSchema = z.enum(['UNPAID', 'PARTIALLY_PAID', 'PAID']);
 export const InvoiceDtoSchema = z.object({
   id: UuidString,
   clientId: UuidString,
+  dealId: UuidString.nullable(),
   invoiceNumber: z.string(),
   issueDate: IsoDateString,
   dueDate: IsoDateString,
@@ -319,6 +331,7 @@ export const InvoiceDtoSchema = z.object({
   outstandingAmount: MoneyString,
   status: InvoiceDueStatusSchema,
   overdue: z.boolean(),
+  paymentPercentage: z.number(),
 });
 
 export const InvoiceWithDetailsDtoSchema = InvoiceDtoSchema.extend({
@@ -465,6 +478,60 @@ export const SubscriptionWithRenewalsDtoSchema = SubscriptionDtoSchema.extend({
 export const SubscriptionListResponseDtoSchema = z.object({
   items: z.array(SubscriptionDtoSchema),
   reminderWindowDays: z.number().int().nonnegative(),
+});
+
+// ── Client Management & Business Operations (founder decisions 2026-07-31/2026-08-09) ──
+
+export const DealDtoSchema = z.object({
+  id: UuidString,
+  clientId: UuidString,
+  title: z.string(),
+  description: z.string().nullable(),
+  totalValue: MoneyString,
+  startDate: IsoDateString,
+  expectedDeliveryDate: IsoDateString.nullable(),
+  paymentTerms: z.string().nullable(),
+  deliverables: z.string().nullable(),
+  includedFeatures: z.string().nullable(),
+  notes: z.string().nullable(),
+  status: z.nativeEnum(DealStatus),
+  createdByFounderId: UuidString,
+  completedAt: IsoDateString.nullable(),
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+export const OfficeExpenseDtoSchema = z.object({
+  id: UuidString,
+  date: IsoDateString,
+  category: z.string(),
+  description: z.string().nullable(),
+  amount: MoneyString,
+  moneyAccountId: UuidString,
+  responsiblePerson: z.string(),
+  note: z.string().nullable(),
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
+const ClientActivityTypeSchema = z.enum([
+  'DEAL_CREATED',
+  'DEAL_COMPLETED',
+  'INVOICE_CREATED',
+  'PAYMENT_RECEIVED',
+  'INVOICE_PAID',
+  'NOTE_UPDATED',
+]);
+
+export const ClientActivityItemDtoSchema = z.object({
+  type: ClientActivityTypeSchema,
+  occurredAt: IsoDateString,
+  summary: z.string(),
+  dealId: UuidString.optional(),
+  invoiceId: UuidString.optional(),
+  receiptId: UuidString.optional(),
 });
 
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */

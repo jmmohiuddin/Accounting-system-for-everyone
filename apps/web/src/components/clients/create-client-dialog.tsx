@@ -22,20 +22,36 @@ export interface CreateClientDialogProps {
 
 export function CreateClientDialog({ open, onOpenChange }: CreateClientDialogProps) {
   const [name, setName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [contactInfo, setContactInfo] = useState('');
   const mutation = useCreateClient();
   const notify = useNotify();
 
+  function reset() {
+    setName('');
+    setCompanyName('');
+    setPhone('');
+    setEmail('');
+    setContactInfo('');
+    mutation.reset();
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     mutation.mutate(
-      { name, contactInfo: contactInfo || undefined },
+      {
+        name,
+        companyName: companyName || undefined,
+        phone: phone || undefined,
+        email: email || undefined,
+        contactInfo: contactInfo || undefined,
+      },
       {
         onSuccess: (client) => {
           notify.notifySuccess('Client created', `"${client.name}" is ready to invoice.`);
-          setName('');
-          setContactInfo('');
-          mutation.reset();
+          reset();
           onOpenChange(false);
         },
       },
@@ -47,7 +63,7 @@ export function CreateClientDialog({ open, onOpenChange }: CreateClientDialogPro
       open={open}
       onOpenChange={(next) => {
         onOpenChange(next);
-        if (!next) mutation.reset();
+        if (!next) reset();
       }}
     >
       <DialogContent>
@@ -68,12 +84,42 @@ export function CreateClientDialog({ open, onOpenChange }: CreateClientDialogPro
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="new-client-contact">Contact info</Label>
+              <Label htmlFor="new-client-company">Company name</Label>
+              <Input
+                id="new-client-company"
+                value={companyName}
+                onChange={(e) => setCompanyName(e.target.value)}
+                placeholder="Optional"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-client-phone">Phone</Label>
+                <Input
+                  id="new-client-phone"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="Optional"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-client-email">Email</Label>
+                <Input
+                  id="new-client-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Optional"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-client-contact">Notes</Label>
               <Input
                 id="new-client-contact"
                 value={contactInfo}
                 onChange={(e) => setContactInfo(e.target.value)}
-                placeholder="Optional — email, phone, address"
+                placeholder="Optional — anything else worth noting"
               />
             </div>
             {mutation.isError && (

@@ -179,6 +179,8 @@ model Founder {
   subscriptionsOwned    RecurringItem[]         @relation("SubscriptionOwner")
   subscriptionsCreated  RecurringItem[]         @relation("SubscriptionCreator")
   renewalsRecorded      RecurringItemRenewal[]  @relation("RenewalRecorder")
+  dealsCreated          Deal[] @relation("DealCreator")
+  officeExpensesCreated OfficeExpense[] @relation("OfficeExpenseCreator")
 
   @@map("founders")
 }
@@ -281,6 +283,7 @@ model MoneyAccount {
   receipts              Receipt[]
   payments              Payment[]
   recurringItems        RecurringItem[]
+  officeExpenses        OfficeExpense[]
 
   @@map("money_accounts")
 }
@@ -431,6 +434,12 @@ model JournalEntry {
   /// atomically with — the inverse side of
   /// RecurringItemRenewal.journalEntryId's unique FK.
   subscriptionRenewal RecurringItemRenewal?
+
+  /// Set only when this entry is the one an Office Expense (Client
+  /// Management & Business Operations, founder decision 2026-08-09)
+  /// posted atomically with — the inverse side of
+  /// OfficeExpense.journalEntryId's unique FK.
+  officeExpense OfficeExpense?
 
   @@map("journal_entries")
 }
@@ -941,11 +950,29 @@ model InvoiceNumberCounter {
 model Client {
   id          String  @id @db.Uuid
   name        String
+  /// Pre-2026-08-09 free-text contact field — kept as-is (never migrated
+  /// away) alongside the structured fields below added by the Client
+  /// Management & Business Operations round (founder decision 2026-08-09).
   contactInfo String? @map("contact_info")
+
+  companyName String? @map("company_name")
+  phone       String?
+  email       String?
+  address     String?
+  /// A plain URL/path for now (no Documents Vault yet — founder decision
+  /// 2026-08-09: no file-upload system is built for this module).
+  logoUrl     String? @map("logo_url")
+  notes       String?
+  /// Set by the service whenever `notes` changes — the only "history"
+  /// a single overwritable notes field can honestly offer, used by the
+  /// live-computed Client Activity view (never a second data store; see
+  /// DECISIONS.md 2026-08-09).
+  notesUpdatedAt DateTime? @map("notes_updated_at") @db.Timestamptz(3)
 
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  deals    Deal[]
   invoices Invoice[]
 
   @@map("clients")
@@ -955,6 +982,15 @@ model Invoice {
   id       String @id @db.Uuid
   clientId String @map("client_id") @db.Uuid
   client   Client @relation(fields: [clientId], references: [id])
+
+  /// Nullable for backward compatibility with invoices created before the
+  /// Deal entity existed (founder decision 2026-08-09: "One Client -> Many
+  /// Deals -> Many Invoices, Invoice belongs to exactly one Deal") — the
+  /// service layer requires it for every NEW invoice; this column stays
+  /// nullable at the DB level only so no backfill/migration risk is taken
+  /// against any pre-existing row.
+  dealId String? @map("deal_id") @db.Uuid
+  deal   Deal?   @relation(fields: [dealId], references: [id])
 
   /// Sequential, human-readable (INV-2026-000001) — assigned by Trigger
   /// 8, never supplied by application code. Same `@default("")`
@@ -997,6 +1033,7 @@ model Invoice {
   receipts Receipt[]
 
   @@index([clientId])
+  @@index([dealId])
   @@map("invoices")
 }
 
@@ -1005,7 +1042,16 @@ model InvoiceLine {
   invoiceId   String  @map("invoice_id") @db.Uuid
   invoice     Invoice @relation(fields: [invoiceId], references: [id])
   description String
-  amount      Decimal @db.Decimal(18, 2)
+  /// Optional itemized quantity/unit price (founder decision 2026-08-09:
+  /// professional per-Deal invoices need "itemized deliverables with
+  /// qty/unit price/total"). When both are present the service layer
+  /// enforces amount == quantity * unitPrice — a cross-field rule, so not
+  /// a DB CHECK constraint, matching this codebase's existing convention
+  /// (e.g. Invoice.vatExemptReason). Both stay nullable so every
+  /// pre-existing line (description + amount only) remains valid as-is.
+  quantity  Decimal? @db.Decimal(18, 2)
+  unitPrice Decimal? @map("unit_price") @db.Decimal(18, 2)
+  amount    Decimal  @db.Decimal(18, 2)
 
   @@map("invoice_lines")
 }
@@ -1034,6 +1080,14 @@ model Receipt {
 
   receivedDate DateTime @map("received_date") @db.Date
 
+  /// Both added by the Client Management & Business Operations round
+  /// (founder decision 2026-08-09: "Extend Receipt only with the minimum
+  /// required information: Payment method, Note") — no separate
+  /// installment model was created; unlimited partial Receipts per
+  /// Invoice already existed and still work exactly as before.
+  method String?
+  note   String?
+
   journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
   journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
 
@@ -1044,6 +1098,107 @@ model Receipt {
 
   @@index([invoiceId])
   @@map("receipts")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Deal (Client Management & Business Operations, founder decisions
+// 2026-07-31/2026-08-09). "One Client -> Many Deals -> Many Invoices" —
+// Deal is the business agreement/project; Invoice remains the billing
+// document under it. Deliverables/included features/payment terms are
+// plain free-text fields, not a structured child table — the itemized
+// qty/unit-price/total structure a professional invoice actually needs
+// lives on InvoiceLine (extended above), so duplicating that shape here
+// would just be a second, redundant editing surface for the same data.
+// No reference-number counter/trigger — the founder's decision text never
+// asked for one, unlike Invoice/Bill, so none was added (V1 minimal
+// scope; a human-readable Deal number can be added later without
+// disturbing this shape if ever requested).
+// ─────────────────────────────────────────────────────────────
+
+enum DealStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+model Deal {
+  id       String @id @db.Uuid
+  clientId String @map("client_id") @db.Uuid
+  client   Client @relation(fields: [clientId], references: [id])
+
+  title       String
+  description String?
+
+  totalValue Decimal @map("total_value") @db.Decimal(18, 2)
+
+  startDate            DateTime  @map("start_date") @db.Date
+  expectedDeliveryDate DateTime? @map("expected_delivery_date") @db.Date
+
+  paymentTerms     String? @map("payment_terms")
+  deliverables     String?
+  includedFeatures String? @map("included_features")
+  notes            String?
+
+  status DealStatus @default(DRAFT)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("DealCreator", fields: [createdByFounderId], references: [id])
+
+  /// Set exactly once, the moment status transitions to COMPLETED — the
+  /// only way the live-computed Client Activity view can show a "Deal
+  /// completed" entry without a second, persisted event log (see
+  /// Client.notesUpdatedAt for the identical reasoning).
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  invoices Invoice[]
+
+  @@index([clientId])
+  @@map("deals")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Office Expense Register (Client Management & Business Operations,
+// founder decision 2026-08-09). A simple, dedicated register — no file/
+// receipt upload in V1 (Documents Vault's job, deliberately deferred).
+// Posts through the same Transaction Engine EXPENSE shape recordExpense
+// already uses (expense account debit / money account credit), atomically
+// with its own row via a new OfficeExpenseUnitOfWork — same discipline as
+// Asset/Subscription's own atomic-creation-with-mandatory-journal-link.
+// All Office Expenses post to one fixed GL account, `6900 Office
+// Expenses` (seed.ts) — the same "one fixed account regardless of
+// specifics" precedent Subscriptions already established with
+// `6200 Tooling & Subscriptions`. `category` is free-text (rent,
+// internet, electricity, snacks, transport, stationery, misc, ...) for
+// register-level organization/search only; it never selects the GL
+// account, so a new category never needs a migration.
+// ─────────────────────────────────────────────────────────────
+
+model OfficeExpense {
+  id          String   @id @db.Uuid
+  date        DateTime @db.Date
+  category    String
+  description String?
+  amount      Decimal  @db.Decimal(18, 2)
+
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  responsiblePerson String  @map("responsible_person")
+  note              String?
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("OfficeExpenseCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("office_expenses")
 }
 
 // ─────────────────────────────────────────────────────────────

@@ -73,6 +73,11 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
   // Register, Architecture §13.4 AS-05, founder decision 2026-07-27: two
   // separate accounts, never a single netting account).
   { code: '6800', name: 'Loss on Asset Disposal', type: 'EXPENSE' },
+  // Office Expense Register (Client Management & Business Operations,
+  // founder decision 2026-08-09) — every Office Expense posts here
+  // regardless of its free-text category, the same "one fixed account"
+  // precedent Subscriptions already established with 6200.
+  { code: '6900', name: 'Office Expenses', type: 'EXPENSE' },
 
   // 7000 OTHER
   // Credit-normal (OTHER), matching Interest Income's own precedent for

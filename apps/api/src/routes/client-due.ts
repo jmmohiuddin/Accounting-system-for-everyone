@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import {
+  toClientActivityItemDto,
   toClientDto,
   toClientDueReportDto,
   toInvoiceDto,
@@ -10,6 +11,7 @@ import {
 } from '../api-contracts/client-due.js';
 import { clientDueService } from '../services/client-due-service/client-due.service.js';
 import {
+  ClientActivityItemDtoSchema,
   ClientDtoSchema,
   ClientDueReportDtoSchema,
   InvoiceDtoSchema,
@@ -35,26 +37,50 @@ function toUtcDate(dateOnly: string): Date {
 const CreateClientBody = z.object({
   name: z.string().min(1),
   contactInfo: z.string().optional(),
+  companyName: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  address: z.string().optional(),
+  logoUrl: z.string().optional(),
+  notes: z.string().optional(),
 });
 
 const UpdateClientBody = z.object({
   name: z.string().min(1).optional(),
   contactInfo: z.string().optional(),
+  companyName: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  address: z.string().optional(),
+  logoUrl: z.string().optional(),
+  notes: z.string().optional(),
 });
 
 const CreateInvoiceBody = z.object({
   clientId: UuidString,
+  dealId: UuidString,
   revenueAccountCode: z.string().min(1),
   issueDate: DateOnly.optional(),
   vatExempt: z.boolean(),
   vatExemptReason: z.string().optional(),
-  lines: z.array(z.object({ description: z.string().min(1), amount: DecimalString })).min(1),
+  lines: z
+    .array(
+      z.object({
+        description: z.string().min(1),
+        quantity: DecimalString.optional(),
+        unitPrice: DecimalString.optional(),
+        amount: DecimalString,
+      }),
+    )
+    .min(1),
 });
 
 const RecordReceiptBody = z.object({
   amount: DecimalString,
   moneyAccountId: UuidString,
   receivedDate: DateOnly.optional(),
+  method: z.string().optional(),
+  note: z.string().optional(),
 });
 
 export default async function clientDueRoutes(app: FastifyInstance) {
@@ -93,6 +119,44 @@ export default async function clientDueRoutes(app: FastifyInstance) {
     async (request) => {
       const clients = await clientDueService.listClients(request.query.includeArchived);
       return clients.map(toClientDto);
+    },
+  );
+
+  r.get(
+    '/clients/search',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary:
+          'Search Clients by id/name/companyName/phone/email (founder decision 2026-08-09 — not a general search endpoint)',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({ q: z.string().min(1) }),
+        response: { 200: z.array(ClientDtoSchema) },
+      },
+    },
+    async (request) => {
+      const clients = await clientDueService.searchClients(request.query.q);
+      return clients.map(toClientDto);
+    },
+  );
+
+  r.get(
+    '/clients/:id/activity',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['client-due'],
+        summary:
+          'Live-derived Client History (founder decision 2026-08-09) — never a second Timeline',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        response: { 200: z.array(ClientActivityItemDtoSchema) },
+      },
+    },
+    async (request) => {
+      const items = await clientDueService.getClientActivity(request.params.id);
+      return items.map(toClientActivityItemDto);
     },
   );
 
@@ -166,6 +230,7 @@ export default async function clientDueRoutes(app: FastifyInstance) {
     async (request, reply) => {
       const invoice = await clientDueService.createInvoice({
         clientId: request.body.clientId,
+        dealId: request.body.dealId,
         revenueAccountCode: request.body.revenueAccountCode,
         issueDate: request.body.issueDate ? toUtcDate(request.body.issueDate) : undefined,
         vatExempt: request.body.vatExempt,
@@ -187,6 +252,7 @@ export default async function clientDueRoutes(app: FastifyInstance) {
         security: [{ bearerAuth: [] }],
         querystring: z.object({
           clientId: UuidString.optional(),
+          dealId: UuidString.optional(),
           includeArchived: z.coerce.boolean().optional(),
         }),
         response: { 200: z.array(InvoiceDtoSchema) },
@@ -253,6 +319,8 @@ export default async function clientDueRoutes(app: FastifyInstance) {
         amount: request.body.amount,
         moneyAccountId: request.body.moneyAccountId,
         receivedDate: request.body.receivedDate ? toUtcDate(request.body.receivedDate) : undefined,
+        method: request.body.method,
+        note: request.body.note,
         createdByFounderId: request.user.founderId,
       });
       return reply.status(201).send(toReceiptDto(receipt));

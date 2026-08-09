@@ -1,6 +1,7 @@
 import { Moon, Sun } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
+import { BrandLogo } from '@/components/brand/brand-logo.js';
 import { cn } from '@/lib/utils.js';
 import { useAuth } from '@/auth';
 import { useTheme } from '@/providers';
@@ -20,6 +21,7 @@ const NAV_LINKS = [
   { to: '/vendors', label: 'Vendors' },
   { to: '/assets', label: 'Assets' },
   { to: '/subscriptions', label: 'Subscriptions' },
+  { to: '/office-expenses', label: 'Office Expenses' },
 ];
 
 /**
@@ -34,6 +36,7 @@ export function AppShell() {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex flex-wrap items-center justify-between gap-y-2 border-b border-border px-6 py-3 print:hidden">
         <nav className="flex items-center gap-4 overflow-x-auto">
+          <BrandLogo variant="mark" className="h-6 w-6 shrink-0" />
           {NAV_LINKS.map((link) => (
             <NavLink
               key={link.to}

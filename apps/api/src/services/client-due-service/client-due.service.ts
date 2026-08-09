@@ -7,6 +7,8 @@ import { accountRepository } from '../../repositories/account-repository/account
 import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { clientRepository } from '../../repositories/client-repository/client.repository.js';
 import type { ClientRepository } from '../../repositories/client-repository/types.js';
+import { dealRepository } from '../../repositories/deal-repository/deal.repository.js';
+import type { DealRepository } from '../../repositories/deal-repository/types.js';
 import { invoiceRepository } from '../../repositories/invoice-repository/invoice.repository.js';
 import type {
   InvoiceRepository,
@@ -29,6 +31,7 @@ import {
   splitReceiptAmount,
 } from './due-calculation.js';
 import type {
+  ClientActivityItem,
   ClientDue,
   ClientDueReport,
   ClientDueService,
@@ -56,6 +59,10 @@ export class ClientDueServiceImpl implements ClientDueService {
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly receiptUow: ReceiptUnitOfWork = receiptUnitOfWork,
     private readonly events: EventPublisher = eventBus,
+    /** Appended last, deliberately, so no existing positional test
+     * constructor call needs to change to keep compiling — only tests
+     * that actually exercise a Deal-dependent path need to pass a fake. */
+    private readonly deals: DealRepository = dealRepository,
   ) {}
 
   async createClient(input: CreateClientInput): Promise<Client> {
@@ -66,9 +73,21 @@ export class ClientDueServiceImpl implements ClientDueService {
       id: generateId(),
       name: input.name,
       contactInfo: input.contactInfo,
+      companyName: input.companyName,
+      phone: input.phone,
+      email: input.email,
+      address: input.address,
+      logoUrl: input.logoUrl,
+      notes: input.notes,
     });
     this.events.publish(createEvent('client.created', { clientId: client.id, name: client.name }));
     return client;
+  }
+
+  /** Case-insensitive match against id/name/companyName/phone/email
+   * (founder decision 2026-08-09) — not a general search endpoint. */
+  async searchClients(query: string): Promise<Client[]> {
+    return this.clients.search(query);
   }
 
   async listClients(includeArchived = false): Promise<Client[]> {
@@ -88,7 +107,14 @@ export class ClientDueServiceImpl implements ClientDueService {
     if (!existing) {
       throw new NotFoundError(`Client ${id} does not exist`);
     }
-    const updated = await this.clients.update(id, input);
+    const updated = await this.clients.update(id, {
+      ...input,
+      // Stamped only when this update actually touches notes — the only
+      // "history" a single overwritable notes field can honestly offer
+      // (schema.prisma's Client.notesUpdatedAt comment); consumed by the
+      // live-derived Client Activity view below.
+      ...(input.notes !== undefined ? { notesUpdatedAt: new Date() } : {}),
+    });
     this.events.publish(
       createEvent('client.updated', { clientId: updated.id, name: updated.name }),
     );
@@ -112,6 +138,18 @@ export class ClientDueServiceImpl implements ClientDueService {
     if (client.archivedAt) {
       throw new ValidationError('Cannot invoice an archived client');
     }
+
+    const deal = await this.deals.findById(input.dealId);
+    if (!deal) {
+      throw new NotFoundError(`Deal ${input.dealId} does not exist`);
+    }
+    if (deal.clientId !== input.clientId) {
+      throw new ValidationError('The Deal does not belong to this Client');
+    }
+    if (deal.archivedAt) {
+      throw new ValidationError('Cannot invoice an archived Deal');
+    }
+
     if (input.lines.length === 0) {
       throw new ValidationError('An invoice needs at least one line');
     }
@@ -121,6 +159,23 @@ export class ClientDueServiceImpl implements ClientDueService {
       }
       if (Number(line.amount) <= 0) {
         throw new ValidationError('Every invoice line amount must be greater than zero');
+      }
+      const hasQuantity = line.quantity !== undefined && line.quantity !== '';
+      const hasUnitPrice = line.unitPrice !== undefined && line.unitPrice !== '';
+      if (hasQuantity !== hasUnitPrice) {
+        throw new ValidationError(
+          'An invoice line needs both quantity and unit price together, or neither',
+        );
+      }
+      if (hasQuantity && hasUnitPrice) {
+        const expected = new Prisma.Decimal(line.quantity!)
+          .times(line.unitPrice!)
+          .toDecimalPlaces(2);
+        if (!expected.equals(new Prisma.Decimal(line.amount))) {
+          throw new ValidationError(
+            `Line amount (${line.amount}) does not equal quantity * unit price (${expected.toFixed(2)})`,
+          );
+        }
       }
     }
     if (input.vatExempt && !input.vatExemptReason?.trim()) {
@@ -141,6 +196,7 @@ export class ClientDueServiceImpl implements ClientDueService {
     const invoice = await this.invoices.create({
       id: generateId(),
       clientId: client.id,
+      dealId: deal.id,
       revenueAccountId: revenueAccount.id,
       createdByFounderId: input.createdByFounderId,
       issueDate,
@@ -152,6 +208,8 @@ export class ClientDueServiceImpl implements ClientDueService {
       lines: input.lines.map((line) => ({
         id: generateId(),
         description: line.description,
+        quantity: line.quantity || null,
+        unitPrice: line.unitPrice || null,
         amount: line.amount,
       })),
     });
@@ -254,6 +312,8 @@ export class ClientDueServiceImpl implements ClientDueService {
         amount: receiptAmount,
         moneyAccountId: moneyAccount.id,
         receivedDate,
+        method: input.method,
+        note: input.note,
         journalEntryId: entry.id,
         createdByFounderId: input.createdByFounderId,
       });
@@ -299,6 +359,97 @@ export class ClientDueServiceImpl implements ClientDueService {
       // Deliberately swallowed — same reasoning as every other
       // post-commit publisher in this codebase.
     }
+  }
+
+  /** Live-derived Client History (founder decision 2026-08-09) — merges
+   * Deal/Invoice/Receipt/Client.notesUpdatedAt timestamps already in the
+   * database into one sorted feed. Never persisted, never a second data
+   * store — Architecture TL-01's global Timeline is untouched. */
+  async getClientActivity(clientId: string): Promise<ClientActivityItem[]> {
+    const client = await this.clients.findById(clientId);
+    if (!client) {
+      throw new NotFoundError(`Client ${clientId} does not exist`);
+    }
+
+    const [deals, invoices] = await Promise.all([
+      this.deals.findMany({ clientId, includeArchived: true }),
+      this.invoices.findMany({ clientId, includeArchived: true }),
+    ]);
+
+    const items: ClientActivityItem[] = [];
+
+    for (const deal of deals) {
+      items.push({
+        type: 'DEAL_CREATED',
+        occurredAt: deal.createdAt,
+        summary: `Deal created: ${deal.title}`,
+        dealId: deal.id,
+      });
+      if (deal.completedAt) {
+        items.push({
+          type: 'DEAL_COMPLETED',
+          occurredAt: deal.completedAt,
+          summary: `Deal completed: ${deal.title}`,
+          dealId: deal.id,
+        });
+      }
+    }
+
+    for (const invoice of invoices) {
+      items.push({
+        type: 'INVOICE_CREATED',
+        occurredAt: invoice.createdAt,
+        summary: `Invoice ${invoice.invoiceNumber} created`,
+        invoiceId: invoice.id,
+        dealId: invoice.dealId ?? undefined,
+      });
+
+      // Sorted and stamped by `createdAt` (real timestamp precision), not
+      // `receivedDate` (a date-only accounting field, always midnight) --
+      // mixing the two would make same-day receipts sort as if they
+      // happened before the Deal/Invoice that created them, since a
+      // `createdAt` timestamp later the same day is chronologically after
+      // midnight but a naive occurredAt-by-receivedDate comparison would
+      // rank it earlier. This activity feed narrates real event order,
+      // never the accounting date.
+      const sortedReceipts = [...invoice.receipts].sort(
+        (a, b) => a.createdAt.getTime() - b.createdAt.getTime(),
+      );
+      const totalAmount = invoice.subtotal.plus(invoice.vatAmount);
+      let cumulative = zero();
+      let paidAt: Date | null = null;
+      for (const receipt of sortedReceipts) {
+        items.push({
+          type: 'PAYMENT_RECEIVED',
+          occurredAt: receipt.createdAt,
+          summary: `Payment received: ${receipt.amount.toFixed(2)} on invoice ${invoice.invoiceNumber}`,
+          invoiceId: invoice.id,
+          receiptId: receipt.id,
+        });
+        cumulative = cumulative.plus(receipt.amount);
+        if (!paidAt && cumulative.greaterThanOrEqualTo(totalAmount)) {
+          paidAt = receipt.createdAt;
+        }
+      }
+      if (paidAt) {
+        items.push({
+          type: 'INVOICE_PAID',
+          occurredAt: paidAt,
+          summary: `Invoice ${invoice.invoiceNumber} paid in full`,
+          invoiceId: invoice.id,
+        });
+      }
+    }
+
+    if (client.notes && client.notesUpdatedAt) {
+      items.push({
+        type: 'NOTE_UPDATED',
+        occurredAt: client.notesUpdatedAt,
+        summary: client.notes.length > 120 ? `${client.notes.slice(0, 120)}…` : client.notes,
+      });
+    }
+
+    return items.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
   }
 
   async getClientDueReport(): Promise<ClientDueReport> {

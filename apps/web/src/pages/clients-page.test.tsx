@@ -24,6 +24,12 @@ function client(overrides: Partial<ClientDto> = {}): ClientDto {
     id: 'client-1',
     name: 'Acme Corp',
     contactInfo: null,
+    companyName: null,
+    phone: null,
+    email: null,
+    address: null,
+    logoUrl: null,
+    notes: null,
     archivedAt: null,
     createdAt: '2026-07-01T00:00:00.000Z',
     ...overrides,
@@ -81,7 +87,13 @@ describe('ClientsPage', () => {
     await user.type(screen.getByLabelText('Name'), 'Acme Corp');
     await user.click(screen.getByRole('button', { name: 'Create Client' }));
 
-    expect(createClientMock).toHaveBeenCalledWith({ name: 'Acme Corp', contactInfo: undefined });
+    expect(createClientMock).toHaveBeenCalledWith({
+      name: 'Acme Corp',
+      companyName: undefined,
+      phone: undefined,
+      email: undefined,
+      contactInfo: undefined,
+    });
     await waitFor(() => expect(screen.getByText('Acme Corp')).toBeInTheDocument());
   });
 });

@@ -5,6 +5,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
+import { BrandLogo } from '@/components/brand/brand-logo.js';
 import { useAuth } from '@/auth';
 import { ApiError } from '@/api';
 
@@ -66,7 +67,8 @@ export function LoginPage() {
 
   if (mfaToken) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background p-6">
+        <BrandLogo className="h-10 w-auto" />
         <Card className="w-full max-w-sm">
           <CardHeader>
             <CardTitle>Verify it&apos;s you</CardTitle>
@@ -117,7 +119,8 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background p-6">
+      <BrandLogo className="h-10 w-auto" />
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle>Nimikh FOS</CardTitle>

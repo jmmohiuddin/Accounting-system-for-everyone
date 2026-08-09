@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Users } from 'lucide-react';
-import { useClients } from '@/query';
+import { Plus, Search, Users } from 'lucide-react';
+import { useClients, useSearchClients } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
+import { Input } from '@/components/ui/input.js';
 import { EmptyState } from '@/components/empty-state.js';
 import { Badge } from '@/components/ui/badge.js';
 import {
@@ -32,8 +33,13 @@ function ClientsSkeleton() {
  * minimal scope: Clients, Invoices, Invoice Lines, Receipts only.
  */
 export function ClientsPage() {
-  const { data, isLoading, isError, error } = useClients();
+  const [query, setQuery] = useState('');
+  const isSearching = query.trim().length > 0;
+  const clients = useClients();
+  const search = useSearchClients(query);
   const [createOpen, setCreateOpen] = useState(false);
+
+  const { data, isLoading, isError, error } = isSearching ? search : clients;
   const hasAnyClients = (data?.length ?? 0) > 0;
 
   return (
@@ -52,13 +58,27 @@ export function ClientsPage() {
         </Button>
       </div>
 
+      <div className="relative max-w-sm">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search by ID, name, company, phone, or email"
+          className="pl-9"
+          aria-label="Search clients"
+        />
+      </div>
+
       <QueryBoundary
         isLoading={isLoading}
         isError={isError}
         error={error}
         loadingFallback={<ClientsSkeleton />}
       >
-        {!hasAnyClients && (
+        {!hasAnyClients && !isSearching && (
           <EmptyState
             icon={Users}
             title="No clients yet"
@@ -67,11 +87,17 @@ export function ClientsPage() {
             onAction={() => setCreateOpen(true)}
           />
         )}
+        {!hasAnyClients && isSearching && (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No clients match "{query}".
+          </p>
+        )}
         {hasAnyClients && data && (
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                <TableHead>Company</TableHead>
                 <TableHead>Contact</TableHead>
                 <TableHead>Status</TableHead>
               </TableRow>
@@ -85,7 +111,12 @@ export function ClientsPage() {
                     </Link>
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {client.contactInfo ?? '—'}
+                    {client.companyName ?? '—'}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {[client.phone, client.email].filter(Boolean).join(' · ') ||
+                      client.contactInfo ||
+                      '—'}
                   </TableCell>
                   <TableCell>
                     {client.archivedAt ? (

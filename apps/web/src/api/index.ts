@@ -25,3 +25,5 @@ export * as clientDueApi from './endpoints/client-due.js';
 export * as vendorDueApi from './endpoints/vendor-due.js';
 export * as assetRegisterApi from './endpoints/asset-register.js';
 export * as subscriptionsApi from './endpoints/subscriptions.js';
+export * as dealsApi from './endpoints/deals.js';
+export * as officeExpensesApi from './endpoints/office-expenses.js';

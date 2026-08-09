@@ -1,17 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
-import type { InvoiceWithDetailsDto, MoneyAccountDto } from '@nfos/shared';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClientDto, InvoiceWithDetailsDto, MoneyAccountDto } from '@nfos/shared';
 import { NotificationProvider } from '@/providers';
 import { InvoiceDetailPage } from './invoice-detail-page.js';
 
-const { getInvoiceMock, recordReceiptMock, listMoneyAccountsMock } = vi.hoisted(() => ({
-  getInvoiceMock: vi.fn(),
-  recordReceiptMock: vi.fn(),
-  listMoneyAccountsMock: vi.fn(),
-}));
+const { getInvoiceMock, recordReceiptMock, listMoneyAccountsMock, getClientMock } = vi.hoisted(
+  () => ({
+    getInvoiceMock: vi.fn(),
+    recordReceiptMock: vi.fn(),
+    listMoneyAccountsMock: vi.fn(),
+    getClientMock: vi.fn(),
+  }),
+);
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
@@ -20,6 +23,7 @@ vi.mock('@/api', async () => {
       getInvoice: getInvoiceMock,
       recordReceipt: recordReceiptMock,
       archiveInvoice: vi.fn(),
+      getClient: getClientMock,
     },
     moneyAccountsApi: { listMoneyAccounts: listMoneyAccountsMock },
   };
@@ -29,6 +33,10 @@ function invoiceWithDetails(overrides: Partial<InvoiceWithDetailsDto> = {}): Inv
   return {
     id: 'inv-1',
     clientId: 'client-1',
+    // Nullable for backward compatibility with pre-Deal invoices — this
+    // fixture deliberately leaves it null so the (disabled) useDeal() hook
+    // never fires, keeping this suite focused on the invoice itself.
+    dealId: null,
     invoiceNumber: 'INV-2026-000001',
     issueDate: '2026-07-01T00:00:00.000Z',
     dueDate: '2026-07-16T00:00:00.000Z',
@@ -45,9 +53,34 @@ function invoiceWithDetails(overrides: Partial<InvoiceWithDetailsDto> = {}): Inv
     outstandingAmount: '1050.00',
     status: 'UNPAID',
     overdue: false,
-    lines: [{ id: 'line-1', description: 'Website design', amount: '1000.00' }],
+    paymentPercentage: 0,
+    lines: [
+      {
+        id: 'line-1',
+        description: 'Website design',
+        quantity: null,
+        unitPrice: null,
+        amount: '1000.00',
+      },
+    ],
     receipts: [],
     ...overrides,
+  };
+}
+
+function client(): ClientDto {
+  return {
+    id: 'client-1',
+    name: 'Acme Corp',
+    contactInfo: null,
+    companyName: null,
+    phone: null,
+    email: null,
+    address: null,
+    logoUrl: null,
+    notes: null,
+    archivedAt: null,
+    createdAt: '2026-07-01T00:00:00.000Z',
   };
 }
 
@@ -71,23 +104,39 @@ function renderPage() {
 }
 
 describe('InvoiceDetailPage', () => {
+  beforeEach(() => {
+    getClientMock.mockResolvedValue(client());
+  });
+
+  // The print-only InvoicePrintView (hidden print:block) renders the same
+  // invoice number/money figures/"Paid"/"Due" labels a second time in the
+  // DOM for real browsers' print media query — jsdom doesn't apply that
+  // CSS, so every query below is scoped to the interactive view via
+  // `within()` to avoid ambiguous double-matches, never testing the print
+  // view itself (see InvoicePrintView's own component instead).
+  function interactiveView() {
+    return within(screen.getByTestId('invoice-interactive-view'));
+  }
+
   it('shows subtotal, VAT, total, and outstanding', async () => {
     getInvoiceMock.mockResolvedValue(invoiceWithDetails());
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('INV-2026-000001')).toBeInTheDocument());
+    await waitFor(() => expect(interactiveView().getByText('INV-2026-000001')).toBeInTheDocument());
     // "৳1,000.00" appears twice: the Subtotal stat and the one line's own
     // amount, which happen to match in this single-line fixture.
-    expect(screen.getAllByText('৳1,000.00').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('৳50.00')).toBeInTheDocument();
-    expect(screen.getAllByText('৳1,050.00')).toHaveLength(2); // Total + Outstanding
+    expect(interactiveView().getAllByText('৳1,000.00').length).toBeGreaterThanOrEqual(1);
+    expect(interactiveView().getByText('৳50.00')).toBeInTheDocument();
+    expect(interactiveView().getAllByText('৳1,050.00')).toHaveLength(2); // Total + Outstanding
   });
 
   it('shows "No receipts recorded yet" until one exists', async () => {
     getInvoiceMock.mockResolvedValue(invoiceWithDetails());
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('No receipts recorded yet.')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(interactiveView().getByText('No receipts recorded yet.')).toBeInTheDocument(),
+    );
   });
 
   it('does not offer Record Receipt once the invoice is fully paid', async () => {
@@ -96,8 +145,10 @@ describe('InvoiceDetailPage', () => {
     );
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('Paid')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: 'Record Receipt' })).not.toBeInTheDocument();
+    await waitFor(() => expect(interactiveView().getByText('Paid')).toBeInTheDocument());
+    expect(
+      interactiveView().queryByRole('button', { name: 'Record Receipt' }),
+    ).not.toBeInTheDocument();
   });
 
   it('recording a receipt calls the API with the entered amount and Money Location', async () => {
@@ -117,9 +168,9 @@ describe('InvoiceDetailPage', () => {
     renderPage();
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Record Receipt' })).toBeInTheDocument(),
+      expect(interactiveView().getByRole('button', { name: 'Record Receipt' })).toBeInTheDocument(),
     );
-    await user.click(screen.getAllByRole('button', { name: 'Record Receipt' })[0]!);
+    await user.click(interactiveView().getByRole('button', { name: 'Record Receipt' }));
     await waitFor(() => expect(screen.getByText('Main Bank')).toBeInTheDocument());
 
     await user.type(screen.getByLabelText('Amount'), '600.00');
@@ -130,6 +181,8 @@ describe('InvoiceDetailPage', () => {
       expect(recordReceiptMock).toHaveBeenCalledWith('inv-1', {
         amount: '600.00',
         moneyAccountId: 'ma1',
+        method: undefined,
+        note: undefined,
       }),
     );
   });

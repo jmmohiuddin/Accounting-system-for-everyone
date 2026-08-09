@@ -7,11 +7,26 @@ export interface CreateClientData {
   id: string;
   name: string;
   contactInfo?: string | null;
+  companyName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  logoUrl?: string | null;
+  notes?: string | null;
 }
 
 export interface UpdateClientData {
   name?: string;
   contactInfo?: string | null;
+  companyName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  logoUrl?: string | null;
+  notes?: string | null;
+  /** Set by the service layer, only when `notes` is part of this same
+   * update -- see schema.prisma's Client.notesUpdatedAt comment. */
+  notesUpdatedAt?: Date;
 }
 
 export interface ClientListFilter {
@@ -30,4 +45,9 @@ export interface ClientRepository {
   findById(id: string): Promise<Client | null>;
   update(id: string, data: UpdateClientData): Promise<Client>;
   archive(id: string): Promise<void>;
+  /** Case-insensitive match against id (exact)/name/companyName/phone/
+   * email (substring) -- founder decision 2026-08-09: "a single Client
+   * search... not a precedent for a general application-wide search
+   * feature." Excludes archived clients, same default as findMany. */
+  search(query: string): Promise<Client[]>;
 }

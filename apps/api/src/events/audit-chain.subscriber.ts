@@ -77,6 +77,11 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'subscription.updated',
   'subscription.archived',
   'subscription.renewalRecorded',
+  'deal.created',
+  'deal.updated',
+  'deal.completed',
+  'deal.archived',
+  'officeExpense.created',
 ]);
 
 interface ExtractedEntity {
@@ -262,6 +267,30 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
     case 'subscription.renewalRecorded': {
       const p = event.payload as EventPayloadMap['subscription.renewalRecorded'];
       return { entityType: 'renewal', entityId: p.renewalId, founderId: null };
+    }
+    case 'deal.created': {
+      const p = event.payload as EventPayloadMap['deal.created'];
+      return { entityType: 'deal', entityId: p.dealId, founderId: p.createdByFounderId };
+    }
+    case 'deal.updated': {
+      const p = event.payload as EventPayloadMap['deal.updated'];
+      return { entityType: 'deal', entityId: p.dealId, founderId: null };
+    }
+    case 'deal.completed': {
+      const p = event.payload as EventPayloadMap['deal.completed'];
+      return { entityType: 'deal', entityId: p.dealId, founderId: null };
+    }
+    case 'deal.archived': {
+      const p = event.payload as EventPayloadMap['deal.archived'];
+      return { entityType: 'deal', entityId: p.dealId, founderId: null };
+    }
+    case 'officeExpense.created': {
+      const p = event.payload as EventPayloadMap['officeExpense.created'];
+      return {
+        entityType: 'office-expense',
+        entityId: p.officeExpenseId,
+        founderId: p.createdByFounderId,
+      };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

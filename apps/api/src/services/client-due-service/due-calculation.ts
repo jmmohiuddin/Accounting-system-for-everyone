@@ -44,6 +44,15 @@ export function computeInvoiceDue(invoice: Invoice, receipts: Receipt[], asOf: D
   );
   const due = computeDue(totalAmount, totalReceived, invoice.dueDate, asOf);
 
+  // Payment % (founder decision 2026-08-09) -- a plain display figure, not
+  // stored anywhere. totalAmount is always > 0 (every invoice line is
+  // validated > 0 at creation), so no zero-division guard is needed; the
+  // overpayment guard in recordReceipt means totalReceived can never
+  // exceed totalAmount, so this never needs clamping either.
+  const paymentPercentage = due.totalAmount.isZero()
+    ? 0
+    : due.totalPaid.dividedBy(due.totalAmount).times(100).toDecimalPlaces(1).toNumber();
+
   return {
     invoice,
     totalAmount: due.totalAmount,
@@ -51,6 +60,7 @@ export function computeInvoiceDue(invoice: Invoice, receipts: Receipt[], asOf: D
     outstandingAmount: due.outstandingAmount,
     status: due.status,
     overdue: due.overdue,
+    paymentPercentage,
   };
 }
 

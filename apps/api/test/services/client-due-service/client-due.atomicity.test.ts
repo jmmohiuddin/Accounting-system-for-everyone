@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '@prisma/client';
 import type { PrismaClient } from '@prisma/client';
+import { generateId } from '../../../src/lib/id.js';
 import { PrismaClientRepository } from '../../../src/repositories/client-repository/client.repository.js';
+import { PrismaDealRepository } from '../../../src/repositories/deal-repository/deal.repository.js';
 import { PrismaInvoiceRepository } from '../../../src/repositories/invoice-repository/invoice.repository.js';
 import { PrismaJournalRepository } from '../../../src/repositories/journal-repository/journal.repository.js';
 import { PrismaJournalLineRepository } from '../../../src/repositories/journal-line-repository/journal-line.repository.js';
@@ -76,6 +78,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
       const revenueAccount = await getSeededAccount(tx, '4100');
 
       const clients = new PrismaClientRepository(tx);
+      const deals = new PrismaDealRepository(tx);
       const invoices = new PrismaInvoiceRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
@@ -91,11 +94,22 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         moneyAccounts,
         journalPosting,
         receiptUow,
+        undefined,
+        deals,
       );
 
       const client = await service.createClient({ name: 'Atomicity Test Client' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Atomicity Test Deal',
+        totalValue: '1000.00',
+        startDate: new Date(),
+        createdByFounderId: maruf.id,
+      });
       const invoice = await service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: false,
         lines: [{ description: 'Work', amount: '1000.00' }],
@@ -129,6 +143,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
       const revenueAccount = await getSeededAccount(tx, '4100');
 
       const clients = new PrismaClientRepository(tx);
+      const deals = new PrismaDealRepository(tx);
       const invoices = new PrismaInvoiceRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
@@ -144,11 +159,22 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         moneyAccounts,
         journalPosting,
         failingReceiptUow,
+        undefined,
+        deals,
       );
 
       const client = await service.createClient({ name: 'Atomicity Failure Client' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Atomicity Failure Deal',
+        totalValue: '1000.00',
+        startDate: new Date(),
+        createdByFounderId: maruf.id,
+      });
       const invoice = await service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: false,
         lines: [{ description: 'Work', amount: '1000.00' }],

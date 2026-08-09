@@ -1,6 +1,8 @@
 import type { AssetListFilters } from '@/api/endpoints/asset-register.js';
 import type { AuditEventListFilters } from '@/api/endpoints/audit-events.js';
+import type { DealListFilter } from '@/api/endpoints/deals.js';
 import type { JournalListFilters } from '@/api/endpoints/journal.js';
+import type { OfficeExpenseListFilter } from '@/api/endpoints/office-expenses.js';
 import type { SubscriptionListFilters } from '@/api/endpoints/subscriptions.js';
 import type { TimelineFilters } from '@/api/endpoints/timeline.js';
 
@@ -66,7 +68,9 @@ export const queryKeys = {
     clients: (includeArchived?: boolean) =>
       ['client-due', 'clients', includeArchived ?? false] as const,
     client: (id: string) => ['client-due', 'clients', id] as const,
-    invoices: (filter: { clientId?: string; includeArchived?: boolean } = {}) =>
+    search: (q: string) => ['client-due', 'clients', 'search', q] as const,
+    activity: (clientId: string) => ['client-due', 'clients', clientId, 'activity'] as const,
+    invoices: (filter: { clientId?: string; dealId?: string; includeArchived?: boolean } = {}) =>
       ['client-due', 'invoices', filter] as const,
     invoice: (id: string) => ['client-due', 'invoices', id] as const,
     report: () => ['client-due', 'report'] as const,
@@ -87,5 +91,13 @@ export const queryKeys = {
   subscriptions: {
     list: (filter: SubscriptionListFilters = {}) => ['subscriptions', 'list', filter] as const,
     detail: (id: string) => ['subscriptions', 'detail', id] as const,
+  },
+  deals: {
+    list: (filter: DealListFilter = {}) => ['deals', 'list', filter] as const,
+    detail: (id: string) => ['deals', 'detail', id] as const,
+  },
+  officeExpenses: {
+    list: (filter: OfficeExpenseListFilter = {}) => ['office-expenses', 'list', filter] as const,
+    detail: (id: string) => ['office-expenses', 'detail', id] as const,
   },
 };

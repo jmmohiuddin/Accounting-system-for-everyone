@@ -4,13 +4,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './login-page.js';
 
-const { useAuthMock } = vi.hoisted(() => ({ useAuthMock: vi.fn() }));
+const { useAuthMock, useThemeMock } = vi.hoisted(() => ({
+  useAuthMock: vi.fn(),
+  useThemeMock: vi.fn(),
+}));
 vi.mock('@/auth', async () => {
   const actual = await vi.importActual<typeof import('@/auth')>('@/auth');
   return { ...actual, useAuth: useAuthMock };
 });
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
 
 function renderPage() {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   return render(
     <MemoryRouter initialEntries={['/login']}>
       <LoginPage />
@@ -87,20 +95,18 @@ describe('LoginPage', () => {
 
   it('shows the backend rejection message verbatim on a failed password step', async () => {
     const { ApiError } = await import('@/api');
-    const login = vi
-      .fn()
-      .mockRejectedValue(
-        new ApiError(
-          {
-            error: {
-              code: 'AUTHENTICATION_ERROR',
-              message: 'Invalid founder name or password',
-              requestId: 'r1',
-            },
+    const login = vi.fn().mockRejectedValue(
+      new ApiError(
+        {
+          error: {
+            code: 'AUTHENTICATION_ERROR',
+            message: 'Invalid founder name or password',
+            requestId: 'r1',
           },
-          401,
-        ),
-      );
+        },
+        401,
+      ),
+    );
     useAuthMock.mockReturnValue({
       status: 'unauthenticated',
       founder: null,

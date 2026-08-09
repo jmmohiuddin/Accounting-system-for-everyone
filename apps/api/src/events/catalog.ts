@@ -304,6 +304,43 @@ export interface SubscriptionRenewalRecordedPayload {
   amount: string;
 }
 
+/** Client Management & Business Operations (founder decisions 2026-07-31/
+ * 2026-08-09). Deal has no journal entry of its own (only its Invoices'
+ * Receipts post to the ledger), so unlike Asset/Subscription there is no
+ * `journal.posted` republished alongside `deal.created`. Added to the
+ * Audit Trail's chain subscriber allowlist, same as every prior module. */
+export interface DealCreatedPayload {
+  dealId: string;
+  clientId: string;
+  title: string;
+  createdByFounderId: string;
+}
+
+export interface DealUpdatedPayload {
+  dealId: string;
+  title: string;
+}
+
+export interface DealCompletedPayload {
+  dealId: string;
+}
+
+export interface DealArchivedPayload {
+  dealId: string;
+}
+
+/** Fired alongside a republished `journal.posted` for the posting entry,
+ * same reasoning as AssetCreatedPayload/SubscriptionRenewalRecordedPayload
+ * — recordExpense (via OfficeExpenseUnitOfWork) posts within an externally
+ * composed transaction, so the service owns publishing its own post-commit
+ * events. */
+export interface OfficeExpenseCreatedPayload {
+  officeExpenseId: string;
+  journalEntryId: string;
+  amount: string;
+  createdByFounderId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -348,6 +385,11 @@ export interface EventPayloadMap {
   'subscription.updated': SubscriptionUpdatedPayload;
   'subscription.archived': SubscriptionArchivedPayload;
   'subscription.renewalRecorded': SubscriptionRenewalRecordedPayload;
+  'deal.created': DealCreatedPayload;
+  'deal.updated': DealUpdatedPayload;
+  'deal.completed': DealCompletedPayload;
+  'deal.archived': DealArchivedPayload;
+  'officeExpense.created': OfficeExpenseCreatedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

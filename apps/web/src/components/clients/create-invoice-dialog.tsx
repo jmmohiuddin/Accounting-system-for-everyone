@@ -21,11 +21,21 @@ const AMOUNT_PATTERN = '^\\d+(\\.\\d{1,2})?$';
 
 interface LineDraft {
   description: string;
+  quantity: string;
+  unitPrice: string;
   amount: string;
+}
+
+function computeAmount(quantity: string, unitPrice: string): string | null {
+  const q = Number(quantity);
+  const p = Number(unitPrice);
+  if (!quantity || !unitPrice || Number.isNaN(q) || Number.isNaN(p)) return null;
+  return (q * p).toFixed(2);
 }
 
 export interface CreateInvoiceDialogProps {
   clientId: string;
+  dealId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -34,9 +44,16 @@ export interface CreateInvoiceDialogProps {
  * form never asks for either. VAT is a flat 5%, computed server-side too
  * (BR-15/RV-08); this form only collects whether the invoice is exempt
  * and, if so, the mandatory reason. */
-export function CreateInvoiceDialog({ clientId, open, onOpenChange }: CreateInvoiceDialogProps) {
+export function CreateInvoiceDialog({
+  clientId,
+  dealId,
+  open,
+  onOpenChange,
+}: CreateInvoiceDialogProps) {
   const [revenueAccountCode, setRevenueAccountCode] = useState('');
-  const [lines, setLines] = useState<LineDraft[]>([{ description: '', amount: '' }]);
+  const [lines, setLines] = useState<LineDraft[]>([
+    { description: '', quantity: '', unitPrice: '', amount: '' },
+  ]);
   const [vatExempt, setVatExempt] = useState(false);
   const [vatExemptReason, setVatExemptReason] = useState('');
   const mutation = useCreateInvoice();
@@ -44,14 +61,30 @@ export function CreateInvoiceDialog({ clientId, open, onOpenChange }: CreateInvo
 
   function reset() {
     setRevenueAccountCode('');
-    setLines([{ description: '', amount: '' }]);
+    setLines([{ description: '', quantity: '', unitPrice: '', amount: '' }]);
     setVatExempt(false);
     setVatExemptReason('');
     mutation.reset();
   }
 
   function updateLine(index: number, field: keyof LineDraft, value: string) {
-    setLines((prev) => prev.map((line, i) => (i === index ? { ...line, [field]: value } : line)));
+    setLines((prev) =>
+      prev.map((line, i) => {
+        if (i !== index) return line;
+        const updated = { ...line, [field]: value };
+        // Qty * Unit Price auto-fills Amount whenever both are present —
+        // never the other way around, so a plain (non-itemized) line still
+        // works exactly as before.
+        if (field === 'quantity' || field === 'unitPrice') {
+          const computed = computeAmount(
+            field === 'quantity' ? value : updated.quantity,
+            field === 'unitPrice' ? value : updated.unitPrice,
+          );
+          if (computed) updated.amount = computed;
+        }
+        return updated;
+      }),
+    );
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -59,10 +92,16 @@ export function CreateInvoiceDialog({ clientId, open, onOpenChange }: CreateInvo
     mutation.mutate(
       {
         clientId,
+        dealId,
         revenueAccountCode,
         vatExempt,
         vatExemptReason: vatExempt ? vatExemptReason : undefined,
-        lines,
+        lines: lines.map((line) => ({
+          description: line.description,
+          amount: line.amount,
+          quantity: line.quantity || undefined,
+          unitPrice: line.unitPrice || undefined,
+        })),
       },
       {
         onSuccess: (invoice) => {
@@ -115,6 +154,23 @@ export function CreateInvoiceDialog({ clientId, open, onOpenChange }: CreateInvo
                     className="flex-1"
                   />
                   <Input
+                    aria-label={`Line ${index + 1} quantity`}
+                    inputMode="decimal"
+                    placeholder="Qty"
+                    value={line.quantity}
+                    onChange={(e) => updateLine(index, 'quantity', e.target.value)}
+                    className="w-16"
+                  />
+                  <Input
+                    aria-label={`Line ${index + 1} unit price`}
+                    inputMode="decimal"
+                    pattern={AMOUNT_PATTERN}
+                    placeholder="Unit"
+                    value={line.unitPrice}
+                    onChange={(e) => updateLine(index, 'unitPrice', e.target.value)}
+                    className="w-24"
+                  />
+                  <Input
                     aria-label={`Line ${index + 1} amount`}
                     inputMode="decimal"
                     pattern={AMOUNT_PATTERN}
@@ -141,7 +197,12 @@ export function CreateInvoiceDialog({ clientId, open, onOpenChange }: CreateInvo
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setLines((prev) => [...prev, { description: '', amount: '' }])}
+                onClick={() =>
+                  setLines((prev) => [
+                    ...prev,
+                    { description: '', quantity: '', unitPrice: '', amount: '' },
+                  ])
+                }
               >
                 <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
                 Add line

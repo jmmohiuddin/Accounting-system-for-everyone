@@ -8,6 +8,12 @@ export interface CreateReceiptData {
   amount: Prisma.Decimal | string | number;
   moneyAccountId: string;
   receivedDate: Date;
+  /** Both added by the Client Management & Business Operations round
+   * (founder decision 2026-08-09) -- no separate installment model was
+   * created; unlimited partial Receipts per Invoice already worked and
+   * still do. */
+  method?: string | null;
+  note?: string | null;
   /** Mandatory and unique (founder decision 2026-07-23) -- the journal
    * entry this exact receipt moved cash through. Always created inside
    * the SAME database transaction as that journal entry (see

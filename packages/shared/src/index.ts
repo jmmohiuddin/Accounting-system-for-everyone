@@ -28,3 +28,5 @@ export * from './dto/client-due.js';
 export * from './dto/vendor-due.js';
 export * from './dto/asset-register.js';
 export * from './dto/subscriptions.js';
+export * from './dto/deal.js';
+export * from './dto/office-expense.js';

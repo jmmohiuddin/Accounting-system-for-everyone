@@ -10,6 +10,7 @@ import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { ClientDetailPage } from '@/pages/client-detail-page.js';
 import { ClientsPage } from '@/pages/clients-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
+import { DealDetailPage } from '@/pages/deal-detail-page.js';
 import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
 import { FounderSettingsPage } from '@/pages/founder-settings-page.js';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page.js';
@@ -20,6 +21,7 @@ import { LoginPage } from '@/pages/login-page.js';
 import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
 import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
+import { OfficeExpensesPage } from '@/pages/office-expenses-page.js';
 import { ProfitAndLossReportPage } from '@/pages/profit-and-loss-report-page.js';
 import { ReconciliationPage } from '@/pages/reconciliation-page.js';
 import { ReconciliationWorkspacePage } from '@/pages/reconciliation-workspace-page.js';
@@ -65,7 +67,9 @@ export function AppRoutes() {
           <Route path="reconciliation/:id/report" element={<ReconciliationReportPage />} />
           <Route path="clients" element={<ClientsPage />} />
           <Route path="clients/:id" element={<ClientDetailPage />} />
+          <Route path="deals/:id" element={<DealDetailPage />} />
           <Route path="invoices/:id" element={<InvoiceDetailPage />} />
+          <Route path="office-expenses" element={<OfficeExpensesPage />} />
           <Route path="vendors" element={<VendorsPage />} />
           <Route path="vendors/:id" element={<VendorDetailPage />} />
           <Route path="bills/:id" element={<BillDetailPage />} />

@@ -8,6 +8,8 @@ import type { NfosEvent } from '../../../src/events/catalog.js';
 import { ClientDueServiceImpl } from '../../../src/services/client-due-service/client-due.service.js';
 import type { AccountRepository } from '../../../src/repositories/account-repository/types.js';
 import type { ClientRepository } from '../../../src/repositories/client-repository/types.js';
+import type { Deal } from '@prisma/client';
+import type { DealRepository } from '../../../src/repositories/deal-repository/types.js';
 import type {
   InvoiceRepository,
   InvoiceWithReceipts,
@@ -67,6 +69,72 @@ class FakeClientRepo implements ClientRepository {
     const row = this.rows.get(id)!;
     this.rows.set(id, { ...row, archivedAt: new Date() });
   }
+  async search(query: string) {
+    const q = query.toLowerCase();
+    return [...this.rows.values()].filter(
+      (c) =>
+        !c.archivedAt &&
+        (c.id === query ||
+          c.name.toLowerCase().includes(q) ||
+          (c.companyName ?? '').toLowerCase().includes(q) ||
+          (c.phone ?? '').toLowerCase().includes(q) ||
+          (c.email ?? '').toLowerCase().includes(q)),
+    );
+  }
+}
+
+class FakeDealRepo implements DealRepository {
+  rows = new Map<string, Deal>();
+  async create(data: Parameters<DealRepository['create']>[0]) {
+    const row = {
+      ...data,
+      description: data.description ?? null,
+      expectedDeliveryDate: data.expectedDeliveryDate ?? null,
+      paymentTerms: data.paymentTerms ?? null,
+      deliverables: data.deliverables ?? null,
+      includedFeatures: data.includedFeatures ?? null,
+      notes: data.notes ?? null,
+      totalValue: d(String(data.totalValue)),
+      status: 'DRAFT',
+      completedAt: null,
+      archivedAt: null,
+      createdAt: new Date(),
+    } as Deal;
+    this.rows.set(row.id, row);
+    return row;
+  }
+  async findMany(filter: Parameters<DealRepository['findMany']>[0] = {}) {
+    return [...this.rows.values()].filter(
+      (deal) =>
+        (filter.includeArchived || !deal.archivedAt) &&
+        (!filter.clientId || deal.clientId === filter.clientId) &&
+        (!filter.status || deal.status === filter.status),
+    );
+  }
+  async findById(id: string) {
+    return this.rows.get(id) ?? null;
+  }
+  async update(id: string, data: Parameters<DealRepository['update']>[1]) {
+    const row = this.rows.get(id)!;
+    const { totalValue, ...rest } = data;
+    const updated: Deal = {
+      ...row,
+      ...rest,
+      totalValue: totalValue !== undefined ? d(String(totalValue)) : row.totalValue,
+    };
+    this.rows.set(id, updated);
+    return updated;
+  }
+  async markCompleted(id: string) {
+    const row = this.rows.get(id)!;
+    const updated = { ...row, status: 'COMPLETED' as const, completedAt: new Date() };
+    this.rows.set(id, updated);
+    return updated;
+  }
+  async archive(id: string) {
+    const row = this.rows.get(id)!;
+    this.rows.set(id, { ...row, archivedAt: new Date() });
+  }
 }
 
 class FakeInvoiceRepo implements InvoiceRepository {
@@ -78,11 +146,14 @@ class FakeInvoiceRepo implements InvoiceRepository {
       id: l.id,
       invoiceId: data.id,
       description: l.description,
+      quantity: l.quantity ? d(String(l.quantity)) : null,
+      unitPrice: l.unitPrice ? d(String(l.unitPrice)) : null,
       amount: d(String(l.amount)),
     }));
     const row = {
       id: data.id,
       clientId: data.clientId,
+      dealId: data.dealId ?? null,
       invoiceNumber: `INV-2026-${String(this.seq).padStart(6, '0')}`,
       issueDate: data.issueDate,
       dueDate: data.dueDate,
@@ -178,6 +249,7 @@ const MONEY_ACCOUNT: MoneyAccount = {
 
 describe('ClientDueServiceImpl', () => {
   let clients: FakeClientRepo;
+  let deals: FakeDealRepo;
   let invoices: FakeInvoiceRepo;
   let accounts: AccountRepository;
   let moneyAccounts: MoneyAccountRepository;
@@ -190,6 +262,7 @@ describe('ClientDueServiceImpl', () => {
 
   beforeEach(() => {
     clients = new FakeClientRepo();
+    deals = new FakeDealRepo();
     invoices = new FakeInvoiceRepo();
     postedInputs = [];
     createdReceipts = [];
@@ -247,6 +320,8 @@ describe('ClientDueServiceImpl', () => {
           amount: d(String(data.amount)),
           moneyAccountId: data.moneyAccountId,
           receivedDate: data.receivedDate,
+          method: data.method ?? null,
+          note: data.note ?? null,
           journalEntryId: data.journalEntryId,
           createdByFounderId: data.createdByFounderId,
           createdAt: new Date(),
@@ -277,6 +352,7 @@ describe('ClientDueServiceImpl', () => {
       journalPosting,
       receiptUow,
       events,
+      deals,
     );
   });
 
@@ -304,10 +380,24 @@ describe('ClientDueServiceImpl', () => {
       return service.createClient({ name: 'Acme Corp' });
     }
 
+    async function makeClientAndDeal() {
+      const client = await makeClient();
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
+      return { client, deal };
+    }
+
     it('rejects an unknown client', async () => {
       await expect(
         service.createInvoice({
           clientId: 'missing',
+          dealId: 'missing',
           revenueAccountCode: '4100',
           vatExempt: false,
           lines: [{ description: 'Work', amount: '100.00' }],
@@ -317,11 +407,41 @@ describe('ClientDueServiceImpl', () => {
     });
 
     it('rejects an archived client', async () => {
-      const client = await makeClient();
+      const { client, deal } = await makeClientAndDeal();
       await service.archiveClient(client.id);
       await expect(
         service.createInvoice({
           clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: false,
+          lines: [{ description: 'Work', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('rejects an unknown Deal', async () => {
+      const client = await makeClient();
+      await expect(
+        service.createInvoice({
+          clientId: client.id,
+          dealId: 'missing',
+          revenueAccountCode: '4100',
+          vatExempt: false,
+          lines: [{ description: 'Work', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it('rejects a Deal that belongs to a different client', async () => {
+      const { deal } = await makeClientAndDeal();
+      const otherClient = await makeClient();
+      await expect(
+        service.createInvoice({
+          clientId: otherClient.id,
+          dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
           lines: [{ description: 'Work', amount: '100.00' }],
@@ -331,10 +451,11 @@ describe('ClientDueServiceImpl', () => {
     });
 
     it('rejects an invoice with no lines', async () => {
-      const client = await makeClient();
+      const { client, deal } = await makeClientAndDeal();
       await expect(
         service.createInvoice({
           clientId: client.id,
+          dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
           lines: [],
@@ -344,10 +465,11 @@ describe('ClientDueServiceImpl', () => {
     });
 
     it('rejects a non-positive line amount', async () => {
-      const client = await makeClient();
+      const { client, deal } = await makeClientAndDeal();
       await expect(
         service.createInvoice({
           clientId: client.id,
+          dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
           lines: [{ description: 'Work', amount: '0.00' }],
@@ -356,11 +478,26 @@ describe('ClientDueServiceImpl', () => {
       ).rejects.toThrow(ValidationError);
     });
 
-    it('rejects vatExempt with no reason (BR-15)', async () => {
-      const client = await makeClient();
+    it('rejects a line whose amount does not equal quantity * unit price', async () => {
+      const { client, deal } = await makeClientAndDeal();
       await expect(
         service.createInvoice({
           clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: false,
+          lines: [{ description: 'Work', quantity: '2', unitPrice: '50.00', amount: '999.00' }],
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
+
+    it('rejects vatExempt with no reason (BR-15)', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      await expect(
+        service.createInvoice({
+          clientId: client.id,
+          dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: true,
           lines: [{ description: 'Work', amount: '100.00' }],
@@ -370,13 +507,14 @@ describe('ClientDueServiceImpl', () => {
     });
 
     it('computes subtotal/VAT correctly and publishes invoice.created', async () => {
-      const client = await makeClient();
+      const { client, deal } = await makeClientAndDeal();
       const invoice = await service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
         lines: [
-          { description: 'Design', amount: '600.00' },
+          { description: 'Design', quantity: '2', unitPrice: '300.00', amount: '600.00' },
           { description: 'Development', amount: '400.00' },
         ],
         createdByFounderId: 'founder-1',
@@ -386,13 +524,15 @@ describe('ClientDueServiceImpl', () => {
       expect(invoice.invoice.vatAmount.toFixed(2)).toBe('50.00');
       expect(invoice.totalAmount.toFixed(2)).toBe('1050.00');
       expect(invoice.status).toBe('UNPAID');
+      expect(invoice.invoice.dealId).toBe(deal.id);
       expect(events.events.map((e) => e.eventType)).toContain('invoice.created');
     });
 
     it('accepts vatExempt with a reason and posts zero VAT', async () => {
-      const client = await makeClient();
+      const { client, deal } = await makeClientAndDeal();
       const invoice = await service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
         vatExemptReason: 'Export of services',
@@ -407,8 +547,17 @@ describe('ClientDueServiceImpl', () => {
   describe('recordReceipt', () => {
     async function makeInvoice(vatExempt = false) {
       const client = await service.createClient({ name: 'Acme Corp' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
       return service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt,
         vatExemptReason: vatExempt ? 'Export of services' : undefined,
@@ -531,8 +680,17 @@ describe('ClientDueServiceImpl', () => {
   describe('getClientDueReport', () => {
     it('aggregates outstanding amounts per client and company-wide', async () => {
       const client = await service.createClient({ name: 'Acme Corp' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
       await service.createInvoice({
         clientId: client.id,
+        dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
         vatExemptReason: 'Export of services',
@@ -544,6 +702,58 @@ describe('ClientDueServiceImpl', () => {
       expect(report.companyTotalDue.toFixed(2)).toBe('1000.00');
       expect(report.clients).toHaveLength(1);
       expect(report.clients[0]!.totalDue.toFixed(2)).toBe('1000.00');
+    });
+  });
+
+  describe('searchClients', () => {
+    it('matches by name (case-insensitive)', async () => {
+      await service.createClient({ name: 'Acme Corp' });
+      const results = await service.searchClients('acme');
+      expect(results).toHaveLength(1);
+    });
+  });
+
+  describe('getClientActivity', () => {
+    it('throws NotFoundError for an unknown client', async () => {
+      await expect(service.getClientActivity('missing')).rejects.toThrow(NotFoundError);
+    });
+
+    it('merges Deal/Invoice/Receipt into one newest-first feed', async () => {
+      const client = await service.createClient({ name: 'Acme Corp' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [{ description: 'Work', amount: '1000.00' }],
+        createdByFounderId: 'founder-1',
+      });
+      await service.recordReceipt({
+        invoiceId: invoice.invoice.id,
+        amount: '1000.00', // full payment, VAT-exempt so total is exactly 1000
+        moneyAccountId: MONEY_ACCOUNT.id,
+        createdByFounderId: 'founder-1',
+      });
+
+      const activity = await service.getClientActivity(client.id);
+      const types = activity.map((a) => a.type);
+      expect(types).toContain('DEAL_CREATED');
+      expect(types).toContain('INVOICE_CREATED');
+      expect(types).toContain('PAYMENT_RECEIVED');
+      expect(types).toContain('INVOICE_PAID');
+      // Newest-first ordering.
+      expect(activity[0]!.occurredAt.getTime()).toBeGreaterThanOrEqual(
+        activity[activity.length - 1]!.occurredAt.getTime(),
+      );
     });
   });
 });

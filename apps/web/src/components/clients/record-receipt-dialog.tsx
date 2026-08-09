@@ -36,19 +36,23 @@ export function RecordReceiptDialog({
 }: RecordReceiptDialogProps) {
   const [amount, setAmount] = useState('');
   const [moneyAccountId, setMoneyAccountId] = useState('');
+  const [method, setMethod] = useState('');
+  const [note, setNote] = useState('');
   const mutation = useRecordReceipt(invoiceId);
   const notify = useNotify();
 
   function reset() {
     setAmount('');
     setMoneyAccountId('');
+    setMethod('');
+    setNote('');
     mutation.reset();
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     mutation.mutate(
-      { amount, moneyAccountId },
+      { amount, moneyAccountId, method: method || undefined, note: note || undefined },
       {
         onSuccess: () => {
           notify.notifySuccess('Receipt recorded', `Posted through the ledger as REVENUE.`);
@@ -95,6 +99,24 @@ export function RecordReceiptDialog({
                 value={moneyAccountId}
                 onChange={setMoneyAccountId}
                 required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="receipt-method">Payment method</Label>
+              <Input
+                id="receipt-method"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+                placeholder="Optional — e.g. Bank transfer, bKash, Cash"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="receipt-note">Note</Label>
+              <Input
+                id="receipt-note"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Optional"
               />
             </div>
             {mutation.isError && (

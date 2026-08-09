@@ -11,6 +11,12 @@ export interface ClientDto {
   id: string;
   name: string;
   contactInfo: string | null;
+  companyName: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  logoUrl: string | null;
+  notes: string | null;
   archivedAt: IsoDateString | null;
   createdAt: IsoDateString;
 }
@@ -18,6 +24,10 @@ export interface ClientDto {
 export interface InvoiceLineDto {
   id: string;
   description: string;
+  /** Optional itemized qty/unit price (founder decision 2026-08-09) —
+   * either both present or both absent. */
+  quantity: string | null;
+  unitPrice: MoneyString | null;
   amount: MoneyString;
 }
 
@@ -27,6 +37,8 @@ export interface ReceiptDto {
   amount: MoneyString;
   moneyAccountId: string;
   receivedDate: IsoDateString;
+  method: string | null;
+  note: string | null;
   journalEntryId: string;
   createdByFounderId: string;
   createdAt: IsoDateString;
@@ -40,6 +52,9 @@ export type InvoiceDueStatus = DueStatus;
 export interface InvoiceDto {
   id: string;
   clientId: string;
+  /** Mandatory for every invoice created since 2026-08-09 — nullable only
+   * for backward compatibility with invoices predating the Deal entity. */
+  dealId: string | null;
   invoiceNumber: string;
   issueDate: IsoDateString;
   dueDate: IsoDateString;
@@ -61,6 +76,9 @@ export interface InvoiceDto {
   status: InvoiceDueStatus;
   /** True only when outstandingAmount > 0 and past dueDate (DU-03). */
   overdue: boolean;
+  /** totalReceived / totalAmount * 100, rounded to 1dp (founder decision
+   * 2026-08-09) — a plain display figure, never stored. */
+  paymentPercentage: number;
 }
 
 export interface InvoiceWithDetailsDto extends InvoiceDto {
@@ -86,20 +104,38 @@ export interface ClientDueReportDto {
 export interface CreateClientInputDto {
   name: string;
   contactInfo?: string;
+  companyName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logoUrl?: string;
+  notes?: string;
 }
 
 export interface UpdateClientInputDto {
   name?: string;
   contactInfo?: string;
+  companyName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logoUrl?: string;
+  notes?: string;
 }
 
 export interface CreateInvoiceLineInputDto {
   description: string;
+  /** Either both present or both absent (founder decision 2026-08-09). */
+  quantity?: string;
+  unitPrice?: string;
   amount: string;
 }
 
 export interface CreateInvoiceInputDto {
   clientId: string;
+  /** Mandatory — founder decision 2026-08-09: an Invoice belongs to
+   * exactly one Deal. */
+  dealId: string;
   revenueAccountCode: string;
   /** YYYY-MM-DD; defaults to today. dueDate is always issueDate + 15 days
    * (BR-10) and is never founder-supplied. */
@@ -115,4 +151,26 @@ export interface RecordReceiptInputDto {
   moneyAccountId: string;
   /** YYYY-MM-DD; defaults to today. */
   receivedDate?: string;
+  method?: string;
+  note?: string;
+}
+
+/** Live-derived Client History (founder decision 2026-08-09) — never
+ * stored, never a second Timeline; see apps/api's ClientActivityItem
+ * comment for the full reasoning. */
+export type ClientActivityTypeDto =
+  | 'DEAL_CREATED'
+  | 'DEAL_COMPLETED'
+  | 'INVOICE_CREATED'
+  | 'PAYMENT_RECEIVED'
+  | 'INVOICE_PAID'
+  | 'NOTE_UPDATED';
+
+export interface ClientActivityItemDto {
+  type: ClientActivityTypeDto;
+  occurredAt: IsoDateString;
+  summary: string;
+  dealId?: string;
+  invoiceId?: string;
+  receiptId?: string;
 }
