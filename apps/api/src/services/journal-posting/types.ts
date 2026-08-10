@@ -75,4 +75,20 @@ export interface JournalPostingService {
     ctx: JournalWriteContext,
     input: PostJournalEntryInput,
   ): Promise<JournalEntryWithLines>;
+  /**
+   * Same reasoning as `postWithinTransaction` above, for a caller that
+   * must combine a reversal with another write in the SAME atomic
+   * transaction. `reverse()` uses this internally for its own composed
+   * write (original + linked allocation reversal, BR-26); Reconciliation
+   * Service's `acceptCorrection`/`resolveDuplicate` (Security & Integrity
+   * Audit, 2026-08-11 — the reversal, the replacement posting, and the
+   * ReconciliationMatch row update must all commit or roll back together,
+   * not as three independent transactions) are the first cross-module
+   * caller. Never publishes anything itself, exactly like
+   * `postWithinTransaction`.
+   */
+  reverseWithinTransaction(
+    ctx: JournalWriteContext,
+    input: ReverseJournalEntryInput,
+  ): Promise<ReversalResult>;
 }

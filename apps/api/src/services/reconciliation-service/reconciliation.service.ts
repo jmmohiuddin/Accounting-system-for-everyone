@@ -22,10 +22,16 @@ import { statementImportRepository } from '../../repositories/statement-import-r
 import type { StatementImportRepository } from '../../repositories/statement-import-repository/types.js';
 import { statementLineRepository } from '../../repositories/statement-line-repository/statement-line.repository.js';
 import type { StatementLineRepository } from '../../repositories/statement-line-repository/types.js';
+import { reconciliationUnitOfWork } from '../../repositories/reconciliation-unit-of-work/reconciliation-unit-of-work.js';
+import type { ReconciliationUnitOfWork } from '../../repositories/reconciliation-unit-of-work/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
-import type { JournalPostingService } from '../journal-posting/types.js';
+import type {
+  JournalEntryWithLines,
+  JournalPostingService,
+  ReversalResult,
+} from '../journal-posting/types.js';
 import { transactionEngine } from '../transaction-engine/transaction-engine.service.js';
 import type { TransactionEngine } from '../transaction-engine/types.js';
 import { buildCorrectedLines, copyLinesUnchanged } from './correction.js';
@@ -56,6 +62,7 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     private readonly transactions: TransactionEngine = transactionEngine,
     private readonly balances: BalanceEngine = balanceEngine,
     private readonly events: EventPublisher = eventBus,
+    private readonly reconciliationUow: ReconciliationUnitOfWork = reconciliationUnitOfWork,
   ) {}
 
   async importStatement(input: ImportStatementInput): Promise<ImportStatementResult> {
@@ -329,6 +336,15 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     return confirmed;
   }
 
+  /**
+   * Security & Integrity Audit (2026-08-11): the journal reversal, the
+   * ReconciliationMatch update, and any sibling duplicate-candidate's
+   * update now all commit or roll back together inside ONE serializable
+   * transaction (ReconciliationUnitOfWork) — previously each was its own
+   * separate top-level call, so a crash between them could leave the
+   * ledger correctly reversed while the match row stayed stuck PENDING,
+   * or vice versa.
+   */
   async resolveDuplicate(matchId: string, founderId: string): Promise<ReconciliationMatch> {
     const match = await this.getMatchOrThrow(matchId);
     this.assertType(match, ['DUPLICATE_CANDIDATE']);
@@ -343,31 +359,40 @@ export class ReconciliationServiceImpl implements ReconciliationService {
       throw new NotFoundError('The journal entry behind this duplicate candidate no longer exists');
     }
 
-    const reversal = await this.journalPosting.reverse({
-      originalEntryId: originalEntry.id,
-      createdByFounderId: founderId,
-      reason: 'Bank reconciliation: duplicate internal entry',
-    });
+    const { reversed, reversal } = await this.reconciliationUow.runSerializable(async (ctx) => {
+      const reversal = await this.journalPosting.reverseWithinTransaction(ctx, {
+        originalEntryId: originalEntry.id,
+        createdByFounderId: founderId,
+        reason: 'Bank reconciliation: duplicate internal entry',
+      });
 
-    const reversed = await this.matches.update(matchId, {
-      resolution: 'REVERSED',
-      resultingJournalEntryId: reversal.reversalOfOriginal.id,
-      resolvedByFounderId: founderId,
-      resolvedAt: new Date(),
-    });
+      const reversed = await ctx.reconciliationMatchRepository.update(matchId, {
+        resolution: 'REVERSED',
+        resultingJournalEntryId: reversal.reversalOfOriginal.id,
+        resolvedByFounderId: founderId,
+        resolvedAt: new Date(),
+      });
 
-    if (match.statementLineId) {
-      const siblings = await this.matches.findByStatementLine(match.statementLineId);
-      const other = siblings.find((s) => s.id !== matchId && s.matchType === 'DUPLICATE_CANDIDATE');
-      if (other && other.resolution === 'PENDING') {
-        await this.matches.update(other.id, {
-          resolution: 'KEPT',
-          resolvedByFounderId: founderId,
-          resolvedAt: new Date(),
-        });
+      if (match.statementLineId) {
+        const siblings = await ctx.reconciliationMatchRepository.findByStatementLine(
+          match.statementLineId,
+        );
+        const other = siblings.find(
+          (s) => s.id !== matchId && s.matchType === 'DUPLICATE_CANDIDATE',
+        );
+        if (other && other.resolution === 'PENDING') {
+          await ctx.reconciliationMatchRepository.update(other.id, {
+            resolution: 'KEPT',
+            resolvedByFounderId: founderId,
+            resolvedAt: new Date(),
+          });
+        }
       }
-    }
 
+      return { reversed, reversal };
+    });
+
+    this.publishJournalReversed(originalEntry.id, reversal, founderId);
     this.publishResolved(reversed, founderId);
     return reversed;
   }
@@ -405,6 +430,15 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     return resolved;
   }
 
+  /**
+   * Security & Integrity Audit (2026-08-11): the reversal of the original
+   * entry, the posting of its corrected replacement, and the
+   * ReconciliationMatch update now all commit or roll back together
+   * inside ONE serializable transaction (ReconciliationUnitOfWork) —
+   * previously each was its own separate top-level call, so a crash
+   * mid-sequence could leave the original reversed with no replacement
+   * posted, or a replacement posted with the match still stuck PENDING.
+   */
   async acceptCorrection(matchId: string, founderId: string): Promise<ReconciliationMatch> {
     const match = await this.getMatchOrThrow(matchId);
     this.assertType(match, ['WRONG_AMOUNT', 'WRONG_DATE']);
@@ -423,32 +457,40 @@ export class ReconciliationServiceImpl implements ReconciliationService {
       throw new NotFoundError('The original journal entry no longer exists');
     }
 
-    await this.journalPosting.reverse({
-      originalEntryId: original.id,
-      createdByFounderId: founderId,
-      reason: `Bank reconciliation: ${match.matchType === 'WRONG_AMOUNT' ? 'wrong amount' : 'wrong date'} correction`,
-    });
+    const { corrected, reversal, replacement } = await this.reconciliationUow.runSerializable(
+      async (ctx) => {
+        const reversal = await this.journalPosting.reverseWithinTransaction(ctx, {
+          originalEntryId: original.id,
+          createdByFounderId: founderId,
+          reason: `Bank reconciliation: ${match.matchType === 'WRONG_AMOUNT' ? 'wrong amount' : 'wrong date'} correction`,
+        });
 
-    const correctedLines =
-      match.matchType === 'WRONG_AMOUNT'
-        ? buildCorrectedLines(original.lines, match.moneyAccountId, statementLine.amount.abs())
-        : copyLinesUnchanged(original.lines);
+        const correctedLines =
+          match.matchType === 'WRONG_AMOUNT'
+            ? buildCorrectedLines(original.lines, match.moneyAccountId, statementLine.amount.abs())
+            : copyLinesUnchanged(original.lines);
 
-    const replacement = await this.journalPosting.post({
-      entryType: original.entryType,
-      entryDate: match.matchType === 'WRONG_DATE' ? statementLine.date : original.entryDate,
-      createdByFounderId: founderId,
-      reason: original.reason ?? undefined,
-      lines: correctedLines,
-    });
+        const replacement = await this.journalPosting.postWithinTransaction(ctx, {
+          entryType: original.entryType,
+          entryDate: match.matchType === 'WRONG_DATE' ? statementLine.date : original.entryDate,
+          createdByFounderId: founderId,
+          reason: original.reason ?? undefined,
+          lines: correctedLines,
+        });
 
-    const corrected = await this.matches.update(matchId, {
-      resolution: 'CORRECTED',
-      resultingJournalEntryId: replacement.id,
-      resolvedByFounderId: founderId,
-      resolvedAt: new Date(),
-    });
+        const corrected = await ctx.reconciliationMatchRepository.update(matchId, {
+          resolution: 'CORRECTED',
+          resultingJournalEntryId: replacement.id,
+          resolvedByFounderId: founderId,
+          resolvedAt: new Date(),
+        });
 
+        return { corrected, reversal, replacement };
+      },
+    );
+
+    this.publishJournalReversed(original.id, reversal, founderId);
+    this.publishJournalPosted(replacement);
     this.publishResolved(corrected, founderId);
     return corrected;
   }
@@ -728,6 +770,82 @@ export class ReconciliationServiceImpl implements ReconciliationService {
         resolvedByFounderId: founderId,
       }),
     );
+  }
+
+  /** Best-effort, post-commit only (same rule as JournalPostingService's
+   * own publishPosted) — acceptCorrection's transaction has already
+   * committed by the time this runs. Mirrors post()'s own event set
+   * exactly, since postWithinTransaction itself never publishes
+   * anything — Dashboard/Timeline/Audit Trail must see this replacement
+   * entry exactly like any other normal posting. */
+  private publishJournalPosted(entry: JournalEntryWithLines): void {
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: entry.id,
+          referenceNumber: entry.referenceNumber,
+          entryType: entry.entryType,
+          createdByFounderId: entry.createdByFounderId,
+        }),
+      );
+      this.events.publish(
+        createEvent('reference-number.assigned', {
+          entryId: entry.id,
+          referenceNumber: entry.referenceNumber,
+        }),
+      );
+
+      const equityFounderIds = [
+        ...new Set(entry.lines.flatMap((line) => (line.founderId ? [line.founderId] : []))),
+      ];
+      if (equityFounderIds.length > 0) {
+        this.events.publish(
+          createEvent('equity.changed', { founderIds: equityFounderIds, entryId: entry.id }),
+        );
+      }
+    } catch {
+      // Deliberately swallowed — same reasoning as every other post-commit publisher.
+    }
+  }
+
+  /** Best-effort, post-commit only — acceptCorrection/resolveDuplicate's
+   * transaction has already committed by the time this runs. Mirrors
+   * reverse()'s own event set exactly, since reverseWithinTransaction
+   * itself never publishes anything. */
+  private publishJournalReversed(
+    originalEntryId: string,
+    result: ReversalResult,
+    founderId: string,
+  ): void {
+    try {
+      this.events.publish(
+        createEvent('journal.reversed', {
+          originalEntryId,
+          reversalEntryId: result.reversalOfOriginal.id,
+          allocationReversalEntryId: result.reversalOfAllocation?.id ?? null,
+          createdByFounderId: founderId,
+        }),
+      );
+
+      const equityFounderIds = [
+        ...new Set(
+          [
+            ...result.reversalOfOriginal.lines,
+            ...(result.reversalOfAllocation?.lines ?? []),
+          ].flatMap((line) => (line.founderId ? [line.founderId] : [])),
+        ),
+      ];
+      if (equityFounderIds.length > 0) {
+        this.events.publish(
+          createEvent('equity.changed', {
+            founderIds: equityFounderIds,
+            entryId: result.reversalOfOriginal.id,
+          }),
+        );
+      }
+    } catch {
+      // Deliberately swallowed — same reasoning as every other post-commit publisher.
+    }
   }
 }
 

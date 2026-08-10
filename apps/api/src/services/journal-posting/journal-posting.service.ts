@@ -205,7 +205,7 @@ export class JournalPostingServiceImpl implements JournalPostingService {
     return result;
   }
 
-  private async reverseWithinTransaction(
+  async reverseWithinTransaction(
     ctx: JournalWriteContext,
     input: ReverseJournalEntryInput,
   ): Promise<ReversalResult> {

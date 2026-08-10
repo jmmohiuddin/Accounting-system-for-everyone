@@ -3,6 +3,8 @@ import argon2 from 'argon2';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { prisma } from '../../src/lib/prisma.js';
+import { eventBus } from '../../src/events/event-bus.js';
+import type { AuthLoginFailedPayload } from '../../src/events/catalog.js';
 import { isLiveDatabaseAvailable, getSeededFounders } from '../helpers/db-test.js';
 
 /**
@@ -142,6 +144,50 @@ describe.skipIf(!authReady)('Auth flow (live, requires phase_1c_founder_auth mig
       payload: { refreshToken: session2.refreshToken },
     });
     expect(afterLogout.statusCode).toBe(401);
+  });
+
+  it('a failed login never publishes the raw attempted name into the audit-bound event (Security & Integrity Audit, 2026-08-11)', async () => {
+    const passwordLookingInput = 'Tr0ub4dor&3-my-actual-password!!';
+
+    // A separate app instance -- its own rate-limit counter, so this
+    // doesn't compete with the shared `app`'s login-attempt budget used
+    // by the other tests in this file (both apps hit the same live DB).
+    const isolatedApp = await buildApp();
+
+    const captured: AuthLoginFailedPayload[] = [];
+    const subscription = eventBus.subscribe('*', (event) => {
+      if (event.eventType === 'auth.login.failed') {
+        captured.push(event.payload as AuthLoginFailedPayload);
+      }
+    });
+
+    try {
+      // Simulates the realistic slip this fix exists for: a founder
+      // pastes their password into the "name" field by autofill habit.
+      const res = await isolatedApp.inject({
+        method: 'POST',
+        url: '/api/v1/auth/login',
+        payload: { name: passwordLookingInput, password: 'irrelevant' },
+      });
+      expect(res.statusCode).toBe(401);
+
+      await eventBus.waitForIdle();
+      expect(captured).toHaveLength(1);
+
+      const payload = captured[0]!;
+      // The field simply doesn't exist anymore -- not just "empty".
+      expect(payload).not.toHaveProperty('attemptedName');
+      expect(payload.attemptedNameRecognized).toBe(false);
+      expect(payload.founderId).toBeNull();
+      expect(payload.stage).toBe('password');
+
+      // Belt-and-braces: the raw string must not appear ANYWHERE in the
+      // serialized payload, under any field name.
+      expect(JSON.stringify(payload)).not.toContain(passwordLookingInput);
+    } finally {
+      subscription.unsubscribe();
+      await isolatedApp.close();
+    }
   });
 
   it('a founder with no password set cannot log in', async () => {

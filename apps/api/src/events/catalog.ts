@@ -113,15 +113,20 @@ export interface AuthLoginSucceededPayload {
 }
 
 export interface AuthLoginFailedPayload {
-  /** The name as submitted for a `stage: 'password'` failure
-   * (already length-capped by the route's zod schema) — kept for
-   * forensic value even when it matches no founder. Null for a
-   * `stage: 'mfa'` failure, where the founder is already known and there
-   * is no "attempted name" concept (a TOTP code isn't a name). */
-  attemptedName: string | null;
+  /** Whether the submitted name matched a real founder, for a
+   * `stage: 'password'` failure — always `true` for `stage: 'mfa'` (the
+   * provisional token already names a known founder). Deliberately a
+   * boolean, never the raw submitted string (Security & Integrity Audit,
+   * 2026-08-11): the `name` field has no format constraint, so a founder
+   * who mistypes their password into it — a common autofill/muscle-memory
+   * slip — must never have that value land verbatim in a table that is
+   * immutable and can never be edited or deleted (trg_7). This still
+   * preserves the real forensic distinction the audit trail needs: an
+   * unrecognized-name attempt vs. a known-founder-wrong-password attempt. */
+  attemptedNameRecognized: boolean;
   /** Set whenever the founder is known — always for `stage: 'mfa'`
    * (the provisional token already names one), and for `stage: 'password'`
-   * only when `attemptedName` matched a real founder (i.e. the failure
+   * only when the attempted name matched a real founder (i.e. the failure
    * was specifically a wrong password, not an unrecognized name). Never
    * used to change the client-visible response, which stays uniform
    * (Auth Service's own timing-safe design) regardless of which case

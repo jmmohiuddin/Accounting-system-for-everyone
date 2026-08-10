@@ -328,6 +328,54 @@ export async function readManifest(bundleDir: string): Promise<BackupManifest> {
   return JSON.parse(raw) as BackupManifest;
 }
 
+/**
+ * Resolves a manifest document entry to a real path strictly inside
+ * `bundleDir/documents/`, or throws. `manifest.json` is unencrypted,
+ * unsigned JSON (Security & Integrity Audit, 2026-08-11) — without this,
+ * a tampered `storageKey`/`file` pair could make `backup:restore`/
+ * `backup:verify-drill` write a decrypted file outside the intended
+ * documents directory, or read real encrypted content under a mismatched
+ * key. Every read and write of a document's bundle file goes through
+ * this one function, so there is exactly one place this is enforced.
+ *
+ * Rejects: a `storageKey` containing a path separator, `..`, or an
+ * absolute path (it must always be a single safe filename segment); a
+ * `file` that doesn't exactly equal the one value `storageKey`
+ * deterministically maps to (`documents/<storageKey>.enc` — always true
+ * for a manifest this codebase itself wrote); and, as a final backstop,
+ * a resolved path that isn't actually inside `bundleDir`.
+ */
+function safeDocumentBundlePath(bundleDir: string, storageKey: string, file: string): string {
+  if (
+    storageKey.length === 0 ||
+    storageKey.includes('/') ||
+    storageKey.includes('\\') ||
+    storageKey.includes('..') ||
+    path.isAbsolute(storageKey)
+  ) {
+    throw new Error(
+      `Backup manifest contains an unsafe document storageKey: ${JSON.stringify(storageKey)}`,
+    );
+  }
+
+  const expectedFile = `documents/${storageKey}.enc`;
+  if (file !== expectedFile) {
+    throw new Error(
+      `Backup manifest is inconsistent for document "${storageKey}": file is ${JSON.stringify(file)}, expected ${JSON.stringify(expectedFile)}`,
+    );
+  }
+
+  const resolvedRoot = path.resolve(bundleDir) + path.sep;
+  const resolved = path.resolve(bundleDir, file);
+  if (!resolved.startsWith(resolvedRoot)) {
+    throw new Error(
+      `Backup manifest document file escapes the bundle directory: ${JSON.stringify(file)}`,
+    );
+  }
+
+  return resolved;
+}
+
 /** Recomputes the checksum of every file the manifest describes, as
  * currently stored on disk, and throws immediately on the first mismatch
  * — before any decryption or restore is attempted, and without modifying
@@ -346,7 +394,8 @@ export async function verifyBundleChecksums(
   }
 
   for (const doc of manifest.documents) {
-    const bytes = await readFile(path.join(bundleDir, doc.file));
+    const docPath = safeDocumentBundlePath(bundleDir, doc.storageKey, doc.file);
+    const bytes = await readFile(docPath);
     const checksum = computeChecksum(bytes);
     if (checksum !== doc.checksum) {
       throw new Error(
@@ -396,14 +445,17 @@ export async function encryptDocumentsIntoBundle(
     const buffer = await readFile(path.join(sourceDir, storageKey));
     const encrypted = encryptBuffer(buffer);
     const file = `documents/${storageKey}.enc`;
-    await writeFile(path.join(bundleDir, file), encrypted);
+    const docPath = safeDocumentBundlePath(bundleDir, storageKey, file);
+    await writeFile(docPath, encrypted);
     results.push({ storageKey, file, checksum: computeChecksum(encrypted) });
   }
   return results;
 }
 
 /** Decrypts every document the manifest lists into `targetDir`, restoring
- * each file under its original `storageKey` name. */
+ * each file under its original `storageKey` name. Both the bundle-side
+ * read path and the `targetDir`-side write path are only ever built from
+ * a `storageKey` that `safeDocumentBundlePath` has already validated. */
 export async function decryptDocumentsFromBundle(
   bundleDir: string,
   manifest: BackupManifest,
@@ -411,7 +463,8 @@ export async function decryptDocumentsFromBundle(
 ): Promise<void> {
   await mkdir(targetDir, { recursive: true });
   for (const doc of manifest.documents) {
-    const encrypted = await readFile(path.join(bundleDir, doc.file));
+    const docPath = safeDocumentBundlePath(bundleDir, doc.storageKey, doc.file);
+    const encrypted = await readFile(docPath);
     const decrypted = decryptBuffer(encrypted);
     await writeFile(path.join(targetDir, doc.storageKey), decrypted);
   }

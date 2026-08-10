@@ -144,7 +144,7 @@ export default async function authRoutes(
         const founderId = await authService.lookupFounderIdByName(request.body.name);
         events.publish(
           createEvent('auth.login.failed', {
-            attemptedName: request.body.name,
+            attemptedNameRecognized: founderId !== null,
             founderId,
             stage: 'password',
           }),
@@ -198,7 +198,7 @@ export default async function authRoutes(
       } catch (error) {
         events.publish(
           createEvent('auth.login.failed', {
-            attemptedName: null,
+            attemptedNameRecognized: true,
             founderId: payload.founderId,
             stage: 'mfa',
           }),

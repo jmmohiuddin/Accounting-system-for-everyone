@@ -240,6 +240,7 @@ describe('SubscriptionServiceImpl', () => {
           lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
+      reverseWithinTransaction: vi.fn(),
     };
 
     subscriptionUow = {

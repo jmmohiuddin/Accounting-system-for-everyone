@@ -1107,6 +1107,63 @@ inputs.
 
 ---
 
+## Full-System Security & Integrity Audit (2026-08-11) — ✅ DONE
+
+Not one of the 18 numbered roadmap items above — the second step of the founder's own
+2026-08-10 post-item-13 strategic pivot (Backup Engine → **full-system security/integrity audit**
+→ UI/UX cleanup), run once the founder judged V1's core business features complete. Research/
+audit-only round first (11 areas: Authentication & MFA, Authorization, Financial Integrity, Audit
+Trail, Database & Migration Safety, Backup & Restore, Documents Vault, API Security, Frontend
+Security, Environment/Secrets, Data-Loss Scenarios — findings classified 🔴 CRITICAL / 🟠 IMPORTANT
+/ 🟡 MINOR / 🟢 PASS) → founder locked the fix order → fixed exactly the CRITICAL/IMPORTANT findings,
+no scope expansion, no enterprise-grade complexity added. See DECISIONS.md's 2026-08-11 entries for
+the full audit findings and locked fix order, and CHANGELOG.md for the complete outcome.
+
+**Fixed:**
+
+1. **`docker-compose.yml`** (🔴 CRITICAL) — removed the committed default Postgres password
+   fallback (now required, fails fast if unset); bound the Postgres port to `127.0.0.1` only. Also
+   rotated the actual local dev password off the placeholder value it had silently been left at.
+2. **WebSocket MFA gate** (`routes/ws.ts`, 🟠 IMPORTANT) — now enforces the same `mfaVerified`
+   check every REST route already enforces; a password-only provisional token can no longer open
+   the realtime event feed.
+3. **Failed-login audit logging** (`routes/auth.ts`, `events/catalog.ts`, 🟠 IMPORTANT) — `auth.
+login.failed` no longer stores the raw attempted `name` string (a realistic autofill mistake
+   could have put a real password into this immutable table); stores only whether it matched a
+   known founder.
+4. **Backup manifest path validation** (`lib/backup.ts`, 🟠 IMPORTANT) — every document's
+   `storageKey`/`file` is now validated (no path separators, no `..`, no absolute path, and must
+   match what the `storageKey` alone deterministically maps to) before use in any filesystem path,
+   closing a path-traversal gap in a tampered/crafted `manifest.json`.
+5. **Reconciliation transaction composition** (`services/reconciliation-service`, 🟠 IMPORTANT) —
+   `acceptCorrection`/`resolveDuplicate` now compose their journal write(s) and their
+   `ReconciliationMatch` update(s) into one atomic transaction (new `ReconciliationUnitOfWork`,
+   mirroring `ReceiptUnitOfWork`'s established pattern), closing the gap where a crash mid-sequence
+   could leave the ledger correctly changed while the match row stayed stuck `PENDING`.
+
+**Deferred, by explicit founder instruction:**
+
+- **Profit/Loss Allocation sweep** (`EquityEngine.allocateProfitOrLoss`) — confirmed to have zero
+  call sites anywhere in the running system (built and unit-tested, never wired to any route/CLI).
+  Not a security bug; a functional-completeness gap. Recorded as **intentionally dormant** — not
+  implemented or wired this round.
+- Every 🟡 MINOR finding (MFA opt-in-vs-"mandatory" doc comment, unused `JWT_REFRESH_SECRET`
+  config, a cosmetic `Number()` sign-check idiom, a rare-but-safe-by-construction rounding edge
+  case, a dead event-catalog union member) — left as documented, non-urgent notes, no code change.
+
+**Verification:** 614/618 backend tests passing (4 skipped by design gating; 11 apparent failures
+on one run were confirmed pure parallel-test/live-DB serialization contention — a clean immediate
+re-run passed 614/618, same total, no code fix involved), 377/377 frontend passing. `verify:
+rollback` PASS (13 migrations — no migration this round). `audit:db` PASS (9 passed, 1 pre-existing
+unrelated warning, 0 failed). `verify:audit-trail` PASS (1,401 rows, unbroken). Full `backup:create`
+→ `backup:verify-drill` lifecycle re-verified clean after every fix. Reconciliation's atomicity was
+proven directly against the live database (4 new tests: a successful correction/duplicate-resolution
+each commits its journal write(s) and match update together; a simulated failure on the match-update
+step correctly rejects the whole operation and leaves the match `PENDING`, never silently resolved).
+Typecheck and lint clean across `apps/api` and `apps/web`.
+
+---
+
 ## Recommended Optimal Sequence
 
 Combining tier priority with the dependency notes above (a founder-adjustable starting point, not

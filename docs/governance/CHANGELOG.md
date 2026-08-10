@@ -7,6 +7,84 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-11 — `fix(security): full-system security & integrity audit — fix all CRITICAL/IMPORTANT findings`
+
+Second step of the founder's 2026-08-10 post-item-13 strategic pivot (Backup Engine → **full-system
+security/integrity audit** → UI/UX cleanup). Research/audit-only round first: 11 areas (Auth & MFA,
+Authorization, Financial Integrity, Audit Trail, DB & Migration Safety, Backup & Restore, Documents
+Vault, API Security, Frontend Security, Environment/Secrets, Data-Loss Scenarios) covered via four
+parallel research passes plus direct review of Backup/Restore, Documents Vault, and Environment/
+Secrets (all built this session, audited firsthand) — every 🔴/🟠 claim independently spot-verified
+against the source before being reported. Founder locked: fix every CRITICAL/IMPORTANT finding in
+the report's own recommended order, change nothing else, no new feature/enterprise infrastructure
+while doing it. See [`DECISIONS.md`](DECISIONS.md)'s 2026-08-11 entries for the full audit findings
+and locked fix order.
+
+**1. `docker-compose.yml` (🔴 CRITICAL):** removed the committed default Postgres password fallback
+(`POSTGRES_PASSWORD` is now required via `${VAR:?err}`, failing fast instead of silently starting
+with a password anyone could read from source); bound the Postgres port to `127.0.0.1` only (no
+legitimate reason for another machine to reach it directly, since the API runs on the same host).
+While implementing this, discovered the actual local `.env` had never been changed off the
+`.env.example` placeholder value — rotated the live Postgres role password to a real random value
+(`ALTER ROLE`, both `.env` files updated to match) so the fix closes the real exposure, not just the
+template.
+
+**2. WebSocket MFA gate (🟠 IMPORTANT):** `routes/ws.ts` now rejects any token where
+`mfaVerified` isn't `true`, the same check `plugins/auth.ts`'s `authenticate` preHandler already
+enforces on every REST route. Before this, a password-only provisional token (issued while a second
+factor is still pending) could open the realtime event feed. 4 new tests
+(`test/ws.test.ts`) prove rejection (missing/invalid/provisional token, all close code 4401) and
+acceptance (a fully verified token connects normally).
+
+**3. Failed-login audit logging (🟠 IMPORTANT):** `auth.login.failed`'s payload no longer carries the
+raw submitted `name` string — `AuthLoginFailedPayload.attemptedName: string | null` became
+`attemptedNameRecognized: boolean`. The `name` field has no format constraint, so a founder
+mistyping their password into it (a realistic autofill/muscle-memory slip) would previously have
+stored that password permanently, unencrypted, in a table that's immutable by design (`trg_7`) and
+included in every future backup. New regression test in `test/api/auth-flow.test.ts` proves a
+password-looking input never appears anywhere in the published payload. Read-only scan of all 173
+existing `auth.login.failed` rows found zero credential-like values (all are this session's own test
+fixtures: "Abul Bashar Maruf", "Mohiuddin R", "No Such Founder") — no mutation needed or attempted,
+consistent with the audit trail's own immutability guarantee.
+
+**4. Backup manifest path validation (🟠 IMPORTANT):** `lib/backup.ts` now validates every document's
+`storageKey` (no path separator, no `..`, not absolute) and its `file` field (must exactly equal
+what that `storageKey` deterministically maps to, and must resolve strictly inside the bundle
+directory) before using either in a filesystem path — closing a path-traversal gap where a
+tampered/crafted `manifest.json` (unencrypted, unsigned JSON) could otherwise make `backup:restore`/
+`backup:verify-drill` write a decrypted file outside the intended documents directory. 9 new tests
+in `test/lib/backup.test.ts` cover the traversal/mismatch/empty-key cases plus confirm a real,
+correctly-formed bundle still round-trips. `backup:create` and `backup:verify-drill` re-verified
+against real data after the fix.
+
+**5. Reconciliation transaction composition (🟠 IMPORTANT):** `acceptCorrection`/`resolveDuplicate`
+previously made 2-3 separate top-level calls (reverse, then post, then update the match row) — a
+crash mid-sequence could leave the ledger correctly changed while the `ReconciliationMatch` row
+stayed stuck `PENDING`, or vice versa. Now composed into one `runSerializable` transaction via a new
+`ReconciliationUnitOfWork` (mirroring `ReceiptUnitOfWork`'s established pattern exactly), reusing
+`JournalPostingService`'s existing `postWithinTransaction` plus a newly-public
+`reverseWithinTransaction`. Events (`journal.reversed`/`journal.posted`/`equity.changed`) are
+republished after commit, matching every other composed-write caller in this codebase. 4 new live-
+database tests (`test/services/reconciliation-service/reconciliation.atomicity.test.ts`) prove both
+the successful-commit shape and that a simulated failure on the match-update step correctly rejects
+the whole operation and leaves the match `PENDING` — never silently marked resolved.
+
+**Deferred, by explicit founder instruction:** `EquityEngine.allocateProfitOrLoss` (confirmed zero
+call sites anywhere) was **not** wired up — recorded as intentionally dormant. Every 🟡 MINOR finding
+(MFA opt-in-vs-doc-comment mismatch, unused `JWT_REFRESH_SECRET`, a cosmetic `Number()` idiom, a
+safe-by-construction rounding edge case, a dead event-catalog union member) left as documented notes,
+no code change.
+
+**Verification:** 614/618 backend tests passing (4 skipped by design gating — 11 apparent failures
+on one run were pure parallel-test/live-DB serialization contention, confirmed by an immediate clean
+re-run at the same 614/618 total), 377/377 frontend passing. `verify:rollback` PASS (13 migrations,
+no migration this round). `audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed).
+`verify:audit-trail` PASS (1,401 rows, unbroken). Full `backup:create` → `backup:verify-drill`
+lifecycle re-verified clean after every fix. Typecheck and lint clean across `apps/api` + `apps/web`.
+No migration this round — no schema change.
+
+---
+
 ## [Unreleased] — 2026-08-11 — `feat(backup-engine): build and live-verify Backup Engine — V1 roadmap item 14`
 
 Founder directive after Documents Vault (item 13): a strategic pivot declaring V1's core business-

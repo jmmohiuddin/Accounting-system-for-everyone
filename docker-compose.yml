@@ -7,10 +7,20 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-nfos}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nfos_dev_password}
+      # Required, no fallback -- Security & Integrity Audit (2026-08-11):
+      # a committed default password combined with the port below being
+      # network-exposed would let anyone who reads this file connect
+      # directly to the real financial database. `docker compose` refuses
+      # to start rather than silently running with a known-in-source
+      # password when this is unset -- copy .env.example to .env at the
+      # repo root and set a real value first.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in the repo root .env -- see .env.example}
       POSTGRES_DB: ${POSTGRES_DB:-nfos}
     ports:
-      - '${POSTGRES_PORT:-5432}:5432'
+      # Loopback-only: the API is expected to run on this same host
+      # (DATABASE_URL uses localhost) -- there is no legitimate reason for
+      # another machine to reach Postgres directly.
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
       - nfos_postgres_data:/var/lib/postgresql/data
     healthcheck:

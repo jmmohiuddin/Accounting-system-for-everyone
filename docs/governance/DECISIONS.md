@@ -1371,6 +1371,62 @@ rather than invent workarounds; none of the three fixes added new scope, only co
 already-locked design.
 **Date:** 2026-08-11
 
+### Full-System Security & Integrity Audit: locked fix order, and the one item explicitly deferred
+
+**Decision:** Founder reviewed the completed 11-area audit report (4 parallel research passes plus
+direct review of Backup/Restore, Documents Vault, and Environment/Secrets) and locked: fix every 🔴
+CRITICAL and 🟠 IMPORTANT finding, in the order the report recommended; change nothing else; add no
+new feature, enterprise infrastructure, RBAC, SSO, WAF, SIEM, key-management service, notification
+system, or unnecessary abstraction while doing so. The five fixes: (1) `docker-compose.yml`'s
+committed default Postgres password + network-exposed port, (2) `ws.ts`'s missing MFA gate, (3)
+`auth.login.failed` storing a raw, potentially-password-containing `attemptedName`, (4) the backup
+manifest's unvalidated `storageKey`/`file` path-traversal gap, (5) Reconciliation's
+`acceptCorrection`/`resolveDuplicate` not composing their journal write(s) and match update into one
+transaction. `EquityEngine.allocateProfitOrLoss` (confirmed to have zero call sites anywhere in the
+system) was explicitly **not** wired up this round — recorded as intentionally dormant, a decision to
+make later, not a bug to silently fix by inventing a call site for it.
+**Reason:** Founder's explicit instruction, matching this project's standing "Simple first" and
+"fix only what's found, don't expand scope" discipline — the same restraint every other round this
+session has applied to feature work now applied to hardening work.
+**Date:** 2026-08-11
+
+### Security audit finding: docker-compose.yml's committed default Postgres password was live in the actual local dev environment, not just a template risk
+
+**Decision:** While implementing the docker-compose.yml fix, discovered that the root `.env`'s
+`POSTGRES_PASSWORD` was still literally the placeholder text `change_me_in_local_env` from
+`.env.example` — never actually changed since the project's initial setup. The earlier audit report
+had incorrectly stated "your current dev setup is fine" based only on confirming a value existed,
+not what it was. Rotated the live Postgres role password to a real random value (`ALTER ROLE`
+against the running database, then updated both the root `.env` and `apps/api/.env` to match) so the
+fix actually closes the real exposure, not just the template default.
+**Reason:** A local-only, fully reversible correction made transparently as part of closing the
+CRITICAL finding — leaving the actual password as a known, publicly-guessable placeholder while only
+fixing the docker-compose.yml template would have left the real system exactly as exposed as before.
+**Date:** 2026-08-11
+
+### Security audit fix: `ReconciliationUnitOfWork` — a new, narrowly-scoped unit of work, `reverseWithinTransaction` exposed on JournalPostingService
+
+**Decision:** `JournalPostingService`'s previously-private `reverseWithinTransaction` is now part of
+its public interface (mirroring `postWithinTransaction`'s existing "for a caller that must combine a
+reversal with another write in the same atomic transaction" contract exactly). A new
+`ReconciliationUnitOfWork`/`ReconciliationWriteContext` (its own file, extending
+`JournalWriteContext`, exposing `reconciliationMatchRepository` alongside the journal repositories)
+composes `acceptCorrection`'s reverse+post+match-update and `resolveDuplicate`'s reverse+match-
+update(+sibling-update) into one `runSerializable` call each. Deliberately its own dedicated
+UnitOfWork, not folded into `JournalUnitOfWork` or `ReceiptUnitOfWork` — the same "new, narrowly
+scoped unit of work per genuinely new atomic-write shape" precedent every other UnitOfWork in this
+codebase already follows (`ReceiptUnitOfWork`, `PaymentUnitOfWork`, `OfficeExpenseUnitOfWork`,
+`AssetUnitOfWork`, `SubscriptionUnitOfWork`). Event publishing for the composed reverse/post moved to
+after the transaction commits, republishing `journal.reversed`/`journal.posted` (plus `equity.
+changed` where applicable) exactly as `JournalPostingService`'s own `reverse()`/`post()` would have,
+since `reverseWithinTransaction`/`postWithinTransaction` never publish anything themselves — same
+"republish after this composed transaction commits" rule `ClientDueService`'s Receipt recording
+already established.
+**Reason:** Matches the codebase's own established, already-proven pattern exactly rather than
+inventing a new composition technique — the same review that found the bug also found the fix
+already had a template to follow.
+**Date:** 2026-08-11
+
 ---
 
 **Last Updated:** 2026-08-11

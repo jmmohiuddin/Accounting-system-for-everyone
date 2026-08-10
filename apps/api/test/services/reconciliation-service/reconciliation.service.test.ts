@@ -217,6 +217,7 @@ describe('ReconciliationServiceImpl', () => {
       post: vi.fn(),
       reverse: vi.fn(),
       postWithinTransaction: vi.fn(),
+      reverseWithinTransaction: vi.fn(),
     };
     transactions = {
       recordExpense: vi.fn(),

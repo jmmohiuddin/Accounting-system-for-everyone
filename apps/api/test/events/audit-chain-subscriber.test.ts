@@ -69,7 +69,7 @@ describe('registerAuditChainSubscriber', () => {
 
     bus.publish(
       createEvent('auth.login.failed', {
-        attemptedName: 'Nobody',
+        attemptedNameRecognized: false,
         founderId: null,
         stage: 'password',
       }),
@@ -82,9 +82,10 @@ describe('registerAuditChainSubscriber', () => {
       entityId: null,
       founderId: null,
     });
-    expect((capturing.recorded[0]?.payload as { attemptedName: string }).attemptedName).toBe(
-      'Nobody',
-    );
+    expect(
+      (capturing.recorded[0]?.payload as { attemptedNameRecognized: boolean })
+        .attemptedNameRecognized,
+    ).toBe(false);
   });
 
   it('does NOT chain a derived/non-action event (dashboard.changed)', async () => {

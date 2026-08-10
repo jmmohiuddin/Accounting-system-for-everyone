@@ -30,6 +30,16 @@ export default async function wsRoutes(app: FastifyInstance) {
       return;
     }
 
+    // Same `mfaVerified` gate as `plugins/auth.ts`'s `authenticate`
+    // preHandler (Security & Integrity Audit, 2026-08-11): a provisional,
+    // password-only token (mfaVerified: false, issued by POST /auth/login
+    // while a second factor is still pending) must not be able to reach
+    // this realtime feed any more than it can reach a REST route.
+    if (!payload.mfaVerified) {
+      socket.close(4401, 'MFA verification required');
+      return;
+    }
+
     app.realtime.add(payload.founderId, socket);
     request.log.info({ founderId: payload.founderId }, 'realtime connection established');
 

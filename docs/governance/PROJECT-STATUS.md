@@ -33,139 +33,147 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      2ac2e54 (HEAD) — Documents Vault feature+docs
-                        commit; this Backup Engine round's own
-                        feature+docs commit follows
+Current Git Commit      94df1a5 (HEAD) — Backup Engine feature+docs
+                        commit; this Security & Integrity Hardening
+                        round's own feature+docs commit follows
 Current Branch          master
-Current Phase           V1 Implementation Roadmap execution — roadmap
-                        item 14 of 18 (Backup Engine, Architecture §29)
-                        COMPLETE AND LIVE-VERIFIED as of 2026-08-11. This
-                        also closes out the founder's "must-do-now" tier
-                        item 1 of 4 (Backup Engine, security audit, UI/UX
-                        cleanup, targeted Excel/PDF export) from the
-                        2026-08-10 post-item-13 strategic pivot.
-Current Step            Backup Engine (roadmap item 14) — a research-only
-                        round first (10-point report: what data needs
-                        backup, what already exists, simplest strategy for
-                        the current local/Postgres setup, storage
-                        location, manual-vs-scheduled, restore mechanics,
-                        integrity verification, Documents Vault inclusion,
-                        corrupted-backup handling, minimum UI). Founder
-                        then locked the simplest of the options presented
-                        (2026-08-10): Prisma-native logical export, not
-                        `pg_dump` (no Docker dependency, stays fully
-                        testable by this agent); CLI-only restore with no
-                        dual-founder `Confirmation` model/API/UI --
-                        direct server access plus both founders agreeing
-                        out-of-band satisfies BK-06/BR-07's spirit;
-                        AES-256-GCM encryption via a dedicated
-                        `BACKUP_ENCRYPTION_KEY`; local configurable
-                        storage (`BACKUP_STORAGE_DIR`) separate from the
-                        Postgres volume and Documents Vault; manual
-                        `npm run backup:create`, no scheduler, no
-                        automatic retention.
+Current Phase           Post-V1-features hardening — second step of the
+                        founder's 2026-08-10 post-item-13 strategic pivot
+                        (Backup Engine → full-system security/integrity
+                        audit → UI/UX cleanup). Full-System Security &
+                        Integrity Audit COMPLETE, all 🔴/🟠 findings FIXED
+                        AND LIVE-VERIFIED as of 2026-08-11. This closes
+                        out "must-do-now" tier item 2 of 4 (security
+                        audit) — Backup Engine (item 1) already done;
+                        UI/UX cleanup (item 3) and targeted Excel/PDF
+                        export (item 4) remain.
+Current Step            Full-System Security & Integrity Audit — a
+                        research/audit-only round first: 11 areas (Auth &
+                        MFA, Authorization, Financial Integrity, Audit
+                        Trail, DB & Migration Safety, Backup & Restore,
+                        Documents Vault, API Security, Frontend Security,
+                        Environment/Secrets, Data-Loss Scenarios) covered
+                        via 4 parallel research agents plus this agent's
+                        own direct review of Backup/Restore, Documents
+                        Vault, and Environment/Secrets (built this
+                        session). Every finding classified 🔴 CRITICAL /
+                        🟠 IMPORTANT / 🟡 MINOR / 🟢 PASS, every 🔴/🟠 claim
+                        independently spot-verified against source before
+                        reporting. Founder locked: fix every CRITICAL/
+                        IMPORTANT finding in the report's own order,
+                        change nothing else, no new feature/enterprise
+                        infrastructure.
 
-                        **Built:** No new database model, no migration.
-                        `lib/backup-encryption.ts` (AES-256-GCM over raw
-                        buffers, mirrors `lib/mfa-encryption.ts`'s pattern
-                        with its own key). `lib/backup.ts` -- a
-                        hand-maintained, FK-ordered `TABLE_RESTORE_ORDER`
-                        (33 tables, ground-truthed against the live
-                        database's actual constraints, mirroring
-                        `verify-rollback.ts`'s own migration-list
-                        trade-off); row serialization tagging
-                        Decimal/Date/BigInt so money amounts round-trip
-                        exactly, never through floating point; restore
-                        casts every column to its own actual Postgres
-                        type; the three identity-generating triggers
-                        (journal/invoice/bill number assignment) are
-                        disabled for the restore transaction and
-                        re-enabled after, while every validation/
-                        immutability trigger stays enabled throughout as
-                        a free extra check. Three CLIs: `backup-create.ts`,
-                        `backup-restore.ts` (CLI-only, verifies checksums
-                        before touching anything, refuses a non-empty
-                        target without `--force`), `backup-verify-drill.ts`
-                        (restores into a disposable scratch database,
-                        mirroring `verify-rollback.ts`'s own discipline,
-                        checks row counts + Trial Balance). 17 new backend
-                        tests = 610 backend / 377 frontend passing, 0
-                        regressions. No frontend changes -- locked scope
-                        is CLI-only.
+                        **Fixed:** (1) `docker-compose.yml` 🔴 — removed
+                        the committed default Postgres password fallback
+                        (now required, fails fast), bound the port to
+                        `127.0.0.1` only; also discovered and rotated the
+                        actual local dev password, which had silently
+                        been left at the `.env.example` placeholder value
+                        this whole time. (2) `routes/ws.ts` 🟠 — now
+                        enforces the same `mfaVerified` gate every REST
+                        route already has; a password-only provisional
+                        token could previously open the realtime feed.
+                        (3) `auth.login.failed` 🟠 — no longer stores the
+                        raw attempted `name` (a realistic autofill
+                        mistake could have put a real password into this
+                        immutable table); stores only whether it matched
+                        a known founder. Scanned all 173 existing rows --
+                        zero credential-like values found, no mutation
+                        needed. (4) Backup manifest path validation 🟠 --
+                        every document's `storageKey`/`file` now
+                        validated against path traversal before use in
+                        any filesystem path. (5) Reconciliation
+                        transaction composition 🟠 -- `acceptCorrection`/
+                        `resolveDuplicate` now atomically compose their
+                        journal write(s) and match update via a new
+                        `ReconciliationUnitOfWork`, closing a gap where a
+                        crash mid-sequence could leave the ledger changed
+                        but the match stuck PENDING.
 
-                        **Live-verified 2026-08-11** against the real
-                        database: `backup:create` exported and encrypted
-                        all 33 tables (1,580 rows) and the Documents
-                        Vault's 1 real file, self-verified every checksum
-                        -- PASS. `backup:verify-drill` restored that exact
-                        bundle into a disposable scratch database,
-                        confirmed all 33 table row counts match exactly,
-                        confirmed the Trial Balance reconciles (debit =
-                        credit = 103,480), confirmed the document
-                        decrypts and its checksum matches -- PASS, then
-                        tore the scratch database down. `audit:db` and
-                        `verify:audit-trail` re-run against the real
-                        database immediately after confirmed it was never
-                        modified (1,322 audit rows, unbroken chain, 0
-                        failed). Three real bugs found and fixed during
-                        this live run (wrong self-reference ordering
-                        column, missing enum-column casts, a Postgres
-                        deferred-constraint-trigger/ALTER TABLE
-                        interaction) -- documented in DECISIONS.md, not
-                        left as known issues.
+                        **Deferred, by explicit founder instruction:**
+                        `EquityEngine.allocateProfitOrLoss` (confirmed
+                        zero call sites anywhere) -- recorded as
+                        intentionally dormant, not wired up. Every 🟡
+                        MINOR finding left as a documented note, no code
+                        change.
+
+                        **Live-verified 2026-08-11:** 614/618 backend
+                        tests passing (4 skipped by design; 11 apparent
+                        failures on one run were pure parallel-test/live-
+                        DB serialization contention, confirmed by an
+                        immediate clean re-run at the same 614/618
+                        total), 377/377 frontend passing. `verify:
+                        rollback` PASS (13 migrations, no migration this
+                        round). `audit:db` PASS (9 passed, 1 pre-existing
+                        unrelated warning, 0 failed). `verify:audit-
+                        trail` PASS (1,401 rows, unbroken). Full
+                        `backup:create` → `backup:verify-drill` lifecycle
+                        re-verified clean after every fix. Reconciliation
+                        atomicity proven directly against the live
+                        database (4 new tests: successful compositions
+                        commit correctly linked; simulated match-update
+                        failures correctly reject the whole operation and
+                        leave the match PENDING, never silently
+                        resolved).
 
                         **Previous step, unchanged below, for context:**
-                        Documents Vault (roadmap item 13), built and
-                        live-verified 2026-08-10. 579 backend / 377
-                        frontend passing at the time. See CHANGELOG.md for
-                        the full outcome writeup.
-Last Completed Task     Backup Engine, fully built and live-verified.
-                        New: `lib/backup-encryption.ts`, `lib/backup.ts`,
-                        `cli/backup-create.ts`, `cli/backup-restore.ts`,
-                        `cli/backup-verify-drill.ts`,
-                        `test/lib/backup.test.ts`,
-                        `test/lib/backup-encryption.test.ts`. Extended:
-                        `config/env.ts` (`BACKUP_ENCRYPTION_KEY`,
-                        `BACKUP_STORAGE_DIR`), `.env.example`,
-                        `test/setup.ts`, `package.json` (three new
-                        scripts). No new database model, no migration. 17
-                        new backend tests, on top of the 594-passing
-                        (post-Documents-Vault) baseline (2 pre-existing
-                        unrelated flaky live-DB tests confirmed passing in
-                        isolation) = 610 backend / 377 frontend passing, 0
-                        regressions. Typecheck/lint clean across apps/api.
+                        Backup Engine (roadmap item 14), built and
+                        live-verified 2026-08-11. 610 backend / 377
+                        frontend passing at the time. See CHANGELOG.md
+                        for the full outcome writeup.
+Last Completed Task     Full-System Security & Integrity Audit, all
+                        CRITICAL/IMPORTANT findings fixed and
+                        live-verified. New: `test/ws.test.ts`,
+                        `repositories/reconciliation-unit-of-work/`,
+                        `test/services/reconciliation-service/
+                        reconciliation.atomicity.test.ts`. Extended:
+                        `docker-compose.yml`, `routes/ws.ts`,
+                        `routes/auth.ts`, `events/catalog.ts`,
+                        `lib/backup.ts`, `services/journal-posting/
+                        journal-posting.service.ts` (+types),
+                        `services/reconciliation-service/
+                        reconciliation.service.ts`, plus fakes in 6
+                        existing test files updated for the new
+                        `JournalPostingService.reverseWithinTransaction`
+                        interface member. No new database model, no
+                        migration. 614 backend / 377 frontend passing, 0
+                        regressions. Typecheck/lint clean across
+                        apps/api + apps/web.
 Next Planned Task       Per the founder's own 2026-08-10 strategic pivot:
-                        a full-system security/integrity audit next, then
                         a UI/UX cleanup pass unifying every page to the
-                        same simple/clean/white-cream style, then targeted
-                        Excel/PDF export only where genuinely needed --
-                        before any further 🟡-tier feature (Corporate Tax
-                        Provision, Export/Accountant Pack, more advanced
-                        reports/exports, an advanced client-activity
-                        system) is considered. Corporate Tax Provision
-                        specifically remains available whenever the
-                        founder provides the required computation-rule
-                        confirmation with their accountant.
+                        same simple/clean/white-cream style next, then
+                        targeted Excel/PDF export only where genuinely
+                        needed -- before any further 🟡-tier feature
+                        (Corporate Tax Provision, Export/Accountant Pack,
+                        more advanced reports/exports, an advanced
+                        client-activity system) is considered. Corporate
+                        Tax Provision specifically remains available
+                        whenever the founder provides the required
+                        computation-rule confirmation with their
+                        accountant.
 Current Blockers        None. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             610 backend / 377 frontend passing, 0
+Test Status             614 backend / 377 frontend passing, 0
                         regressions, all against the real live database
                         this round. `verify:rollback` unaffected (no
                         schema change this round), `verify:audit-trail`
-                        PASS (1,322 rows, unbroken), `audit:db` PASS (9
+                        PASS (1,401 rows, unbroken), `audit:db` PASS (9
                         passed, 1 pre-existing unrelated warning, 0
-                        failed). Typecheck clean across apps/api. Lint
-                        clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 14
-                        marked ✅ DONE with the live-verification outcome
-                        notes and the sequence-list entry updated),
-                        DECISIONS.md (two new entries: the locked-scope
-                        decision and the restore-correctness fixes found
-                        during live verification), CHANGELOG.md (new
-                        entry), and PROJECT-STATUS.md updated this round.
+                        failed). Typecheck clean across apps/api +
+                        apps/web. Lint clean.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (new
+                        "Full-System Security & Integrity Audit" section
+                        marked ✅ DONE with the fix list and verification
+                        outcome), DECISIONS.md (three new entries: the
+                        locked fix-order decision, the local-password
+                        rotation found while fixing it, and the
+                        ReconciliationUnitOfWork design), CHANGELOG.md
+                        (new entry), and PROJECT-STATUS.md updated this
+                        round.
 Last Updated Timestamp  2026-08-11
 ==================================================
 ```

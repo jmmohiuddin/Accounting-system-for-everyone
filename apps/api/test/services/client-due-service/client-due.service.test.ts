@@ -309,6 +309,7 @@ describe('ClientDueServiceImpl', () => {
           lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
+      reverseWithinTransaction: vi.fn(),
     };
 
     const fakeReceiptRepo: ReceiptRepository = {
