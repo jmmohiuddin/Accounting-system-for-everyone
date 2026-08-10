@@ -22,7 +22,10 @@
     "auth:reset-mfa": "tsx --env-file=.env src/cli/reset-mfa.ts",
     "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts",
     "verify:audit-trail": "tsx --env-file=.env src/cli/verify-audit-trail.ts",
-    "verify:rollback": "tsx --env-file=.env src/cli/verify-rollback.ts"
+    "verify:rollback": "tsx --env-file=.env src/cli/verify-rollback.ts",
+    "backup:create": "tsx --env-file=.env src/cli/backup-create.ts",
+    "backup:restore": "tsx --env-file=.env src/cli/backup-restore.ts",
+    "backup:verify-drill": "tsx --env-file=.env src/cli/backup-verify-drill.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -7,6 +7,69 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-11 — `feat(backup-engine): build and live-verify Backup Engine — V1 roadmap item 14`
+
+Founder directive after Documents Vault (item 13): a strategic pivot declaring V1's core business-
+feature phase complete and locking Backup Engine as the top-priority next step, followed by a
+full-system audit and a UI/UX cleanup round. Research-only round first (10-point report covering what
+data needs backup, what already exists, the simplest strategy for the current local/Postgres setup,
+storage location, manual-vs-scheduled, restore mechanics, integrity verification, Documents Vault
+inclusion, corrupted-backup handling, minimum UI) → founder locked: Prisma-native export (no
+`pg_dump`/Docker dependency), CLI-only restore with no dual-founder confirmation infrastructure,
+AES-256-GCM encryption via a dedicated key, local configurable storage separate from the Postgres
+volume and Documents Vault, and manual (no scheduler) backup creation. See
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 14 and
+[`DECISIONS.md`](DECISIONS.md)'s 2026-08-10/2026-08-11 entries for the full research findings, locked
+decisions, and the restore-correctness issues found and fixed during live verification.
+
+**Backend:** No new database model, no migration. `lib/backup-encryption.ts` — AES-256-GCM over raw
+buffers (a JSON export blob or a Documents Vault file's bytes), `BACKUP_ENCRYPTION_KEY`-keyed, the
+same shape as `lib/mfa-encryption.ts` but with its own dedicated key. `lib/backup.ts` — the shared
+export/restore core: `TABLE_RESTORE_ORDER` (33 tables, `health_check` excluded, hand-maintained and
+ground-truthed against the live database's actual foreign-key constraints, mirroring
+`verify-rollback.ts`'s own `MIGRATIONS_NEWEST_FIRST` trade-off); row-value serialization that tags
+`Decimal`/`Date`/`BigInt` so money amounts and audit sequence numbers round-trip exactly through JSON,
+never through floating point; restore inserts every column cast to its own actual Postgres type
+(`uuid`, `jsonb`, and every custom enum column all reject an untyped text parameter identically);
+the three identity-generating triggers (journal reference numbers, invoice numbers, bill numbers) are
+disabled for the restore transaction and re-enabled via `SET CONSTRAINTS ALL IMMEDIATE` first, while
+every validation/immutability trigger stays enabled throughout as a free extra integrity check. Three
+CLIs: `backup-create.ts` (export, encrypt, checksum, self-verify), `backup-restore.ts` (CLI-only real
+disaster recovery — verifies checksums before touching anything, refuses a non-empty target without
+`--force`), `backup-verify-drill.ts` (restores into a disposable scratch database, mirroring
+`verify-rollback.ts`'s own scratch-database discipline, and checks row counts plus a Trial Balance —
+satisfying BK-04's quarterly-drill intent as an on-demand command). `npm run backup:create` /
+`backup:restore` / `backup:verify-drill`. 17 new backend tests (encryption round-trip, row
+serialization round-trip including the classic float-precision trap, table-order dependency
+assertions) on top of the existing 594 (2 pre-existing unrelated flaky live-DB tests, confirmed
+passing in isolation) = 610 backend passing, 0 regressions. No frontend changes — locked scope is
+CLI-only, no dashboard, no Settings UI, no `backups_log` table.
+
+**Live-verified 2026-08-11 against the real database:** `backup:create` exported and encrypted all 33
+tables (1,580 rows) and the Documents Vault's 1 real file, then self-verified every checksum — PASS.
+`backup:verify-drill` restored that exact bundle into a disposable scratch database
+(`nfos_backup_drill`), confirmed all 33 restored table row counts match the manifest exactly, confirmed
+the Trial Balance reconciles (total debit = total credit = 103,480), and confirmed the Documents Vault
+file decrypts and its checksum matches — PASS, then tore the scratch database down. `audit:db` and
+`verify:audit-trail` both re-run against the real database immediately after — 1,322 audit rows,
+unbroken chain, 0 failed — confirming the real database and real Documents Vault were never modified
+by any of this round's commands. Three real bugs were found and fixed during this live run, not left
+as known issues: `journal_entries`'s self-reference ordering column was wrong (`created_at` doesn't
+exist on that table; fixed to the actual `server_created_at`), enum columns needed the same explicit
+type cast `uuid`/`jsonb` already had (generalized to cast every column to its own type), and
+re-enabling the disabled triggers needed `SET CONSTRAINTS ALL IMMEDIATE` first (Postgres refuses
+`ALTER TABLE` while a table has pending deferred-trigger events). All three are documented in
+DECISIONS.md.
+
+**Governance:** No migration this round. `verify:rollback` unaffected (no schema change).
+`verify:audit-trail` PASS (1,322 rows, unbroken); `audit:db` PASS (9 passed, 1 pre-existing unrelated
+warning — no Money Accounts configured yet — 0 failed). No test fixtures created against the real
+database this round (backup:create/verify-drill only read the real database; all writes happened
+against a disposable scratch database, torn down automatically). Typecheck and lint clean across
+`apps/api`.
+
+---
+
 ## [Unreleased] — 2026-08-10 — `feat(documents-vault): build and live-verify Documents Vault — V1 roadmap item 13`
 
 Founder directive: "Proceed with Documents Vault — SIMPLE V1 ONLY," locking local-disk storage, a

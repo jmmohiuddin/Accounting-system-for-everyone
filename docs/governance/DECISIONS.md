@@ -1308,6 +1308,69 @@ functions directly — the same reasoning that keeps `computeVatAmount`/`cycle-m
 uninjected everywhere else they're used.
 **Date:** 2026-08-10
 
+### Backup Engine (Architecture §29): Prisma-native export, CLI-only restore, no dual-founder infrastructure
+
+**Decision:** Founder locked the simplest of the options a 10-point research report presented
+(2026-08-10): (1) **Mechanism** — Prisma-native logical export, not `pg_dump`. Reason given: the
+system is already Node/Prisma, and this stays testable and restorable without a Docker/Postgres-
+client-tools dependency this agent's own environment doesn't have. (2) **Restore confirmation** — no
+dual-founder `Confirmation` model, approval API, or UI workflow. Restore stays CLI-only, requiring
+direct server access; that access requirement, plus both founders agreeing out-of-band before running
+it, satisfies BK-06/BR-07's spirit without inventing the first dual-confirmation infrastructure this
+codebase has ever had for any of BR-07's six listed actions (period lock, restore, archiving-with-
+history, Formal Equity Adjustment, Founder Loan, Reserve policy change — none of which has this
+infrastructure today either). (3) **Encryption** — AES-256-GCM via a dedicated `BACKUP_ENCRYPTION_KEY`
+(env-only, never reused from `MFA_ENCRYPTION_KEY`, never stored inside the backup itself; losing the
+key makes the backup permanently unrestorable by design — no key-recovery mechanism). (4) **Storage**
+— a configurable local directory (`BACKUP_STORAGE_DIR`, default `storage/backups`), separate from
+`DOCUMENTS_STORAGE_DIR` and the Postgres Docker volume; no cloud/S3/automatic second-location sync —
+the founder copies bundles to a separate drive manually. (5) **Frequency** — no application scheduler;
+`npm run backup:create` run manually, ideally daily during active use; historical backups kept, no
+automatic retention/deletion in V1.
+**Reason:** Founder's explicit decisions, matching this round's own "Simple first" constraint and the
+broader post-item-13 pivot to hardening work (Backup Engine → full-system audit → UI/UX cleanup)
+rather than continuing to add business features.
+**Date:** 2026-08-10
+
+### Backup Engine: restore correctness — FK-ordered table list, explicit per-column type casts, and disabling only the three identity-generating triggers
+
+**Decision:** `lib/backup.ts` restores all 33 application tables (`health_check` excluded —
+operational, not application data) through a single hand-maintained `TABLE_RESTORE_ORDER` list,
+ground-truthed against the live database's actual foreign-key constraints (queried directly via
+`information_schema`, not inferred from reading `schema.prisma`) — the same "reviewable, hand-
+maintained order" trade-off `verify-rollback.ts`'s own `MIGRATIONS_NEWEST_FIRST` list already makes.
+Two tables with a nullable self-referencing foreign key (`journal_entries`:
+`reversal_of_entry_id`/`source_entry_id`; `documents`: `version_of_document_id`) are exported and
+restored ordered by their actual creation-timestamp column, so a row is always inserted after
+whatever earlier row it points back to — discovered live that `journal_entries`'s own immutability
+trigger (`trg_5`, unconditional, no exceptions) rules out the more obvious "insert NULL then UPDATE"
+fix-up for a self-reference, since it blocks every UPDATE unconditionally.
+
+Every column is cast to its own actual Postgres type on restore (`::"<udt_name>"`, read from
+`information_schema.columns` per table), not just `uuid`/`jsonb` as first assumed — discovered live
+that custom enum columns (`MoneyAccountType`, `JournalEntryType`, etc.) reject an untyped
+text-bound parameter with the identical error class Postgres gives for an uncast `uuid` column
+("column is of type X but expression is of type text"). Casting a built-in type to itself is a
+harmless no-op, so one uniform rule covers both cases rather than hand-maintaining a list of "which
+types need this."
+
+Only the three BEFORE INSERT triggers that unconditionally overwrite a column with a server-generated
+value and bump a sequence counter as a side effect — journal reference numbers (`trg_6`), invoice
+numbers (`trg_8`), bill numbers (`trg_9`) — are disabled for the restore transaction and re-enabled
+before commit. Every other trigger (balance, two-check, atomic reversal, immutability, audit
+immutability) is a pure validator against already-valid historical data and is deliberately left
+enabled during restore as a free extra integrity check. Re-enabling those three triggers requires
+`SET CONSTRAINTS ALL IMMEDIATE` first — discovered live that Postgres refuses `ALTER TABLE ... ENABLE
+TRIGGER` on `journal_entries` while its own deferred constraint triggers (balance, atomic reversal)
+still have pending events queued from the just-completed inserts.
+**Reason:** All three were discovered by actually running `backup:verify-drill` against the real
+database's live data (1,580 rows across 33 tables) rather than synthetic test fixtures — real data
+exercised enum columns, self-referencing rows, and the deferred-trigger interaction that synthetic
+unit tests hadn't covered. Fixed immediately per this round's own instruction to report problems
+rather than invent workarounds; none of the three fixes added new scope, only correctness to the
+already-locked design.
+**Date:** 2026-08-11
+
 ---
 
-**Last Updated:** 2026-08-10
+**Last Updated:** 2026-08-11

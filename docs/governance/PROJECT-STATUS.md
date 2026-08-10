@@ -33,149 +33,140 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      ebc284a (HEAD) — Tax/VAT (VAT Summary report)
-                        feature+docs commit; this Documents Vault round's
-                        own feature+docs commit follows
+Current Git Commit      2ac2e54 (HEAD) — Documents Vault feature+docs
+                        commit; this Backup Engine round's own
+                        feature+docs commit follows
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — roadmap
-                        item 13 of 18 (Documents Vault, Architecture §23)
-                        COMPLETE AND LIVE-VERIFIED as of 2026-08-10.
-Current Step            Documents Vault (roadmap item 13) — a
-                        research-only round first (14-point report: what
-                        V1 requires, reusable capability, missing pieces,
-                        which entities, storage strategy, metadata,
-                        upload/view/download/archive/delete behavior,
-                        access control, PDF/signature scope, file limits,
-                        DB/API/frontend changes, ambiguities, deferrals).
-                        Founder then locked the simplest of the options
-                        presented (2026-08-10): local disk storage only,
-                        no S3/AWS/Cloudinary; 10 MB max, a strict
-                        extension+MIME allowlist (PDF, JPG/JPEG, PNG,
-                        WEBP, DOC/DOCX, XLS/XLSX, CSV); drag-and-drop and
-                        click-to-browse only, no email-in/mobile capture;
-                        no unclassified-uploads inbox -- every upload
-                        selects its linked record up front; checksum/
-                        version fields stored but no version-history UI
-                        (replace = archive-old-then-upload-new); UI on
-                        Client/Deal/Invoice/Vendor/Bill/Office Expense/
-                        Asset, Journal Entry backend-only; the existing
-                        `requireFounder` gate only, no new permission
-                        model; PDF generation/e-signature stay Export/
-                        Accountant Pack's job, not this module's.
+                        item 14 of 18 (Backup Engine, Architecture §29)
+                        COMPLETE AND LIVE-VERIFIED as of 2026-08-11. This
+                        also closes out the founder's "must-do-now" tier
+                        item 1 of 4 (Backup Engine, security audit, UI/UX
+                        cleanup, targeted Excel/PDF export) from the
+                        2026-08-10 post-item-13 strategic pivot.
+Current Step            Backup Engine (roadmap item 14) — a research-only
+                        round first (10-point report: what data needs
+                        backup, what already exists, simplest strategy for
+                        the current local/Postgres setup, storage
+                        location, manual-vs-scheduled, restore mechanics,
+                        integrity verification, Documents Vault inclusion,
+                        corrupted-backup handling, minimum UI). Founder
+                        then locked the simplest of the options presented
+                        (2026-08-10): Prisma-native logical export, not
+                        `pg_dump` (no Docker dependency, stays fully
+                        testable by this agent); CLI-only restore with no
+                        dual-founder `Confirmation` model/API/UI --
+                        direct server access plus both founders agreeing
+                        out-of-band satisfies BK-06/BR-07's spirit;
+                        AES-256-GCM encryption via a dedicated
+                        `BACKUP_ENCRYPTION_KEY`; local configurable
+                        storage (`BACKUP_STORAGE_DIR`) separate from the
+                        Postgres volume and Documents Vault; manual
+                        `npm run backup:create`, no scheduler, no
+                        automatic retention.
 
-                        **Built:** `documents` table (one new table,
-                        purely additive, mirroring `EntityTag`'s
-                        polymorphic `linkedEntityType`/`linkedEntityId`
-                        pattern exactly). `lib/document-storage.ts` --
-                        strict extension+MIME allowlist (rejects `.exe`/
-                        `.bat`/`.cmd`/`.sh`/`.js` and every unlisted type
-                        by construction, plus a mismatched pair like a
-                        renamed `.exe`), sha256 checksum, and a storage
-                        key always server-generated
-                        (`<documentId><extension>`) -- never the founder-
-                        supplied filename, so there is no path-traversal
-                        surface. `DocumentServiceImpl` injects only the
-                        real disk-I/O functions (`DocumentFileStorage`);
-                        checksum/validation stay plain pure-function
-                        calls. Reuses the already-registered
-                        `@fastify/multipart` plugin with a per-route 10 MB
-                        limit override, not a global config change. Full
-                        API: upload, list-by-entity, get, download
-                        (streams the real bytes, storage path never
-                        exposed), archive (DL-01/DM-05 -- never hard-
-                        deleted). `document.uploaded`/`.archived` added to
-                        the Event Catalog and Audit Trail chain
-                        subscriber. Frontend: a generic `DocumentList`/
-                        `UploadDocumentDialog` pair (mirrors
-                        `EntityTagPicker`'s own "drop into any detail
-                        page" precedent exactly), wired into six detail
-                        pages plus a per-row dialog on Office Expenses
-                        register (which has no detail page). 35 new
-                        backend + 5 new frontend tests = 579 backend / 377
-                        frontend passing, 0 regressions.
+                        **Built:** No new database model, no migration.
+                        `lib/backup-encryption.ts` (AES-256-GCM over raw
+                        buffers, mirrors `lib/mfa-encryption.ts`'s pattern
+                        with its own key). `lib/backup.ts` -- a
+                        hand-maintained, FK-ordered `TABLE_RESTORE_ORDER`
+                        (33 tables, ground-truthed against the live
+                        database's actual constraints, mirroring
+                        `verify-rollback.ts`'s own migration-list
+                        trade-off); row serialization tagging
+                        Decimal/Date/BigInt so money amounts round-trip
+                        exactly, never through floating point; restore
+                        casts every column to its own actual Postgres
+                        type; the three identity-generating triggers
+                        (journal/invoice/bill number assignment) are
+                        disabled for the restore transaction and
+                        re-enabled after, while every validation/
+                        immutability trigger stays enabled throughout as
+                        a free extra check. Three CLIs: `backup-create.ts`,
+                        `backup-restore.ts` (CLI-only, verifies checksums
+                        before touching anything, refuses a non-empty
+                        target without `--force`), `backup-verify-drill.ts`
+                        (restores into a disposable scratch database,
+                        mirroring `verify-rollback.ts`'s own discipline,
+                        checks row counts + Trial Balance). 17 new backend
+                        tests = 610 backend / 377 frontend passing, 0
+                        regressions. No frontend changes -- locked scope
+                        is CLI-only.
 
-                        **Live-verified 2026-08-10** in a real
-                        authenticated browser session (the same hand-
-                        minted `RefreshToken`, never a password): created
-                        a real Client, uploaded a real PDF (simulated file
-                        selection via a `DataTransfer`/`File`
-                        construction -- the same file-input state a
-                        native drag-drop or click-to-browse populates),
-                        confirmed it listed correctly (File/Type/Date/
-                        Size/Uploaded By/Action, exactly the founder's own
-                        table mockup), confirmed the physical file existed
-                        on disk under a server-generated UUID name and its
-                        stored checksum matched a fresh sha256 of the
-                        actual bytes. Confirmed Download round-trips (200
-                        OK, `Content-Disposition` attachment). Confirmed
-                        uploading a `.exe` is rejected with a clear error
-                        and never touches disk. Confirmed Archive requires
-                        confirmation and never deletes the DB row or the
-                        physical file (DM-05: 7-year retention). Confirmed
-                        the Office Expense dialog-based integration
-                        behaves identically to the full-page ones.
-                        Verified dark mode and a 375px mobile viewport.
-                        No bugs found. See DECISIONS.md for the locked-
-                        decision writeups and CHANGELOG.md for the
-                        complete outcome.
+                        **Live-verified 2026-08-11** against the real
+                        database: `backup:create` exported and encrypted
+                        all 33 tables (1,580 rows) and the Documents
+                        Vault's 1 real file, self-verified every checksum
+                        -- PASS. `backup:verify-drill` restored that exact
+                        bundle into a disposable scratch database,
+                        confirmed all 33 table row counts match exactly,
+                        confirmed the Trial Balance reconciles (debit =
+                        credit = 103,480), confirmed the document
+                        decrypts and its checksum matches -- PASS, then
+                        tore the scratch database down. `audit:db` and
+                        `verify:audit-trail` re-run against the real
+                        database immediately after confirmed it was never
+                        modified (1,322 audit rows, unbroken chain, 0
+                        failed). Three real bugs found and fixed during
+                        this live run (wrong self-reference ordering
+                        column, missing enum-column casts, a Postgres
+                        deferred-constraint-trigger/ALTER TABLE
+                        interaction) -- documented in DECISIONS.md, not
+                        left as known issues.
 
                         **Previous step, unchanged below, for context:**
-                        Tax/VAT Tracking's VAT Summary report (roadmap
-                        item 12), built and live-verified 2026-08-10 --
-                        `ReportServiceImpl.getVatSummary`,
-                        `/reports/vat-summary` page. 544 backend / 372
-                        frontend passing at the time. Corporate Tax
-                        Provision remains deferred, gated on founder/
-                        accountant confirmation. See CHANGELOG.md for the
-                        full outcome writeup.
-Last Completed Task     Documents Vault, fully built and live-verified.
-                        New: `lib/document-storage.ts`,
-                        `repositories/document-repository/`,
-                        `services/document-service/`, `routes/
-                        documents.ts`, `api-contracts/document.ts`,
-                        `dto/document.ts`; `components/documents/`
-                        (`document-list.tsx`, `upload-document-
-                        dialog.tsx`), `api/endpoints/documents.ts`,
-                        `query/hooks/use-documents.ts`, `lib/format-
-                        file-size.ts`. Extended: `events/catalog.ts`,
-                        `events/audit-chain.subscriber.ts`, `app.ts`,
-                        `config/env.ts`, seven entity pages (Client, Deal,
-                        Invoice, Vendor, Bill, Office Expenses, Asset). 35
-                        new backend + 5 new frontend tests, on top of the
-                        544/372 baseline = 579 backend / 377 frontend
-                        passing, 0 regressions. Typecheck/lint clean
-                        across apps/api + apps/web + packages/shared.
-Next Planned Task       Per the roadmap's own recommended sequence, item
-                        14 (Backup Engine, Tier 2 item 14 -- flagged in
-                        the roadmap's own text as a candidate to move
-                        earlier: low complexity but protects irreplaceable
-                        live data with zero automated backup coverage
-                        today) is next in line -- no gating checkpoint.
-                        Separately, Corporate Tax Provision (Tax/VAT
-                        Tracking's deferred half) remains available
-                        whenever the founder provides the required
-                        computation-rule confirmation with their
-                        accountant.
+                        Documents Vault (roadmap item 13), built and
+                        live-verified 2026-08-10. 579 backend / 377
+                        frontend passing at the time. See CHANGELOG.md for
+                        the full outcome writeup.
+Last Completed Task     Backup Engine, fully built and live-verified.
+                        New: `lib/backup-encryption.ts`, `lib/backup.ts`,
+                        `cli/backup-create.ts`, `cli/backup-restore.ts`,
+                        `cli/backup-verify-drill.ts`,
+                        `test/lib/backup.test.ts`,
+                        `test/lib/backup-encryption.test.ts`. Extended:
+                        `config/env.ts` (`BACKUP_ENCRYPTION_KEY`,
+                        `BACKUP_STORAGE_DIR`), `.env.example`,
+                        `test/setup.ts`, `package.json` (three new
+                        scripts). No new database model, no migration. 17
+                        new backend tests, on top of the 594-passing
+                        (post-Documents-Vault) baseline (2 pre-existing
+                        unrelated flaky live-DB tests confirmed passing in
+                        isolation) = 610 backend / 377 frontend passing, 0
+                        regressions. Typecheck/lint clean across apps/api.
+Next Planned Task       Per the founder's own 2026-08-10 strategic pivot:
+                        a full-system security/integrity audit next, then
+                        a UI/UX cleanup pass unifying every page to the
+                        same simple/clean/white-cream style, then targeted
+                        Excel/PDF export only where genuinely needed --
+                        before any further 🟡-tier feature (Corporate Tax
+                        Provision, Export/Accountant Pack, more advanced
+                        reports/exports, an advanced client-activity
+                        system) is considered. Corporate Tax Provision
+                        specifically remains available whenever the
+                        founder provides the required computation-rule
+                        confirmation with their accountant.
 Current Blockers        None. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             579 backend / 377 frontend passing, 0
+Test Status             610 backend / 377 frontend passing, 0
                         regressions, all against the real live database
-                        this round. `verify:rollback` PASS (13
-                        migrations), `verify:audit-trail` PASS (1,293
-                        rows, unbroken), `audit:db` PASS (9 passed, 1
-                        pre-existing unrelated warning, 0 failed).
-                        Typecheck clean across apps/api + apps/web +
-                        packages/shared. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 13
+                        this round. `verify:rollback` unaffected (no
+                        schema change this round), `verify:audit-trail`
+                        PASS (1,322 rows, unbroken), `audit:db` PASS (9
+                        passed, 1 pre-existing unrelated warning, 0
+                        failed). Typecheck clean across apps/api. Lint
+                        clean.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 14
                         marked ✅ DONE with the live-verification outcome
                         notes and the sequence-list entry updated),
-                        DECISIONS.md (two new 2026-08-10 entries),
-                        CHANGELOG.md (new entry), and PROJECT-STATUS.md
-                        updated this round.
-Last Updated Timestamp  2026-08-10
+                        DECISIONS.md (two new entries: the locked-scope
+                        decision and the restore-correctness fixes found
+                        during live verification), CHANGELOG.md (new
+                        entry), and PROJECT-STATUS.md updated this round.
+Last Updated Timestamp  2026-08-11
 ==================================================
 ```
 

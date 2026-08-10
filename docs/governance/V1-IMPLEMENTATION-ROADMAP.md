@@ -959,20 +959,65 @@ stays fully entity-agnostic, so this is purely a UI scope cut).
   database" is naturally satisfied by local disk living on the same backed-up machine.
 - **Suggested order:** Thirteenth — completed in that position.
 
-### 14. Backup Engine (Architecture §29)
+### 14. Backup Engine (Architecture §29) — ✅ DONE (2026-08-11)
 
-- **Backend:** automated `pg_dump` scheduling, a retention policy, and a restore-drill verification
-  (mirroring the still-open Rollback Verification gap's spirit — an untested backup is not a real
-  backup). Minimal or no frontend beyond a status indicator.
-- **Complexity:** Low-Medium — mostly operational/DevOps work, not application logic.
-- **Dependencies:** Should follow Documents Vault (item 13) if backups are meant to cover vault
-  files per BK-05; otherwise independent of everything else in this roadmap.
-- **Risks:** **Low technical complexity, but this protects real two-founder financial data with
-  zero automated backup coverage today.** Flagged explicitly: the founder may want to pull this
-  earlier than its tier placement suggests — its low complexity is not a reason to leave it last,
-  since the cost of skipping it is asymmetric (irreversible data loss) compared to every other item
-  in this roadmap.
-- **Suggested order:** Fourteenth by dependency ordering, but a strong candidate to move up.
+**Status as of 2026-08-11: built and live-verified against the real database.** Research-only round
+first (10-point report: what data needs backup, what already exists, simplest strategy for the
+current local/Postgres setup, storage location, manual-vs-scheduled, restore mechanics, integrity
+verification, Documents Vault inclusion, corrupted-backup handling, minimum UI) → founder locked the
+simplest of the options presented → built exactly that scope, no expansion. Full backup lifecycle
+live-verified: `backup:create` against the real database (33 tables, 1,580 rows, 1 document) →
+`backup:verify-drill` restored the bundle into a disposable scratch database and confirmed all 33
+table row counts match exactly and the Trial Balance reconciles (total debit = total credit) →
+Documents Vault file decrypted and checksum-verified. `audit:db` and `verify:audit-trail` both PASS
+on the real database afterward, confirming it was never touched. 610 backend tests passing (17 new),
+377 frontend passing, 0 regressions. No migration this round (no new database model). See
+DECISIONS.md for the locked-decision writeups and CHANGELOG.md for the complete outcome.
+
+**Locked scope — build now:** Prisma-native logical export (no `pg_dump`/Docker dependency) — every
+application table read/written through the same Postgres connection Prisma already has. AES-256-GCM
+encryption with a dedicated `BACKUP_ENCRYPTION_KEY` (separate from `MFA_ENCRYPTION_KEY`), key from
+environment configuration only, never stored inside the backup. Local disk storage
+(`BACKUP_STORAGE_DIR`, default `storage/backups`, gitignored), separate from both
+`DOCUMENTS_STORAGE_DIR` and the Postgres Docker volume. Manual CLI only — no scheduler, cron, or
+background worker; the founders run `npm run backup:create` themselves, ideally daily when the
+system is in active use. Historical backups are kept; no automatic retention/deletion in V1. Restore
+is CLI-only (`npm run backup:restore`) and requires direct server access plus both founders agreeing
+out-of-band before running it — this access requirement IS the safeguard for BK-06/BR-07; no new
+`Confirmation` model, approval API, or UI workflow was built. `npm run backup:verify-drill` restores
+a bundle into a disposable scratch database (mirroring `verify-rollback.ts`'s own scratch-database
+discipline) and checks it against a Trial Balance, satisfying BK-04's quarterly restore-drill intent
+as an on-demand command rather than a scheduled job.
+
+**Explicitly deferred/not built:** Backup dashboard or Settings-page UI; `backups_log` table (the
+Dev Spec's own schema sketch — decided against, since CLI console output already reports success/
+failure and location); scheduler/cron/background worker; email/push notifications; cloud/S3 storage;
+automatic second-location/second-machine sync (the founder copies important bundles to a separate
+drive manually when needed); retention automation; dual-founder in-app approval workflow.
+
+- **Backend:** `lib/backup-encryption.ts` (AES-256-GCM, buffer-based, mirrors
+  `lib/mfa-encryption.ts`'s pattern with its own dedicated key); `lib/backup.ts` (table export/
+  restore, a hand-maintained FK-dependency-ordered table list ground-truthed against the live
+  database's actual constraints — the same trade-off `verify-rollback.ts`'s own migration list
+  already makes; row value serialization tagging Decimal/Date/BigInt so money amounts round-trip
+  exactly, never through floating point; the three identity-generating triggers — journal reference
+  numbers, invoice numbers, bill numbers — are disabled for the duration of a restore transaction so
+  historical values are preserved verbatim, then re-enabled; every other trigger, including the
+  balance and immutability rules, stays enabled during restore as a free extra integrity check).
+  Three CLIs: `backup-create.ts`, `backup-restore.ts`, `backup-verify-drill.ts`. No new frontend, no
+  new database model.
+- **Complexity:** Low-Medium, as actually scoped — matched the roadmap's own estimate. The real
+  engineering weight ended up in restore correctness (FK ordering, enum/uuid/jsonb column casts, and
+  Postgres's deferred-constraint-trigger interaction with `ALTER TABLE`), not in operational/DevOps
+  setup, since the Prisma-native approach needed none.
+- **Dependencies:** Followed Documents Vault (item 13) so backups cover vault files per BK-05, as
+  the roadmap anticipated.
+- **Risks:** Addressed — the risk this item flagged (real financial data with zero backup coverage)
+  is now closed for the mechanism itself. The founder's own manual backup cadence and manual
+  second-location copying remain operational disciplines outside this system's control.
+- **Suggested order:** Fourteenth by dependency ordering — completed in that position, immediately
+  after the founder's own explicit pivot to hardening work (Backup Engine → full-system audit →
+  UI/UX cleanup) once the core V1 business features were judged complete.
 
 ### 15. Export / Accountant Pack (Architecture §25, XP-01)
 
@@ -1090,8 +1135,7 @@ a rigid mandate):
                                         founder go-ahead the same round the decisions were
                                         locked) — ✅ DONE 2026-08-09
 14. Documents Vault                   (Tier 2, item 13) — ✅ DONE 2026-08-10
-15. Backup Engine                     (Tier 2, item 14 — flagged: consider moving earlier;
-                                        low complexity but protects irreplaceable live data)
+15. Backup Engine                     (Tier 2, item 14) — ✅ DONE 2026-08-11
 16. Export / Accountant Pack          (Tier 2, item 15)
 17. Goals                             (Tier 3, item 17)
 18. Financial Health Score            (Tier 3, item 18)

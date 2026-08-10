@@ -40,6 +40,27 @@ const envSchema = z.object({
   /// to the API process's own working directory; created on first use if
   /// missing (lib/document-storage.ts).
   DOCUMENTS_STORAGE_DIR: z.string().default('storage/documents'),
+
+  /// Backup Engine (Architecture §29, founder decision 2026-08-10) -- AES-
+  /// 256-GCM key encrypting backup bundles (lib/backup-encryption.ts), 64
+  /// hex characters. Deliberately its own key, never reused from
+  /// MFA_ENCRYPTION_KEY: a compromised or rotated MFA key must never also
+  /// expose backups, and vice versa. Generate with `openssl rand -hex 32`.
+  /// Losing this key means every backup encrypted with it is permanently
+  /// unrecoverable -- there is no key-recovery mechanism by design.
+  BACKUP_ENCRYPTION_KEY: z
+    .string()
+    .regex(
+      /^[0-9a-fA-F]{64}$/,
+      'BACKUP_ENCRYPTION_KEY must be exactly 64 hex characters (32 bytes)',
+    ),
+
+  /// Where backup bundles are written (lib/backup.ts) -- local disk only.
+  /// Deliberately a directory separate from DOCUMENTS_STORAGE_DIR and the
+  /// Postgres data volume, so losing one disk/volume can't also take out
+  /// its own backup. Resolved relative to the API process's own working
+  /// directory; created on first use if missing.
+  BACKUP_STORAGE_DIR: z.string().default('storage/backups'),
 });
 
 export type Env = z.infer<typeof envSchema>;
