@@ -341,6 +341,25 @@ export interface OfficeExpenseCreatedPayload {
   createdByFounderId: string;
 }
 
+/** Budget (Architecture §16, founder decision 2026-08-10). A Budget never
+ * posts to the ledger (no journal entry, unlike OfficeExpenseCreatedPayload)
+ * — it's a founder-set spending limit only, same "no journal.posted
+ * republish" reasoning as DealCreatedPayload. */
+export interface BudgetCreatedPayload {
+  budgetId: string;
+  categoryAccountId: string;
+  month: string;
+  createdByFounderId: string;
+}
+
+export interface BudgetUpdatedPayload {
+  budgetId: string;
+}
+
+export interface BudgetArchivedPayload {
+  budgetId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -390,6 +409,9 @@ export interface EventPayloadMap {
   'deal.completed': DealCompletedPayload;
   'deal.archived': DealArchivedPayload;
   'officeExpense.created': OfficeExpenseCreatedPayload;
+  'budget.created': BudgetCreatedPayload;
+  'budget.updated': BudgetUpdatedPayload;
+  'budget.archived': BudgetArchivedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

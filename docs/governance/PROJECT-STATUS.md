@@ -33,167 +33,145 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      84cfb53 (HEAD) — feature commit landed; this
-                        governance sync is the follow-up docs commit
-                        (two-commit pattern, per every prior round)
+Current Git Commit      7637128 (HEAD) — Client Management & Business
+                        Operations feature commit; this Budgets round's
+                        own feature+docs commit follows
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — roadmap
-                        item 12 of 18 (Client Management & Business
-                        Operations) COMPLETE AND LIVE-VERIFIED as of
-                        2026-08-09, built out of the roadmap's own
-                        recommended sequence order by explicit founder
-                        go-ahead the same round its architectural
-                        decisions were locked. Per explicit founder
-                        directive: "Follow the roadmap exactly" (applies
-                        to scope, not sequence, when the founder
-                        explicitly reorders it).
-Current Step            Client Management & Business Operations
-                        (roadmap item 12) — research report reviewed,
-                        architectural decisions locked, implementation
-                        plan produced, then built, tested, and
-                        live-verified, all in one continuous round
-                        (2026-08-09). Founder's 2026-07-31 decision block
-                        expanded Client Management into a "CRM + Project
-                        Management + Accounting" hybrid across 9 areas;
-                        the research report mapped existing capability
-                        (installment support ~80% already built via
-                        `Receipt[]`/`computeInvoiceDue()`) against
-                        genuinely new asks (Deal had no precedent
-                        anywhere; no PDF/`.xlsx` library; branding wired
-                        in only at the favicon; no search for any
-                        entity; the requested client-scoped activity
-                        history conflicted with Architecture TL-01's
-                        "never a second data store" lock). Founder
-                        resolved every ambiguity explicitly (2026-08-09,
-                        see DECISIONS.md): `One Client -> Many Deals ->
-                        Many Invoices`; `Receipt` extended with only
-                        `method`+`note`; `Client` extended with
-                        companyName/phone/email/address/logo/notes;
-                        Client History built as a fully live-derived
-                        view (no new event-log table) -- TL-01 and the
-                        global Timeline untouched; Client search added,
-                        not a universal search engine; a new
-                        `OfficeExpense` model posting through the
-                        existing Transaction Engine to one fixed GL
-                        account (`6900 Office Expenses`), no attachments
-                        in V1; Documents/attachments, real PDF
-                        generation, and real `.xlsx` generation all
-                        explicitly deferred to their own already-separate
-                        roadmap items; one reusable `<BrandLogo>`
-                        component instead of per-page logo work.
+                        item 11 of 18 (Budgets, Architecture §16, Tier 2
+                        item 10) COMPLETE AND LIVE-VERIFIED as of
+                        2026-08-10, built immediately after Client
+                        Management & Business Operations (item 12),
+                        which had been pulled forward out of sequence the
+                        prior round. Per explicit founder directive:
+                        "Follow the roadmap exactly" (applies to scope,
+                        not sequence, when the founder explicitly
+                        reorders it).
+Current Step            Budgets (roadmap item 11) — research report
+                        (5-point: what's required, what's reusable,
+                        minimum DB/API/frontend changes, ambiguities,
+                        tempting-but-unnecessary deferrals) reviewed;
+                        founder locked all three flagged ambiguities
+                        using this agent's own recommendations
+                        (2026-08-10): one `Budget` row per EXPENSE
+                        category per calendar month, no recurring/auto-
+                        copy-forward/templates; a single `/budgets` page
+                        combining the Register and Budget-vs-Actual
+                        views, no separate report page; fixed 90%
+                        (WARNING) / 100%+ (EXCEEDED) thresholds, never
+                        configurable, never blocking a posting (EX-07).
+                        Implementation plan briefly confirmed ("No new
+                        ambiguity — proceeding"), then built, tested, and
+                        live-verified, all in one continuous round.
 
-                        **Built:** `Deal` (no reference-number counter --
-                        never requested), `OfficeExpense` (atomic via a
-                        new `OfficeExpenseUnitOfWork`, mirroring Asset/
-                        Subscription's own precedent and self-mapping
-                        `postWithinTransaction` errors, learned from the
-                        Subscriptions round's identical gap), and
-                        additive columns on Client/Invoice/InvoiceLine/
-                        Receipt -- one purely-additive migration.
-                        `ClientDueServiceImpl.createInvoice` now
-                        requires and validates a `dealId`;
-                        `searchClients`; `getClientActivity` (fully
-                        live-derived, no subscriber -- a stronger reading
-                        of "never a second data store" than a persisted-
-                        but-scoped log would have been). Frontend:
-                        `<BrandLogo>` (Login/App Shell/Invoice print, one
-                        component, never duplicated), expanded Client
-                        profile + search, a new Deal workspace,
-                        `CreateInvoiceDialog` now requires a `dealId`
-                        (invoices are created from a Deal's own page,
-                        never directly from Client) plus optional Qty/
-                        Unit Price auto-filling Amount, `RecordReceipt
-                        Dialog` gained Method/Note, `InvoiceDetailPage`
-                        gained Print + a dedicated `InvoicePrintView`
-                        (logo, client/deal info, itemized lines, paid/
-                        due, two signature areas, `window.print()` only
-                        -- no PDF library), a new Office Expense Register
-                        page. 27 new backend + 20 new frontend tests =
-                        524 backend / 361 frontend passing, 0
-                        regressions.
+                        **Built:** `budgets` table (one new table, purely
+                        additive migration). `BudgetServiceImpl` — plain
+                        CRUD, no unit of work (a Budget never posts to
+                        the ledger, mirroring `DealServiceImpl`).
+                        `used`/`remaining`/`usedPercentage`/`status`
+                        never stored — computed live on every read via
+                        `BalanceEngine.getAccountMovementForPeriod`, the
+                        same primitive the P&L Report already uses for
+                        bounded-period movement, with a negative period
+                        movement clamped to zero. Creation validates the
+                        category resolves to a real EXPENSE account and
+                        rejects a duplicate ACTIVE budget for the same
+                        category+month (service-layer validation, not a
+                        DB constraint). `budget.created`/`.updated`/
+                        `.archived` added to the Event Catalog and the
+                        Audit Trail chain subscriber's allowlist,
+                        matching every prior founder-caused-action
+                        module. Frontend: one page, `/budgets` (Register
+                        + Budget-vs-Actual combined), `BudgetTable` with
+                        an inline progress bar and status `Badge`
+                        (private component, not a new Design System
+                        primitive), `CreateBudgetDialog` (`AccountSelect`
+                        filtered to EXPENSE, native `<input
+                        type="month">`), `EditBudgetDialog` (amount-only,
+                        following the `RenameTagDialog`/
+                        `RenameMoneyAccountDialog` nullable-parent-state
+                        precedent exactly). 18 new backend + 6 new
+                        frontend tests = 542 backend / 367 frontend
+                        passing, 0 regressions.
 
-                        **Live-verified 2026-08-09** in a real
+                        **Live-verified 2026-08-10** in a real
                         authenticated browser session (the same hand-
-                        minted `RefreshToken`, never a password): full
-                        Client -> Deal -> Invoice -> partial Receipts ->
-                        PAID -> Deal Completed flow, Tags on a Client for
-                        the first time, Client search by email
-                        substring, Print's DOM content and the logo
-                        asset both confirmed, an Office Expense's journal
-                        entry confirmed as exactly `Dr 6900 / Cr Money
-                        GL`, Dashboard/P&L reflected correctly, Login
-                        page logo confirmed. **Two real bugs found and
-                        fixed** (only reachable via a real multi-step
-                        session, not unit tests): Client Activity sorted
-                        same-day payments before the Deal/Invoice that
-                        created them (`Receipt.receivedDate`, date-only,
-                        mixed into a sort with full-timestamp fields --
-                        fixed by sorting/stamping on `Receipt.createdAt`
-                        instead, financial calculations on `receivedDate`
-                        untouched); Client Activity summaries double-
-                        prefixed their own label (fixed by rendering the
-                        backend's already-complete `summary` verbatim).
-                        **Also found and fixed, unrelated to this
-                        feature:** a stray, never-reversed Capital
-                        Contribution + Expense pair left over from the
-                        Subscriptions round (2026-07-31) was inflating
-                        the shared dev database's founder-capital
-                        baseline by ৳1,000, breaking 9 pre-existing tests
-                        across 7 unrelated files -- reversed via the real
-                        `JournalPostingService`, restoring the documented
-                        pristine baseline; `api-integration.test.ts`'s
-                        hardcoded Chart-of-Accounts count updated 35->36
-                        for this round's own new `6900` account. See
-                        DECISIONS.md for both discovery-and-fix writeups
-                        and CHANGELOG.md for the complete outcome.
-Last Completed Task     Client Management & Business Operations, fully
-                        built and live-verified. New: `Deal`,
-                        `OfficeExpense` models; `deal-service/`,
-                        `office-expense-service/` (+ repositories, unit
-                        of work); `deals.ts`/`office-expenses.ts` routes;
-                        `deal-detail-page.tsx`, `office-expenses-page.tsx`,
-                        `invoice-print-view.tsx`, `brand-logo.tsx`, and
-                        their supporting dialogs/hooks/SDK. Extended:
-                        `ClientDueServiceImpl`, `client-detail-page.tsx`,
-                        `invoice-detail-page.tsx`,
-                        `create-invoice-dialog.tsx`,
-                        `record-receipt-dialog.tsx`, `clients-page.tsx`,
-                        `app-shell.tsx`, `login-page.tsx`. 27 new backend
-                        + 20 new frontend tests, on top of the 497/354
-                        baseline = 524 backend / 361 frontend passing, 0
-                        regressions. Typecheck/lint clean across
-                        apps/api + apps/web + packages/shared.
-Next Planned Task       Per the roadmap's own recommended sequence,
-                        item 11 (Budgets, Architecture §16, Tier 2) is
-                        next in line -- research first, per the same
-                        11-step pipeline every prior item followed.
-                        Client Management (item 12) was pulled forward
-                        and completed out of that order this round by
-                        explicit founder instruction; Tax/VAT Tracking
-                        (item 11 in the roadmap's own numbering) remains
-                        gated on a founder/accountant confirmation of
-                        the actual computation rules.
+                        minted `RefreshToken`, never a password): created
+                        two Budgets through the UI; posted real ledger
+                        activity via the Transaction Engine (a Capital
+                        Contribution funding a fresh test Money Account,
+                        then two expense postings to `6900`) and
+                        confirmed the Office Expenses Budget's Used/
+                        Remaining/status updated live and correctly
+                        through every threshold — ৳0 (OK) → ৳950/95%
+                        (WARNING, "Near limit") → ৳1,100/110% (EXCEEDED,
+                        "Over budget", negative Remaining rendered with a
+                        leading minus) — with the overage posting never
+                        blocked (EX-07 confirmed live). Verified Edit
+                        (amount-only), Archive (with `ConfirmDialog`),
+                        and the duplicate-budget-for-same-month rejection
+                        surfacing correctly in the dialog's `Alert`.
+                        Verified dark mode and a 375px mobile viewport
+                        (no horizontal overflow). Confirmed a
+                        pre-existing reversed fixture entry from the
+                        Client Management round correctly nets to zero in
+                        the "Used" figure — proof the live computation
+                        reads real net ledger state, not a naive sum. No
+                        bugs found. See DECISIONS.md for the locked-
+                        decision writeups and CHANGELOG.md for the
+                        complete outcome.
+
+                        **Previous step, unchanged below, for context:**
+                        Client Management & Business Operations (roadmap
+                        item 12), built and live-verified 2026-08-09 —
+                        `Deal`/`OfficeExpense` models, expanded Client
+                        profile/search/activity, printable invoices,
+                        `<BrandLogo>`. 524 backend / 361 frontend
+                        passing at the time. See CHANGELOG.md for the
+                        full outcome writeup.
+Last Completed Task     Budgets, fully built and live-verified. New:
+                        `budget-repository/`, `budget-service/`,
+                        `routes/budgets.ts`, `api-contracts/budget.ts`,
+                        `dto/budget.ts`; `budgets-page.tsx`,
+                        `components/budgets/` (`budget-table.tsx`,
+                        `create-budget-dialog.tsx`,
+                        `edit-budget-dialog.tsx`), `use-budgets.ts`,
+                        `api/endpoints/budgets.ts`. Extended:
+                        `events/catalog.ts`, `events/
+                        audit-chain.subscriber.ts`, `app-routes.tsx`,
+                        `app-shell.tsx`. 18 new backend + 6 new frontend
+                        tests, on top of the 524/361 baseline = 542
+                        backend / 367 frontend passing, 0 regressions.
+                        Typecheck/lint clean across apps/api + apps/web +
+                        packages/shared.
+Next Planned Task       Per the roadmap's own recommended sequence, item
+                        12 (Tax / VAT Tracking, labeled "### 11." in the
+                        roadmap's own Tier 2 section numbering) is next
+                        in line, but remains gated on an explicit
+                        founder/accountant confirmation of the actual
+                        computation rules before any implementation
+                        starts — a genuine stop-condition, not something
+                        to infer from the Architecture text alone.
 Current Blockers        None. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             524 backend / 361 frontend passing, 0
+Test Status             542 backend / 367 frontend passing, 0
                         regressions, all against the real live database
-                        this round. `verify:rollback` PASS (11
-                        migrations), `verify:audit-trail` PASS (1,067
+                        this round. `verify:rollback` PASS (12
+                        migrations), `verify:audit-trail` PASS (1,178
                         rows, unbroken), `audit:db` PASS (9 passed, 1
                         pre-existing unrelated warning, 0 failed).
                         Typecheck clean across apps/api + apps/web +
                         packages/shared. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 12
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 11
                         marked ✅ DONE with the live-verification outcome
-                        notes, both checkpoint notes and the
-                        sequence-list entry updated), DECISIONS.md (four
-                        new 2026-08-09 entries), CHANGELOG.md (new
-                        entry), and PROJECT-STATUS.md updated this
-                        round.
-Last Updated Timestamp  2026-08-09
+                        notes and the sequence-list entry updated),
+                        DECISIONS.md (two new 2026-08-10 entries),
+                        CHANGELOG.md (new entry), and PROJECT-STATUS.md
+                        updated this round.
+Last Updated Timestamp  2026-08-10
 ==================================================
 ```
 
@@ -682,8 +660,8 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Client Management & Business Operations (roadmap item 12) is
-complete and live-verified; roadmap item 11 (Budgets) has not yet started.
+Nothing currently in progress — Budgets (roadmap item 11) is complete and live-verified, immediately
+following Client Management & Business Operations (roadmap item 12).
 
 ## Blocked
 
@@ -693,8 +671,9 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 11, Budgets (Architecture §16, Tier 2 item 10) — research first, per the same
-   11-step pipeline every prior item followed.
+1. Roadmap item 12, Tax / VAT Tracking (labeled "### 11." in the roadmap's own Tier 2 section
+   numbering) — gated on an explicit founder/accountant confirmation of the actual computation
+   rules before any implementation starts.
 
 ## Known Issues
 
@@ -734,11 +713,59 @@ that's actually informative:
 | V1 Roadmap item 9 (Profit & Loss Report)               | Complete — 474 backend / 331 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 10 (Subscriptions & Renewals Register) | Complete — 497 backend / 354 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 12 (Client Management & Business Ops)  | Complete — 524 backend / 361 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 11 (Budgets)                           | Complete — 542 backend / 367 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-08-09 (this session — researched, decisions locked, built, tested, and
-live-verified Client Management & Business Operations, roadmap item 12, all in one continuous
+**Last Updated:** 2026-08-10 (this session — researched, decisions locked, built, tested, and
+live-verified Budgets, roadmap item 11, all in one continuous round following the founder's
+locked-decision directive: "Proceed with the Budgets implementation using your recommended
+decisions for all three ambiguities." Researched first per instruction, reviewing Architecture §16,
+the Development Specification's §1.8 schema sketch, existing budget-related schema/services/routes
+(none existed), Dashboard/Reports integration points, and existing UI patterns before writing any
+code: found only 5 architecture rules total (BUD-01 through BUD-05), EX-07's "nudge, don't block"
+constraint, and AI-02's Future Version deferral of BUD-05's AI-feed half. Reported a concise 5-point
+research report (required scope, reusable capability, minimum changes, three flagged ambiguities
+with this agent's own recommendation for each, six tempting-but-unnecessary deferrals); founder
+locked all three using this agent's own recommendations (2026-08-10, see DECISIONS.md's two new
+entries): one `Budget` row per EXPENSE category per calendar month, no recurring/auto-copy-forward/
+templates; a single `/budgets` page combining the Register and Budget-vs-Actual views, no separate
+report page; fixed 90%/100% thresholds, never configurable, never blocking a posting. Built
+`budgets` (one new table, purely additive migration) and `BudgetServiceImpl` (plain CRUD, no unit of
+work, mirroring `DealServiceImpl`) whose `used`/`remaining`/`usedPercentage`/`status` are never
+stored, always computed live via `BalanceEngine.getAccountMovementForPeriod` — the exact primitive
+the Profit & Loss Report already uses for bounded-period movement, so no new balance primitive was
+written. `budget.created`/`.updated`/`.archived` were added to the Event Catalog and the Audit
+Trail chain subscriber's allowlist, matching every prior founder-caused-action module. Frontend: one
+page, `/budgets`, `BudgetTable` with a private inline progress bar (not a new Design System
+component) and a status `Badge`, `CreateBudgetDialog`, and an amount-only `EditBudgetDialog`
+following the `RenameTagDialog`/`RenameMoneyAccountDialog` nullable-parent-state precedent exactly.
+18 new backend tests + 6 new frontend tests, 542 backend / 367 frontend passing, 0 regressions.
+
+Live-verified in a real authenticated browser session (the same hand-minted `RefreshToken`
+technique, never a password): created two Budgets through the UI (Facilities and Office Expenses,
+August 2026); posted real ledger activity via the Transaction Engine directly (a Capital
+Contribution funding a fresh test Money Account, then two expense-shaped postings to `6900`) and
+confirmed the Office Expenses Budget's Used/Remaining/status updated live and correctly through
+every threshold — ৳0/0% (OK, "On track") → ৳950/95% (WARNING, "Near limit") → ৳1,100/110%
+(EXCEEDED, "Over budget", negative Remaining rendered with a leading minus) — with the overage
+posting never blocked, confirming EX-07 ("nudge, don't block") live, not just by code review.
+Verified Edit (amount-only) and Archive (with `ConfirmDialog` confirmation) both work end-to-end,
+and that the duplicate-budget-for-same-category-and-month rejection surfaces correctly in the
+dialog's `Alert`. Verified dark mode (status badge contrast) and a 375px mobile viewport (no
+horizontal overflow). Along the way, confirmed a pre-existing reversed fixture entry from the
+Client Management round correctly nets to zero in the "Used" figure — direct proof the live
+computation reads real net ledger state via `entryDate`-bounded aggregation, not a naive sum of
+everything ever posted to the category. **No bugs found this round.** `verify:rollback` (12
+migrations), `verify:audit-trail` (1,178 rows, unbroken), `audit:db` (9 passed, 1 pre-existing
+unrelated warning, 0 failed) all clean; test fixtures (2 budgets, 1 money account, 3 journal
+entries) reversed/archived afterward, in reverse-chronological order via real reversal calls, never
+raw SQL. Roadmap item 11 is genuinely Complete, meeting the same live-verification bar as every
+other item in the table above. Next: roadmap item 12, Tax / VAT Tracking, gated on a founder/
+accountant confirmation of the actual computation rules.
+
+**Previous entry, unchanged below — 2026-08-09 (Client Management & Business Operations, roadmap
+item 12. Researched, decisions locked, built, tested, and live-verified, all in one continuous
 round following the founder's explicit go-ahead: "Proceed with the approved implementation
 plan... Follow the project's standard workflow: research/confirm → implement → test → live verify
 → cleanup → governance sync → commit." Built out of the roadmap's own recommended sequence order

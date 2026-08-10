@@ -82,6 +82,9 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'deal.completed',
   'deal.archived',
   'officeExpense.created',
+  'budget.created',
+  'budget.updated',
+  'budget.archived',
 ]);
 
 interface ExtractedEntity {
@@ -291,6 +294,18 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
         entityId: p.officeExpenseId,
         founderId: p.createdByFounderId,
       };
+    }
+    case 'budget.created': {
+      const p = event.payload as EventPayloadMap['budget.created'];
+      return { entityType: 'budget', entityId: p.budgetId, founderId: p.createdByFounderId };
+    }
+    case 'budget.updated': {
+      const p = event.payload as EventPayloadMap['budget.updated'];
+      return { entityType: 'budget', entityId: p.budgetId, founderId: null };
+    }
+    case 'budget.archived': {
+      const p = event.payload as EventPayloadMap['budget.archived'];
+      return { entityType: 'budget', entityId: p.budgetId, founderId: null };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

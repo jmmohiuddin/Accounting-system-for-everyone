@@ -19,3 +19,4 @@ export * from './hooks/use-asset-register.js';
 export * from './hooks/use-subscriptions.js';
 export * from './hooks/use-deals.js';
 export * from './hooks/use-office-expenses.js';
+export * from './hooks/use-budgets.js';

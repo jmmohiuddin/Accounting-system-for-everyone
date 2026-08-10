@@ -30,3 +30,4 @@ export * from './dto/asset-register.js';
 export * from './dto/subscriptions.js';
 export * from './dto/deal.js';
 export * from './dto/office-expense.js';
+export * from './dto/budget.js';

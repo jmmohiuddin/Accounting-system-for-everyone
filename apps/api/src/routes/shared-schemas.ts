@@ -516,6 +516,22 @@ export const OfficeExpenseDtoSchema = z.object({
   createdAt: IsoDateString,
 });
 
+export const BudgetDtoSchema = z.object({
+  id: UuidString,
+  categoryAccountId: UuidString,
+  categoryAccountCode: z.string(),
+  categoryAccountName: z.string(),
+  month: IsoDateString,
+  amount: MoneyString,
+  used: MoneyString,
+  remaining: MoneyString,
+  usedPercentage: z.number(),
+  status: z.enum(['OK', 'WARNING', 'EXCEEDED']),
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
 const ClientActivityTypeSchema = z.enum([
   'DEAL_CREATED',
   'DEAL_COMPLETED',

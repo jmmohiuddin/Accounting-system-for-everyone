@@ -682,11 +682,33 @@ cycle)` is a pure, independently unit-tested date-math function that advances 1/
   database in their natural end state (archived), matching this round's own established precedent
   of not scrubbing verification data that a future round can equally reuse.
 
-### 10. Budgets (Architecture §16)
+### 10. Budgets (Architecture §16) — ✅ DONE (2026-08-10)
 
-- **Backend:** `budgets` table; budget-vs-actual is a read-only aggregation over existing Chart of
-  Accounts categories and Journal data — no new posting workflow, no new mutation risk.
-- **Frontend:** Budget creation/edit, the Budget Status widget, a Budget vs. Actual report.
+**Status as of 2026-08-10: built and live-verified in a real authenticated browser session.**
+Research report (5-point: what's required, what's reusable, minimum changes, ambiguities, deferrals)
+→ founder locked all three flagged ambiguities using this agent's own recommendations → implementation
+plan briefly confirmed ("No new ambiguity — proceeding") → built exactly the locked scope, no
+expansion. 542 backend / 367 frontend tests passing, 0 regressions; `verify:rollback` PASS (12
+migrations); `verify:audit-trail` PASS (1,178 rows, unbroken); `audit:db` PASS (9 passed, 1
+pre-existing unrelated warning, 0 failed). No bugs found during live verification — see
+DECISIONS.md for the locked-decision writeups and CHANGELOG.md for the complete outcome.
+
+**Locked scope — build now:** One `Budget` row per EXPENSE category per calendar month (no
+recurring budgets, no auto-copy-forward, no templates); a single `/budgets` page combining the
+Register and Budget-vs-Actual views (no separate report page); `used`/`remaining`/`usedPercentage`/
+`status` computed live via `BalanceEngine.getAccountMovementForPeriod`, never stored; fixed 90%
+(WARNING) / 100%+ (EXCEEDED) thresholds, never configurable, never blocking a posting (EX-07).
+
+**Explicitly deferred:** A Dashboard Budget widget, AI Insights integration, recurring/auto-copy
+budgets, budget templates, configurable thresholds, any notification/scheduler/background worker,
+and a new reusable Design System progress-bar component.
+
+**Backend:** `budgets` table (purely additive migration, one new table); budget-vs-actual is a
+read-only aggregation over existing Chart of Accounts categories and Journal data via the existing
+`BalanceEngine.getAccountMovementForPeriod` — no new posting workflow, no new mutation risk, no new
+balance primitive.
+
+- **Frontend:** Budget creation/edit/archive on one combined `/budgets` register-and-vs-actual page.
 - **Complexity:** Medium.
 - **Dependencies:** Chart of Accounts (done).
 - **Risks:** Low — pure aggregation, not a new financial-mutation surface.
@@ -1004,7 +1026,7 @@ a rigid mandate):
  9. Profit & Loss Report              (Tier 2, item 8 — pulled forward: no dependencies,
                                         could also run as early as step 2 if preferred) — ✅ DONE 2026-07-30
 10. Subscriptions & Renewals Register (Tier 2, item 9) — ✅ DONE 2026-07-31
-11. Budgets                           (Tier 2, item 10)
+11. Budgets                           (Tier 2, item 10) — ✅ DONE 2026-08-10
 12. Tax / VAT Tracking                (Tier 2, item 11 — gated on founder/accountant
                                         confirmation of the actual computation rules)
 13. Client Management & Business Ops  (Tier 2, item 12 — originally placed after Budgets

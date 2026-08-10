@@ -1172,6 +1172,48 @@ component test's own fixture summary strings happened to already read correctly 
 fixed as a plain rendering bug.
 **Date:** 2026-08-09
 
+### Budgets (Architecture §16): one row per category+calendar-month, a single combined Register/Budget-vs-Actual page, fixed 90%/100% thresholds — a nudge, never a block
+
+**Decision:** Founder resolved three ambiguities from the research report, adopting this agent's
+own recommendation for each (2026-08-10): (1) Budget period — one `Budget` row per EXPENSE category
+per calendar month; no recurring budgets, no automatic copy-forward, no templates — a founder
+re-creates each month's limit explicitly. (2) UI — a single `/budgets` page serves as both the
+Register and the Budget-vs-Actual view (Category, Budget amount, Used, Remaining, Used %, a simple
+visual progress indicator, and status at the 90%/100% thresholds); no separate report page. (3)
+Alerts — 90% (WARNING) and 100%+ (EXCEEDED) are fixed constants, not a configurable Policy; a
+Budget never blocks or interferes with an expense posting (EX-07: "nudge, don't block") and no
+email/push/notification/scheduler/background worker exists anywhere in this feature. Explicitly not
+built: a Dashboard Budget widget, AI Insights integration (BUD-05's AI-feed half, already covered by
+AI-02's Future Version deferral), recurring/auto-copy budgets, budget templates, configurable
+thresholds, and a new reusable Design System progress-bar component (the progress indicator is a
+plain inline `<div>`, private to `BudgetTable`, not promoted to `components/ui`).
+**Reason:** Founder's explicit decisions, adopting this agent's recommendations from the research
+report to keep the module to the minimum useful version per the standing V1 simplicity philosophy.
+**Date:** 2026-08-10
+
+### Budgets: `used`/`remaining`/`usedPercentage`/`status` are never stored — always computed live via `BalanceEngine.getAccountMovementForPeriod`, the same primitive the Profit & Loss Report already relies on
+
+**Decision:** `BudgetServiceImpl` stores only `categoryAccountId`, `month`, and `amount`. On every
+read, it calls `BalanceEngine.getAccountMovementForPeriod(categoryAccountId, monthStart, monthEnd)`
+— the exact primitive the Profit & Loss Report (Architecture §26) already uses for bounded-period
+account movement — clamps a negative result to zero (a correcting credit within the period should
+never show as "negative spend"), then derives `remaining`, `usedPercentage`, and `status`
+(`OK`/`WARNING`/`EXCEEDED` at the fixed 90/100 thresholds) purely from that. No new balance
+primitive was written. `Budget` create validates the category resolves to a real, EXPENSE-typed
+Chart of Accounts entry and rejects a duplicate ACTIVE budget for the same category+month
+(service-layer validation, this project's standing preference over a DB uniqueness constraint for
+this class of rule — an archived budget for the same category+month is not a conflict, letting a
+founder correct a mistaken entry without a DB-level workaround). `budget.created`/`budget.updated`/
+`budget.archived` were added to the Event Catalog and the Audit Trail chain subscriber's allowlist,
+matching every prior founder-caused-action module (Deal, Office Expense, Subscriptions) — a Budget
+posts no journal entry of its own, so unlike those there is no `journal.posted` republish alongside
+it.
+**Reason:** DU-02-style "always derived live, never stored" convention, applied consistently with
+every other computed financial figure in this codebase (`InvoiceDue`, the P&L Report, Asset Register
+depreciation-adjacent figures). Reusing `getAccountMovementForPeriod` instead of a bespoke query
+keeps exactly one implementation of "an account's movement over a bounded period" in the codebase.
+**Date:** 2026-08-10
+
 ---
 
-**Last Updated:** 2026-08-09
+**Last Updated:** 2026-08-10

@@ -3,6 +3,7 @@ import type { AuditEventListFilters } from '@/api/endpoints/audit-events.js';
 import type { DealListFilter } from '@/api/endpoints/deals.js';
 import type { JournalListFilters } from '@/api/endpoints/journal.js';
 import type { OfficeExpenseListFilter } from '@/api/endpoints/office-expenses.js';
+import type { BudgetListFilter } from '@/api/endpoints/budgets.js';
 import type { SubscriptionListFilters } from '@/api/endpoints/subscriptions.js';
 import type { TimelineFilters } from '@/api/endpoints/timeline.js';
 
@@ -99,5 +100,9 @@ export const queryKeys = {
   officeExpenses: {
     list: (filter: OfficeExpenseListFilter = {}) => ['office-expenses', 'list', filter] as const,
     detail: (id: string) => ['office-expenses', 'detail', id] as const,
+  },
+  budgets: {
+    list: (filter: BudgetListFilter = {}) => ['budgets', 'list', filter] as const,
+    detail: (id: string) => ['budgets', 'detail', id] as const,
   },
 };

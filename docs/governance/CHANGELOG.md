@@ -7,6 +7,61 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-10 — `feat(budgets): build and live-verify Budgets — V1 roadmap item 11`
+
+Founder directive following the research report: "Budget-কে simple রাখার জন্য এটাই সবচেয়ে ভালো...
+Proceed with the Budgets implementation using your recommended decisions for all three
+ambiguities." See [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 11 (labeled
+"### 10. Budgets" in the roadmap's own Tier 2 section numbering) and [`DECISIONS.md`](DECISIONS.md)'s
+2026-08-10 entries for the full locked-decision and implementation-time reasoning.
+
+**Backend:** A single purely-additive migration — one new table, `budgets` (`categoryAccountId`,
+`month`, `amount`, `createdByFounderId`, `archivedAt`, `createdAt`). `BudgetServiceImpl` is plain
+CRUD (no unit of work — a Budget never posts to the ledger, mirroring `DealServiceImpl`'s own
+precedent). `used`, `remaining`, `usedPercentage`, and `status` (`OK`/`WARNING`/`EXCEEDED` at fixed
+90%/100% thresholds) are never stored — computed live on every read via
+`BalanceEngine.getAccountMovementForPeriod`, the same primitive the Profit & Loss Report already
+uses for bounded-period account movement, with a negative period movement clamped to zero. Creation
+validates the category resolves to a real EXPENSE account and rejects a duplicate ACTIVE budget for
+the same category+month (service-layer validation, not a DB constraint, so an archived budget never
+blocks a fresh one for the same pair). Full API/DTOs/SDK; `budget.created`/`budget.updated`/
+`budget.archived` added to the Event Catalog and the Audit Trail chain subscriber's allowlist,
+matching every prior founder-caused-action module. 18 new backend tests on top of the existing 524
+= 542 backend passing, 0 regressions.
+
+**Frontend:** One page, `/budgets`, serving as both the Register and the Budget-vs-Actual view per
+the locked decision — no separate report page, no Dashboard widget. Each row shows Category, Budget
+amount, Used, Remaining, Used %, a simple inline progress bar (private to `BudgetTable`, not a new
+Design System component), and a status badge (`success`/`warning`/`destructive` `Badge` variants).
+`CreateBudgetDialog` (category via the existing `AccountSelect` filtered to `type="EXPENSE"`, a
+native `<input type="month">`, amount) and `EditBudgetDialog` (amount-only — category and month are
+immutable once created) follow the `RenameTagDialog`/`RenameMoneyAccountDialog` precedent exactly
+(parent holds a nullable `editTarget`, dialog takes a required prop). Archive reuses the existing
+`ConfirmDialog`. 6 new frontend tests on top of the existing 361 = 367 frontend passing, 0
+regressions.
+
+**Live-verified 2026-08-10 in a real authenticated browser session** (the same hand-minted
+`RefreshToken` technique, never a password): created two Budgets through the UI (Facilities and
+Office Expenses, August 2026); posted real ledger activity via the Transaction Engine (a Capital
+Contribution to fund a fresh test Money Account, then two Office Expense-shaped postings to `6900`)
+and confirmed the Office Expenses Budget's Used/Remaining/status updated live and correctly through
+every threshold — ৳0 (OK) → ৳950/95% (WARNING, "Near limit") → ৳1,100/110% (EXCEEDED, "Over budget",
+negative Remaining rendered with a leading minus) — with the overage posting never blocked (EX-07
+confirmed live, not just by code review). Verified Edit (amount-only) and Archive (with
+`ConfirmDialog` confirmation) both work end-to-end. Verified the duplicate-budget-for-same-month
+rejection surfaces correctly in the dialog's `Alert`. Verified dark mode (status badge contrast) and
+a 375px mobile viewport (no horizontal overflow). Confirmed a pre-existing reversed fixture entry
+from the Client Management round correctly nets to zero in the "Used" figure — proof the live
+computation reads real net ledger state, not a naive sum.
+
+**Governance:** `verify:rollback` PASS (12 migrations), `verify:audit-trail` PASS (1,178 rows,
+unbroken), `audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed); test fixtures (2
+budgets, 1 money account, 3 journal entries) reversed/archived afterward, in reverse-chronological
+order via real reversal calls, never raw SQL. See V1-IMPLEMENTATION-ROADMAP.md item 11 for the full
+outcome writeup.
+
+---
+
 ## [Unreleased] — 2026-08-09 — `feat(client-management): build and live-verify Client Management & Business Operations — V1 roadmap item 12`
 
 Founder directive following the 2026-08-09 architectural decision-lock round: "Proceed with the

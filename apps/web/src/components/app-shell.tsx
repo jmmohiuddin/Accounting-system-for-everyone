@@ -22,6 +22,7 @@ const NAV_LINKS = [
   { to: '/assets', label: 'Assets' },
   { to: '/subscriptions', label: 'Subscriptions' },
   { to: '/office-expenses', label: 'Office Expenses' },
+  { to: '/budgets', label: 'Budgets' },
 ];
 
 /**

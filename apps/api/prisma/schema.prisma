@@ -181,6 +181,7 @@ model Founder {
   renewalsRecorded      RecurringItemRenewal[]  @relation("RenewalRecorder")
   dealsCreated          Deal[] @relation("DealCreator")
   officeExpensesCreated OfficeExpense[] @relation("OfficeExpenseCreator")
+  budgetsCreated        Budget[] @relation("BudgetCreator")
 
   @@map("founders")
 }
@@ -252,6 +253,7 @@ model Account {
   invoices       Invoice[]
   bills          Bill[]
   recurringItems RecurringItem[]
+  budgets        Budget[]
 
   @@map("accounts")
 }
@@ -1531,4 +1533,45 @@ model Asset {
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("assets")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Budgets (Architecture §16, founder decision 2026-08-10). One row per
+// EXPENSE category (Account) per calendar month -- no recurring/auto-
+// copy-forward (founder decision: "no recurring budget, no automatic
+// copy-forward, no templates"). Never posts to the ledger and never
+// blocks a posting (EX-07: "nudge, don't block") -- purely a read-side
+// register. `used`/`remaining`/`usedPercentage`/`status` are NEVER
+// stored here; always computed live via
+// BalanceEngine.getAccountMovementForPeriod, the same primitive the
+// Profit & Loss Report already uses for period movement (DU-02-style
+// "always derived live" convention). No DB-level uniqueness on
+// (categoryAccountId, month) -- a founder can archive a mistaken budget
+// and create a fresh one for the same category+month; the service layer
+// rejects a duplicate ACTIVE budget for the same pair instead, matching
+// this project's standing preference for service-layer over DB-
+// constraint validation on this class of rule.
+// ─────────────────────────────────────────────────────────────
+
+model Budget {
+  id String @id @db.Uuid
+
+  categoryAccountId String  @map("category_account_id") @db.Uuid
+  categoryAccount   Account @relation(fields: [categoryAccountId], references: [id])
+
+  /// Always the 1st of the target month (normalized service-side from a
+  /// founder-supplied YYYY-MM) -- one budget per category per calendar
+  /// month, per founder decision.
+  month DateTime @db.Date
+
+  amount Decimal @db.Decimal(18, 2)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("BudgetCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([categoryAccountId, month])
+  @@map("budgets")
 }

@@ -6,6 +6,7 @@ import { AssetDetailPage } from '@/pages/asset-detail-page.js';
 import { AssetsPage } from '@/pages/assets-page.js';
 import { AuditTrailPage } from '@/pages/audit-trail-page.js';
 import { BillDetailPage } from '@/pages/bill-detail-page.js';
+import { BudgetsPage } from '@/pages/budgets-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { ClientDetailPage } from '@/pages/client-detail-page.js';
 import { ClientsPage } from '@/pages/clients-page.js';
@@ -70,6 +71,7 @@ export function AppRoutes() {
           <Route path="deals/:id" element={<DealDetailPage />} />
           <Route path="invoices/:id" element={<InvoiceDetailPage />} />
           <Route path="office-expenses" element={<OfficeExpensesPage />} />
+          <Route path="budgets" element={<BudgetsPage />} />
           <Route path="vendors" element={<VendorsPage />} />
           <Route path="vendors/:id" element={<VendorDetailPage />} />
           <Route path="bills/:id" element={<BillDetailPage />} />

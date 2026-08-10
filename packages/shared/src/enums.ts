@@ -66,3 +66,7 @@ export type AssetStatus = 'IN_USE' | 'IDLE' | 'SOLD' | 'DISPOSED';
 export type RecurringCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 
 export type DealStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+
+/** Budget (Architecture §16, founder decision 2026-08-10). Fixed 90%/100%
+ * thresholds, not a configurable Policy -- a nudge, never a block (EX-07). */
+export type BudgetStatus = 'OK' | 'WARNING' | 'EXCEEDED';
