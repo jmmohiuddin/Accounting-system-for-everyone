@@ -7,6 +7,62 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-10 — `feat(tax-vat): build and live-verify VAT Summary report — V1 roadmap item 12`
+
+Founder directive following the research report: "Proceed with Roadmap Item 12 using the simplest
+V1 scope," locking Corporate Tax Provision as deferred, VAT scope as Client-Invoices-only (unchanged
+from the existing 2026-07-23 rule), a minimal VAT Summary report definition, and VAT remittance as
+deferred. See [`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 12 (labeled
+"### 11. Tax / VAT Tracking" in the roadmap's own Tier 2 section numbering) and
+[`DECISIONS.md`](DECISIONS.md)'s 2026-08-10 entries for the full research findings, locked
+decisions, and implementation reasoning.
+
+**Research findings worth restating here:** the flat-5%-with-exemption VAT rule on Client Invoices
+already existed end-to-end (schema, computation, ledger posting to `2300 VAT Payable`, DTOs, print/
+detail UI) since Client Due (2026-07-23) — none of that was rebuilt. What the roadmap item actually
+still needed was narrower than its own "VAT computation on applicable transactions... a
+tax-provision tracker" wording suggested: a VAT Summary report was the only genuinely unbuilt piece
+with enough specification to implement without inventing a rule; the `2400 Corporate Tax Provision`
+account has been seeded since Phase 1A but nothing has ever posted to or read it, and no
+computation rule for it exists anywhere in the project's documents.
+
+**Backend:** `ReportServiceImpl.getVatSummary(startDate, endDate)` — no migration, no new posting
+logic. Resolves the fixed `2300 VAT Payable` account and returns its period movement (via
+`BalanceEngine.getAccountMovementForPeriod`, the same primitive the P&L Report already uses) as
+`vatCollected`, plus its current since-inception balance (via `BalanceEngine.getAccountBalance`, the
+same primitive the Trial Balance already uses) as `vatPayableBalance`. Full API/DTO/route, following
+the Profit & Loss Report's own structure. 2 new backend tests on top of the existing 542 = 544
+backend passing, 0 regressions. Also fixed, discovered during this round's own regression
+typecheck: the Budgets round's `BalanceEngine` test fake was missing `getMoneyAccountBalance` —
+invisible to `vitest run`, caught by `npm run typecheck` (see DECISIONS.md).
+
+**Frontend:** One page, `/reports/vat-summary`, added as a `ReportCard` on the Reports page — date
+range selector (defaulting to the current calendar month), two `StatCard`s ("VAT collected in
+period", "Current VAT Payable balance"), CSV export and Print reusing the existing report
+infrastructure exactly as Profit & Loss does. 5 new frontend tests on top of the existing 367 = 372
+frontend passing, 0 regressions.
+
+**Live-verified 2026-08-10 in a real authenticated browser session** (the same hand-minted
+`RefreshToken` technique, never a password): created a real Client → Deal → Invoice (৳1,000
+subtotal, non-exempt) → Receipt flow through the existing UI, confirmed the Invoice correctly showed
+VAT (5%) = ৳50.00 and Total = ৳1,050.00, recorded the Receipt against a freshly funded Money Account,
+then confirmed the VAT Summary report showed exactly ৳50.00 collected and ৳50.00 VAT Payable balance
+for the current month — and ৳0.00 collected (balance unchanged at ৳50.00) when the date range was
+moved to a prior month, correctly separating period movement from since-inception balance. Verified
+CSV export triggers a real download and Print calls `window.print()`. Verified dark mode and a
+375px mobile viewport (no horizontal overflow). Also incidentally hit and confirmed the API's rate
+limiter correctly rejects excessive requests with a clean `QueryBoundary` error state, from this
+round's own rapid automated testing — not a product bug.
+
+**Governance:** No migration needed (`prisma migrate diff` confirmed no schema drift);
+`verify:audit-trail` PASS (1,234 rows, unbroken); `audit:db` PASS (9 passed, 1 pre-existing
+unrelated warning, 0 failed); test fixtures (1 client, 1 deal, 1 invoice, 1 receipt, 1 money
+account, 2 journal entries) reversed/archived afterward, in reverse-chronological order via real
+reversal calls, never raw SQL. See V1-IMPLEMENTATION-ROADMAP.md item 12 for the full outcome
+writeup.
+
+---
+
 ## [Unreleased] — 2026-08-10 — `feat(budgets): build and live-verify Budgets — V1 roadmap item 11`
 
 Founder directive following the research report: "Budget-কে simple রাখার জন্য এটাই সবচেয়ে ভালো...

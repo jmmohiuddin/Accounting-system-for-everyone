@@ -34,6 +34,7 @@ import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
 import { TrialBalanceReportPage } from '@/pages/trial-balance-report-page.js';
 import { UnauthorizedPage } from '@/pages/unauthorized-page.js';
+import { VatSummaryReportPage } from '@/pages/vat-summary-report-page.js';
 import { VendorDetailPage } from '@/pages/vendor-detail-page.js';
 import { VendorsPage } from '@/pages/vendors-page.js';
 
@@ -82,6 +83,7 @@ export function AppRoutes() {
           <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
           <Route path="reports/profit-and-loss" element={<ProfitAndLossReportPage />} />
+          <Route path="reports/vat-summary" element={<VatSummaryReportPage />} />
         </Route>
       </Route>
 

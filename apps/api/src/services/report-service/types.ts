@@ -78,6 +78,24 @@ export interface ProfitAndLossReport {
 }
 
 /**
+ * Tax/VAT Tracking (Architecture M14, founder decision 2026-08-10): V1
+ * minimal scope is this one read-only report — no tax-provision tracker,
+ * no VAT remittance workflow, no multi-rate engine. `vatCollected` is the
+ * `2300 VAT Payable` account's period movement (same
+ * `getAccountMovementForPeriod` primitive the P&L Report already uses);
+ * `vatPayableBalance` is that account's current since-inception balance
+ * (same `getAccountBalance` primitive the Trial Balance already uses).
+ * Both are the account's own normal (credit) direction — positive is the
+ * ordinary case.
+ */
+export interface VatSummaryReport {
+  startDate: Date;
+  endDate: Date;
+  vatCollected: Prisma.Decimal;
+  vatPayableBalance: Prisma.Decimal;
+}
+
+/**
  * Built entirely on Balance Engine's live totals plus Journal Query
  * Service's line-level history — never a second, independently-maintained
  * report figure (Architecture §31: reports are always live derivations,
@@ -94,4 +112,5 @@ export interface ReportService {
   getTrialBalance(): Promise<TrialBalanceReport>;
   getFounderEquityStatement(founderId: string): Promise<FounderEquityStatement>;
   getProfitAndLoss(startDate: Date, endDate: Date): Promise<ProfitAndLossReport>;
+  getVatSummary(startDate: Date, endDate: Date): Promise<VatSummaryReport>;
 }

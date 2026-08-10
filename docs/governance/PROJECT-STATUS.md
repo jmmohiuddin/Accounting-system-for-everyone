@@ -33,142 +33,130 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      7637128 (HEAD) — Client Management & Business
-                        Operations feature commit; this Budgets round's
-                        own feature+docs commit follows
+Current Git Commit      320a1ba (HEAD) — Budgets feature+docs commit;
+                        this Tax/VAT round's own feature+docs commit
+                        follows
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — roadmap
-                        item 11 of 18 (Budgets, Architecture §16, Tier 2
-                        item 10) COMPLETE AND LIVE-VERIFIED as of
-                        2026-08-10, built immediately after Client
-                        Management & Business Operations (item 12),
-                        which had been pulled forward out of sequence the
-                        prior round. Per explicit founder directive:
-                        "Follow the roadmap exactly" (applies to scope,
-                        not sequence, when the founder explicitly
-                        reorders it).
-Current Step            Budgets (roadmap item 11) — research report
-                        (5-point: what's required, what's reusable,
-                        minimum DB/API/frontend changes, ambiguities,
-                        tempting-but-unnecessary deferrals) reviewed;
-                        founder locked all three flagged ambiguities
-                        using this agent's own recommendations
-                        (2026-08-10): one `Budget` row per EXPENSE
-                        category per calendar month, no recurring/auto-
-                        copy-forward/templates; a single `/budgets` page
-                        combining the Register and Budget-vs-Actual
-                        views, no separate report page; fixed 90%
-                        (WARNING) / 100%+ (EXCEEDED) thresholds, never
-                        configurable, never blocking a posting (EX-07).
-                        Implementation plan briefly confirmed ("No new
-                        ambiguity — proceeding"), then built, tested, and
-                        live-verified, all in one continuous round.
+                        item 12 of 18 (Tax / VAT Tracking, Architecture
+                        M14, labeled "### 11." in the roadmap's own Tier
+                        2 section numbering) COMPLETE AND LIVE-VERIFIED
+                        as of 2026-08-10 for its VAT Summary report scope
+                        — Corporate Tax Provision remains explicitly
+                        deferred, gated on founder/accountant
+                        confirmation the founder themselves called for.
+Current Step            Tax/VAT Tracking (roadmap item 12) — a
+                        research-only round first (10-point report: what
+                        V1 actually requires, taxable-vs-not, calculation/
+                        representation, inclusive-vs-added-on-top, Client-
+                        vs-Vendor scope, ledger/report impact, invoice
+                        display, Bangladesh-rules-defined-or-not, reuse,
+                        minimum changes), explicitly instructed not to
+                        infer any tax rate or rule not already documented.
+                        Founder then locked the narrowest of the options
+                        presented (2026-08-10): Corporate Tax Provision
+                        deferred entirely, no rate/timing/formula/
+                        automation invented; VAT scope stays Client-
+                        Invoice-only, the existing flat-5%-with-exemption
+                        rule (2026-07-23) reused exactly as-is, not
+                        expanded to Vendor Bills/Office Expenses/Assets/
+                        Subscriptions; VAT Summary report defined minimally
+                        (a date range, VAT collected in period, current
+                        `2300 VAT Payable` balance, nothing else); VAT
+                        remittance deferred (no debit-side workflow for
+                        `2300` exists or was added).
 
-                        **Built:** `budgets` table (one new table, purely
-                        additive migration). `BudgetServiceImpl` — plain
-                        CRUD, no unit of work (a Budget never posts to
-                        the ledger, mirroring `DealServiceImpl`).
-                        `used`/`remaining`/`usedPercentage`/`status`
-                        never stored — computed live on every read via
-                        `BalanceEngine.getAccountMovementForPeriod`, the
-                        same primitive the P&L Report already uses for
-                        bounded-period movement, with a negative period
-                        movement clamped to zero. Creation validates the
-                        category resolves to a real EXPENSE account and
-                        rejects a duplicate ACTIVE budget for the same
-                        category+month (service-layer validation, not a
-                        DB constraint). `budget.created`/`.updated`/
-                        `.archived` added to the Event Catalog and the
-                        Audit Trail chain subscriber's allowlist,
-                        matching every prior founder-caused-action
-                        module. Frontend: one page, `/budgets` (Register
-                        + Budget-vs-Actual combined), `BudgetTable` with
-                        an inline progress bar and status `Badge`
-                        (private component, not a new Design System
-                        primitive), `CreateBudgetDialog` (`AccountSelect`
-                        filtered to EXPENSE, native `<input
-                        type="month">`), `EditBudgetDialog` (amount-only,
-                        following the `RenameTagDialog`/
-                        `RenameMoneyAccountDialog` nullable-parent-state
-                        precedent exactly). 18 new backend + 6 new
-                        frontend tests = 542 backend / 367 frontend
+                        **Built:** `ReportServiceImpl.getVatSummary` — no
+                        migration, no new posting logic. Resolves the
+                        fixed `2300 VAT Payable` account and returns its
+                        period movement via
+                        `BalanceEngine.getAccountMovementForPeriod` (the
+                        same primitive the P&L Report already uses) as
+                        `vatCollected`, plus its current since-inception
+                        balance via `BalanceEngine.getAccountBalance` (the
+                        same primitive the Trial Balance already uses) as
+                        `vatPayableBalance`. Full API/DTO/route. Frontend:
+                        one page, `/reports/vat-summary`, added as a
+                        `ReportCard` on the Reports page — date-range
+                        selector, two `StatCard`s, CSV export and Print
+                        reusing the existing report infrastructure exactly
+                        as Profit & Loss does. 2 new backend + 5 new
+                        frontend tests = 544 backend / 372 frontend
                         passing, 0 regressions.
 
                         **Live-verified 2026-08-10** in a real
                         authenticated browser session (the same hand-
                         minted `RefreshToken`, never a password): created
-                        two Budgets through the UI; posted real ledger
-                        activity via the Transaction Engine (a Capital
-                        Contribution funding a fresh test Money Account,
-                        then two expense postings to `6900`) and
-                        confirmed the Office Expenses Budget's Used/
-                        Remaining/status updated live and correctly
-                        through every threshold — ৳0 (OK) → ৳950/95%
-                        (WARNING, "Near limit") → ৳1,100/110% (EXCEEDED,
-                        "Over budget", negative Remaining rendered with a
-                        leading minus) — with the overage posting never
-                        blocked (EX-07 confirmed live). Verified Edit
-                        (amount-only), Archive (with `ConfirmDialog`),
-                        and the duplicate-budget-for-same-month rejection
-                        surfacing correctly in the dialog's `Alert`.
-                        Verified dark mode and a 375px mobile viewport
-                        (no horizontal overflow). Confirmed a
-                        pre-existing reversed fixture entry from the
-                        Client Management round correctly nets to zero in
-                        the "Used" figure — proof the live computation
-                        reads real net ledger state, not a naive sum. No
-                        bugs found. See DECISIONS.md for the locked-
-                        decision writeups and CHANGELOG.md for the
-                        complete outcome.
+                        a real Client → Deal → Invoice (৳1,000 subtotal,
+                        non-exempt) → Receipt flow through the existing
+                        UI, confirmed the Invoice correctly showed VAT
+                        (5%) = ৳50.00 and Total = ৳1,050.00, recorded the
+                        Receipt against a freshly funded Money Account,
+                        then confirmed the VAT Summary report showed
+                        exactly ৳50.00 collected and ৳50.00 VAT Payable
+                        balance for the current month — and ৳0.00
+                        collected (balance unchanged at ৳50.00) once the
+                        date range moved to a prior month, correctly
+                        separating period movement from since-inception
+                        balance. CSV export/Print/dark mode/375px mobile
+                        viewport all confirmed. No bugs found in the new
+                        feature. **One pre-existing, unrelated bug found
+                        and fixed** during this round's own regression
+                        typecheck: the Budgets round's `BalanceEngine`
+                        test fake was missing `getMoneyAccountBalance` —
+                        invisible to `vitest run`, caught by `npm run
+                        typecheck`; see DECISIONS.md. See DECISIONS.md for
+                        the locked-decision writeups and CHANGELOG.md for
+                        the complete outcome.
 
                         **Previous step, unchanged below, for context:**
-                        Client Management & Business Operations (roadmap
-                        item 12), built and live-verified 2026-08-09 —
-                        `Deal`/`OfficeExpense` models, expanded Client
-                        profile/search/activity, printable invoices,
-                        `<BrandLogo>`. 524 backend / 361 frontend
-                        passing at the time. See CHANGELOG.md for the
-                        full outcome writeup.
-Last Completed Task     Budgets, fully built and live-verified. New:
-                        `budget-repository/`, `budget-service/`,
-                        `routes/budgets.ts`, `api-contracts/budget.ts`,
-                        `dto/budget.ts`; `budgets-page.tsx`,
-                        `components/budgets/` (`budget-table.tsx`,
-                        `create-budget-dialog.tsx`,
-                        `edit-budget-dialog.tsx`), `use-budgets.ts`,
-                        `api/endpoints/budgets.ts`. Extended:
-                        `events/catalog.ts`, `events/
-                        audit-chain.subscriber.ts`, `app-routes.tsx`,
-                        `app-shell.tsx`. 18 new backend + 6 new frontend
-                        tests, on top of the 524/361 baseline = 542
-                        backend / 367 frontend passing, 0 regressions.
-                        Typecheck/lint clean across apps/api + apps/web +
-                        packages/shared.
+                        Budgets (roadmap item 11), built and live-verified
+                        2026-08-10 — `Budget` model, `/budgets` page. 542
+                        backend / 367 frontend passing at the time. See
+                        CHANGELOG.md for the full outcome writeup.
+Last Completed Task     Tax/VAT Tracking's VAT Summary report, fully
+                        built and live-verified. Extended:
+                        `services/report-service/{report.service.ts,
+                        types.ts}`, `api-contracts/report.ts`,
+                        `routes/{reports.ts,shared-schemas.ts}`,
+                        `events/catalog.ts`, `packages/shared/src/dto/
+                        report.ts`. New: `pages/vat-summary-report-page
+                        .tsx`. Extended: `pages/reports-page.tsx`,
+                        `app-routes.tsx`, `api/endpoints/reports.ts`,
+                        `query/{keys.ts,hooks/use-reports.ts}`. Also
+                        fixed: `test/services/budget-service/
+                        budget.service.test.ts` (missing test-fake
+                        method, unrelated to this round's own feature). 2
+                        new backend + 5 new frontend tests, on top of the
+                        542/367 baseline = 544 backend / 372 frontend
+                        passing, 0 regressions. Typecheck/lint clean
+                        across apps/api + apps/web + packages/shared.
 Next Planned Task       Per the roadmap's own recommended sequence, item
-                        12 (Tax / VAT Tracking, labeled "### 11." in the
-                        roadmap's own Tier 2 section numbering) is next
-                        in line, but remains gated on an explicit
-                        founder/accountant confirmation of the actual
-                        computation rules before any implementation
-                        starts — a genuine stop-condition, not something
-                        to infer from the Architecture text alone.
+                        13 (Documents Vault, Tier 2 item 13) is next in
+                        line — no gating checkpoint. Separately, Corporate
+                        Tax Provision (the deferred half of this round's
+                        own item) remains available whenever the founder
+                        provides the required computation-rule
+                        confirmation with their accountant.
 Current Blockers        None. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             542 backend / 367 frontend passing, 0
+Test Status             544 backend / 372 frontend passing, 0
                         regressions, all against the real live database
-                        this round. `verify:rollback` PASS (12
-                        migrations), `verify:audit-trail` PASS (1,178
-                        rows, unbroken), `audit:db` PASS (9 passed, 1
-                        pre-existing unrelated warning, 0 failed).
-                        Typecheck clean across apps/api + apps/web +
-                        packages/shared. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 11
-                        marked ✅ DONE with the live-verification outcome
-                        notes and the sequence-list entry updated),
-                        DECISIONS.md (two new 2026-08-10 entries),
+                        this round. No migration needed (`prisma migrate
+                        diff` confirmed no schema drift — same 12
+                        migrations as the Budgets round). `verify:audit-
+                        trail` PASS (1,234 rows, unbroken), `audit:db`
+                        PASS (9 passed, 1 pre-existing unrelated warning,
+                        0 failed). Typecheck clean across apps/api +
+                        apps/web + packages/shared. Lint clean.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 12
+                        marked ✅ DONE for its VAT Summary scope, its own
+                        checkpoint note updated to reflect the partial
+                        clearance, the sequence-list entry updated),
+                        DECISIONS.md (three new 2026-08-10 entries),
                         CHANGELOG.md (new entry), and PROJECT-STATUS.md
                         updated this round.
 Last Updated Timestamp  2026-08-10
@@ -660,8 +648,10 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Budgets (roadmap item 11) is complete and live-verified, immediately
-following Client Management & Business Operations (roadmap item 12).
+Nothing currently in progress — Tax/VAT Tracking (roadmap item 12)'s VAT Summary report is complete
+and live-verified, immediately following Budgets (roadmap item 11). Corporate Tax Provision (the
+other half of item 12) is explicitly deferred, not in progress, gated on founder/accountant
+confirmation.
 
 ## Blocked
 
@@ -671,9 +661,11 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 12, Tax / VAT Tracking (labeled "### 11." in the roadmap's own Tier 2 section
-   numbering) — gated on an explicit founder/accountant confirmation of the actual computation
-   rules before any implementation starts.
+1. Roadmap item 13, Documents Vault (Tier 2 item 13) — no gating checkpoint.
+
+   Separately available whenever the founder is ready: Corporate Tax Provision (the deferred half
+   of roadmap item 12), gated on an explicit founder/accountant confirmation of the actual
+   computation rules before any implementation starts.
 
 ## Known Issues
 
@@ -714,13 +706,67 @@ that's actually informative:
 | V1 Roadmap item 10 (Subscriptions & Renewals Register) | Complete — 497 backend / 354 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 12 (Client Management & Business Ops)  | Complete — 524 backend / 361 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 11 (Budgets)                           | Complete — 542 backend / 367 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 12 (Tax/VAT — VAT Summary report)      | Complete — 544 backend / 372 frontend tests, 0 regressions, live-verified |
 
 ---
 
 **Last Updated:** 2026-08-10 (this session — researched, decisions locked, built, tested, and
-live-verified Budgets, roadmap item 11, all in one continuous round following the founder's
-locked-decision directive: "Proceed with the Budgets implementation using your recommended
-decisions for all three ambiguities." Researched first per instruction, reviewing Architecture §16,
+live-verified Tax/VAT Tracking's VAT Summary report, roadmap item 12, all in one continuous round
+following the founder's locked-decision directive: "Proceed with Roadmap Item 12 using the simplest
+V1 scope." Researched first per explicit instruction not to infer any tax rate, VAT rule, or
+accounting treatment from general knowledge — reviewing the Architecture Blueprint's scope table,
+Chart of Accounts, Business/Revenue Rules (BR-15, RV-08), M14's module-diagram mention, the
+Development Specification's §1.3 schema sketch, existing Client Due/Vendor Due code, DECISIONS.md's
+prior VAT entries, and the existing Invoice print/detail UI before writing any code: found the flat
+5% VAT rule on Client Invoices was already fully built and live since 2026-07-23 (nothing to
+rebuild); found Vendor Bills, Office Expenses, Assets, and Subscriptions all explicitly carry no VAT
+by the same prior founder decision; found the `2300 VAT Payable` and `2400 Corporate Tax Provision`
+GL accounts were both seeded but only `2300` had ever been posted to; found no VAT Summary report or
+tax-provision tracker existed anywhere despite both being named in the Architecture's own reporting
+list; found the Corporate Tax rate (27.5% post-tax-holiday) was mentioned exactly once, with zero
+computation/timing/mechanics detail. Reported a 10-point research report answering the founder's own
+numbered questions plus A–F (locked requirements, already implemented, minimum scope, genuine
+ambiguities marked UNDEFINED, features to defer, recommended simplest approach) — explicitly
+flagging Corporate Tax Provision's computation rule as needing founder/accountant confirmation, per
+the roadmap item's own stop-condition language, rather than inferring one. Founder locked the
+narrowest of the options presented (2026-08-10, see DECISIONS.md's three new entries): Corporate Tax
+Provision deferred entirely, no rate/timing/formula/automation invented; VAT scope stays
+Client-Invoice-only, the existing rule reused exactly as-is; VAT Summary report defined minimally (a
+date range, VAT collected in period, current VAT Payable balance); VAT remittance deferred. Built
+`ReportServiceImpl.getVatSummary` — no migration, no new posting logic, reusing
+`BalanceEngine.getAccountMovementForPeriod`/`getAccountBalance` exactly as the P&L Report and Trial
+Balance already do — plus one frontend page, `/reports/vat-summary`, following the Profit & Loss
+Report's own structure line-for-line (date-range inputs, `StatCard`s, CSV export, print). 2 new
+backend + 5 new frontend tests, 544 backend / 372 frontend passing, 0 regressions.
+
+Live-verified in a real authenticated browser session (the same hand-minted `RefreshToken`
+technique, never a password): created a real Client → Deal → Invoice (৳1,000 subtotal, non-exempt)
+→ Receipt flow through the existing UI, confirmed the Invoice correctly showed VAT (5%) = ৳50.00 and
+Total = ৳1,050.00, recorded the Receipt against a freshly funded Money Account, then confirmed the
+VAT Summary report showed exactly ৳50.00 collected and ৳50.00 VAT Payable balance for the current
+month — and ৳0.00 collected (balance unchanged at ৳50.00) once the date range moved to a prior
+month, correctly separating period movement (`getAccountMovementForPeriod`) from since-inception
+balance (`getAccountBalance`). Verified CSV export triggers a real download and Print calls
+`window.print()`. Verified dark mode and a 375px mobile viewport (no horizontal overflow). Along the
+way, confirmed a pre-existing reversed fixture entry from the Client Management round correctly
+nets to zero in the VAT Payable baseline before this round's own live-verification activity began.
+**No bugs found in the new feature.** **One pre-existing, unrelated bug found and fixed** during
+this round's own regression `npm run typecheck`: the Budgets round's `BalanceEngine` test fake
+(`test/services/budget-service/budget.service.test.ts`) was missing a `getMoneyAccountBalance` stub
+— invisible to `vitest run` (Vitest's type-checking is lenient enough that the suite still passed
+18/18), caught only by the separate `tsc -p tsconfig.test.json` step; fixed with a one-line stub
+addition. No migration needed (`prisma migrate diff` confirmed no schema drift — the same 12
+migrations as the Budgets round); `verify:audit-trail` PASS (1,234 rows, unbroken); `audit:db` PASS
+(9 passed, 1 pre-existing unrelated warning, 0 failed); test fixtures (1 client, 1 deal, 1 invoice, 1
+receipt, 1 money account, 2 journal entries) reversed/archived afterward, in reverse-chronological
+order via real reversal calls, never raw SQL. Roadmap item 12 is genuinely Complete for its VAT
+Summary scope, meeting the same live-verification bar as every other item in the table above — its
+Corporate Tax Provision half remains explicitly deferred, not silently dropped. Next: roadmap item
+13, Documents Vault (no gating checkpoint); Corporate Tax Provision remains available separately
+whenever the founder provides the required confirmation.)
+
+**Previous entry, unchanged below — 2026-08-10 (Budgets, roadmap item 11. Researched first per
+instruction, reviewing Architecture §16,
 the Development Specification's §1.8 schema sketch, existing budget-related schema/services/routes
 (none existed), Dashboard/Reports integration points, and existing UI patterns before writing any
 code: found only 5 architecture rules total (BUD-01 through BUD-05), EX-07's "nudge, don't block"
@@ -762,7 +808,7 @@ unrelated warning, 0 failed) all clean; test fixtures (2 budgets, 1 money accoun
 entries) reversed/archived afterward, in reverse-chronological order via real reversal calls, never
 raw SQL. Roadmap item 11 is genuinely Complete, meeting the same live-verification bar as every
 other item in the table above. Next: roadmap item 12, Tax / VAT Tracking, gated on a founder/
-accountant confirmation of the actual computation rules.
+accountant confirmation of the actual computation rules.)
 
 **Previous entry, unchanged below — 2026-08-09 (Client Management & Business Operations, roadmap
 item 12. Researched, decisions locked, built, tested, and live-verified, all in one continuous

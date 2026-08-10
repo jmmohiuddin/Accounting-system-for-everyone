@@ -113,6 +113,7 @@ function fakeAccounts(): AccountRepository {
 
 function fakeBalances(movement: string): BalanceEngine {
   return {
+    getMoneyAccountBalance: vi.fn(),
     getMoneyAccountBalanceAsOf: vi.fn(),
     getAllMoneyAccountBalances: vi.fn(),
     getTotalLiquidBalance: vi.fn(),

@@ -5,6 +5,7 @@ import type {
   ProfitAndLossLineDto,
   TrialBalanceDto,
   TrialBalanceLineDto,
+  VatSummaryDto,
 } from '@nfos/shared';
 import type {
   FounderEquityStatement,
@@ -13,6 +14,7 @@ import type {
   ProfitAndLossReport,
   TrialBalanceLine,
   TrialBalanceReport,
+  VatSummaryReport,
 } from '../services/report-service/types.js';
 import { toIsoString, toMoneyString } from './common.js';
 
@@ -23,6 +25,7 @@ export type {
   ProfitAndLossLineDto,
   TrialBalanceDto,
   TrialBalanceLineDto,
+  VatSummaryDto,
 };
 
 function toTrialBalanceLineDto(line: TrialBalanceLine): TrialBalanceLineDto {
@@ -92,5 +95,14 @@ export function toProfitAndLossDto(report: ProfitAndLossReport): ProfitAndLossDt
     otherExpenseLines: report.otherExpenseLines.map(toProfitAndLossLineDto),
     totalOtherExpense: toMoneyString(report.totalOtherExpense),
     netProfit: toMoneyString(report.netProfit),
+  };
+}
+
+export function toVatSummaryDto(report: VatSummaryReport): VatSummaryDto {
+  return {
+    startDate: toIsoString(report.startDate),
+    endDate: toIsoString(report.endDate),
+    vatCollected: toMoneyString(report.vatCollected),
+    vatPayableBalance: toMoneyString(report.vatPayableBalance),
   };
 }

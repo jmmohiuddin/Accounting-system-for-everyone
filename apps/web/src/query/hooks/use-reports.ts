@@ -23,3 +23,10 @@ export function useProfitAndLoss(startDate: string, endDate: string) {
     queryFn: () => reportsApi.getProfitAndLoss(startDate, endDate),
   });
 }
+
+export function useVatSummary(startDate: string, endDate: string) {
+  return useQuery({
+    queryKey: queryKeys.reports.vatSummary(startDate, endDate),
+    queryFn: () => reportsApi.getVatSummary(startDate, endDate),
+  });
+}

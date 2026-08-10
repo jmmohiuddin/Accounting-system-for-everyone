@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Scale, TrendingUp, UserCircle } from 'lucide-react';
+import { Percent, Scale, TrendingUp, UserCircle } from 'lucide-react';
 import { useFounders } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
@@ -55,6 +55,12 @@ export function ReportsPage() {
             title="Profit & Loss"
             description="Revenue, expenses, and net profit for a chosen period."
             onAction={() => navigate('/reports/profit-and-loss')}
+          />
+          <ReportCard
+            icon={Percent}
+            title="VAT Summary"
+            description="VAT collected for a chosen period, plus the current VAT Payable balance."
+            onAction={() => navigate('/reports/vat-summary')}
           />
           {(founders ?? []).map((founder) => (
             <ReportCard

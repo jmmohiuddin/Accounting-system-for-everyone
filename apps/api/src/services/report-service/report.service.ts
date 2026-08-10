@@ -18,6 +18,7 @@ import type {
   ReportService,
   TrialBalanceLine,
   TrialBalanceReport,
+  VatSummaryReport,
 } from './types.js';
 
 /** The Profit/Loss Allocation sweep's own clearing leg (Architecture §7.3)
@@ -25,6 +26,13 @@ import type {
  * (2026-07-27): the P&L Report must never include this account, under
  * any section, regardless of its balance. */
 const PL_CLEARING_ACCOUNT_CODE = '3900';
+
+/** Same fixed, seed-guaranteed account Client Due posts a Receipt's VAT
+ * portion to (`client-due.service.ts`'s own local constant of the same
+ * value) — duplicated here rather than imported, matching this
+ * codebase's existing pattern of small per-module account-code constants
+ * (e.g. `PL_CLEARING_ACCOUNT_CODE` above, Office Expense's own `6900`). */
+const VAT_PAYABLE_ACCOUNT_CODE = '2300';
 
 export class ReportServiceImpl implements ReportService {
   constructor(
@@ -208,6 +216,21 @@ export class ReportServiceImpl implements ReportService {
       closingCapital: capitalEntries.at(-1)?.runningBalance ?? new Prisma.Decimal(0),
       closingProfitShare: profitShareEntries.at(-1)?.runningBalance ?? new Prisma.Decimal(0),
     };
+  }
+
+  async getVatSummary(startDate: Date, endDate: Date): Promise<VatSummaryReport> {
+    if (startDate > endDate) {
+      throw new ValidationError('startDate must not be after endDate');
+    }
+
+    const vatPayableAccount = await this.accounts.getByCodeOrThrow(VAT_PAYABLE_ACCOUNT_CODE);
+    const [vatCollected, vatPayableBalance] = await Promise.all([
+      this.balances.getAccountMovementForPeriod(vatPayableAccount.id, startDate, endDate),
+      this.balances.getAccountBalance(vatPayableAccount.id),
+    ]);
+
+    this.events.publish(createEvent('report.generated', { reportType: 'vat-summary' }));
+    return { startDate, endDate, vatCollected, vatPayableBalance };
   }
 
   private async buildStatementLines(accountId: string): Promise<FounderEquityStatementLine[]> {

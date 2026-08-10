@@ -5,6 +5,7 @@ import {
   toFounderEquityStatementDto,
   toProfitAndLossDto,
   toTrialBalanceDto,
+  toVatSummaryDto,
 } from '../api-contracts/report.js';
 import { reportService } from '../services/report-service/report.service.js';
 import {
@@ -12,6 +13,7 @@ import {
   ProfitAndLossDtoSchema,
   TrialBalanceDtoSchema,
   UuidString,
+  VatSummaryDtoSchema,
 } from './shared-schemas.js';
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
@@ -74,6 +76,27 @@ export default async function reportRoutes(app: FastifyInstance) {
     async (request) =>
       toProfitAndLossDto(
         await reportService.getProfitAndLoss(
+          startOfUtcDay(request.query.startDate),
+          endOfUtcDay(request.query.endDate),
+        ),
+      ),
+  );
+
+  r.get(
+    '/reports/vat-summary',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['reports'],
+        summary: 'VAT collected in a chosen period, plus the current VAT Payable balance',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({ startDate: DateOnly, endDate: DateOnly }),
+        response: { 200: VatSummaryDtoSchema },
+      },
+    },
+    async (request) =>
+      toVatSummaryDto(
+        await reportService.getVatSummary(
           startOfUtcDay(request.query.startDate),
           endOfUtcDay(request.query.endDate),
         ),

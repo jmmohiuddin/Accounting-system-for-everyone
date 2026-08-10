@@ -60,3 +60,16 @@ export interface ProfitAndLossDto {
   totalOtherExpense: MoneyString;
   netProfit: MoneyString;
 }
+
+/** Tax/VAT Tracking (Architecture M14, founder decision 2026-08-10) — V1
+ * minimal scope. `vatCollected` is `2300 VAT Payable`'s movement for the
+ * chosen period; `vatPayableBalance` is that account's current
+ * since-inception balance. Both figures come straight from the backend's
+ * existing Balance Engine primitives — nothing here is computed by the
+ * frontend. */
+export interface VatSummaryDto {
+  startDate: IsoDateString;
+  endDate: IsoDateString;
+  vatCollected: MoneyString;
+  vatPayableBalance: MoneyString;
+}

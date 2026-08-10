@@ -290,4 +290,72 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
       ).rejects.toBeInstanceOf(ValidationError);
     });
   });
+
+  it('getVatSummary rejects a startDate after endDate', async () => {
+    await withRollback(async (tx) => {
+      const reports = buildReports(txRepositories(tx));
+      await expect(
+        reports.getVatSummary(
+          new Date('2021-06-30T00:00:00.000Z'),
+          new Date('2021-06-01T00:00:00.000Z'),
+        ),
+      ).rejects.toBeInstanceOf(ValidationError);
+    });
+  });
+
+  it("getVatSummary reports the period movement to 2300 VAT Payable, ignoring out-of-range activity, and the account's current since-inception balance", async () => {
+    await withRollback(async (tx) => {
+      const { maruf } = await getSeededFounders(tx);
+      const bank = await createTestMoneyAccount(tx);
+      const repos = txRepositories(tx);
+      const posting = new JournalPostingServiceImpl(repos.unitOfWork);
+      const reports = buildReports(repos);
+      const bankGL = await tx.account.findUniqueOrThrow({ where: { code: '1100' } });
+      const vatPayableAccount = await tx.account.findUniqueOrThrow({ where: { code: '2300' } });
+
+      // Relative before/after comparison, not an absolute balance -- the
+      // real dev database this test runs against already carries real VAT
+      // Payable activity from prior rounds' own live browser verification
+      // sessions (same reasoning as this file's own Founder Equity test
+      // above).
+      const before = await reports.getVatSummary(
+        new Date('2021-03-01T00:00:00.000Z'),
+        new Date('2021-03-31T23:59:59.999Z'),
+      );
+
+      const inRange = new Date('2021-03-10T00:00:00.000Z');
+      const outOfRange = new Date('2021-04-10T00:00:00.000Z');
+
+      // In range -- a Receipt-shaped VAT credit (Dr Bank / Cr VAT Payable).
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: inRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '50.00', moneyAccountId: bank.id },
+          { accountId: vatPayableAccount.id, credit: '50.00' },
+        ],
+      });
+      // Out of range -- must not count toward the period figure, but DOES
+      // count toward the since-inception balance.
+      await posting.post({
+        entryType: 'REVENUE',
+        entryDate: outOfRange,
+        createdByFounderId: maruf.id,
+        lines: [
+          { accountId: bankGL.id, debit: '30.00', moneyAccountId: bank.id },
+          { accountId: vatPayableAccount.id, credit: '30.00' },
+        ],
+      });
+      await checkDeferredConstraintsNow(tx);
+
+      const after = await reports.getVatSummary(
+        new Date('2021-03-01T00:00:00.000Z'),
+        new Date('2021-03-31T23:59:59.999Z'),
+      );
+
+      expect(after.vatCollected.minus(before.vatCollected).toFixed(2)).toBe('50.00');
+      expect(after.vatPayableBalance.minus(before.vatPayableBalance).toFixed(2)).toBe('80.00');
+    });
+  });
 });

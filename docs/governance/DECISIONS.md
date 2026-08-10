@@ -1214,6 +1214,57 @@ depreciation-adjacent figures). Reusing `getAccountMovementForPeriod` instead of
 keeps exactly one implementation of "an account's movement over a bounded period" in the codebase.
 **Date:** 2026-08-10
 
+### Tax/VAT Tracking (Architecture M14): V1 scope is one read-only VAT Summary report — Corporate Tax Provision, VAT scope expansion, and VAT remittance all explicitly deferred
+
+**Decision:** Following the research report's five flagged ambiguities, founder locked the
+narrowest of the options presented (2026-08-10): (1) **Corporate Tax Provision — deferred
+entirely**, not built this round; no tax rate, timing, formula, or automation invented; the seeded
+`2400 Corporate Tax Provision` account stays untouched, to be revisited only after explicit founder/
+accountant confirmation of the actual computation rules. (2) **VAT scope stays Client-Invoice-only**
+— the existing flat-5%-with-exemption rule (2026-07-23) is reused exactly as-is; VAT is NOT
+expanded to Vendor Bills, Office Expenses, Assets, or Subscriptions, and no configurable/multi-rate
+tax engine was built, despite the roadmap item's own "category-driven classification" wording
+originally suggesting a broader scope. (3) **VAT Summary report — minimal definition**: a chosen
+date range, VAT collected in that period, the current `2300 VAT Payable` balance, nothing else — no
+month-by-month breakdown, no NBR filing shape, no additional tax classifications. (4) **VAT
+remittance — deferred**; no workflow exists for VAT Payable ever being paid out to the tax
+authority (no debit to `2300` anywhere in this codebase), and none was added.
+**Reason:** Founder's explicit decisions, closing the roadmap item's only genuinely-undefined gap
+(the report) while refusing to invent any Bangladesh-specific tax rule the project's own documents
+don't define — directly honoring the roadmap item's own risk note ("tax correctness has real
+compliance consequences... recommend an explicit founder/accountant confirmation... a genuine
+stop-condition") for everything beyond the report.
+**Date:** 2026-08-10
+
+### Tax/VAT Tracking: VAT Summary reuses `getAccountMovementForPeriod`/`getAccountBalance` against `2300 VAT Payable` — no new balance primitive, no schema change
+
+**Decision:** `ReportServiceImpl.getVatSummary(startDate, endDate)` resolves the fixed,
+seed-guaranteed `2300 VAT Payable` account (`getByCodeOrThrow`, mirroring `PL_CLEARING_ACCOUNT_CODE`'s
+own local-constant pattern in the same file) and returns two figures: `vatCollected` — that
+account's period movement via `BalanceEngine.getAccountMovementForPeriod`, the exact primitive the
+P&L Report already uses — and `vatPayableBalance` — that account's current since-inception balance
+via `BalanceEngine.getAccountBalance`, the exact primitive the Trial Balance already uses. No
+migration, no new posting logic; the route/DTO/frontend page follow the Profit & Loss Report's own
+structure line-for-line (date-range inputs, CSV export, print, `StatCard`s for the two figures).
+**Reason:** DU-02/Architecture §31 "reports are always live derivations, never their own source of
+truth" — this report exists entirely by composing two already-proven Balance Engine primitives, the
+same discipline Budgets just established for its own live-computed figures.
+**Date:** 2026-08-10
+
+### Discovery and fix: the Budgets round's own test fake for `BalanceEngine` was missing `getMoneyAccountBalance`, invisible to `vitest run` but caught by `tsc`
+
+**Decision:** `test/services/budget-service/budget.service.test.ts`'s `fakeBalances()` helper
+(written during the Budgets round, 2026-08-10) stubbed every `BalanceEngine` method except
+`getMoneyAccountBalance`, which the interface has always required. Vitest's own type-checking is
+lenient enough that the test suite ran and passed 18/18 despite the missing property; `npm run
+typecheck` (a separate `tsc -p tsconfig.test.json --noEmit` step) failed on it. Fixed by adding the
+missing `getMoneyAccountBalance: vi.fn()` stub.
+**Reason:** Found while running this round's own regression typecheck before starting VAT Summary
+work — a reminder that `vitest run` alone does not substitute for `npm run typecheck` on test files,
+even though both commands are part of this project's standard verification pipeline. Self-fixed as a
+one-line test-fixture correction, unrelated to this round's own feature code.
+**Date:** 2026-08-10
+
 ---
 
 **Last Updated:** 2026-08-10

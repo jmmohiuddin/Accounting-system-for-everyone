@@ -40,6 +40,8 @@ export const queryKeys = {
     founderEquity: (founderId: string) => ['reports', 'founder-equity', founderId] as const,
     profitAndLoss: (startDate: string, endDate: string) =>
       ['reports', 'profit-and-loss', startDate, endDate] as const,
+    vatSummary: (startDate: string, endDate: string) =>
+      ['reports', 'vat-summary', startDate, endDate] as const,
   },
   financial: {
     moneySnapshot: ['financial', 'money-snapshot'] as const,

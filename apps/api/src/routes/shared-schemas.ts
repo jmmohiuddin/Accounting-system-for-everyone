@@ -150,6 +150,13 @@ export const ProfitAndLossDtoSchema = z.object({
   netProfit: MoneyString,
 });
 
+export const VatSummaryDtoSchema = z.object({
+  startDate: IsoDateString,
+  endDate: IsoDateString,
+  vatCollected: MoneyString,
+  vatPayableBalance: MoneyString,
+});
+
 export const MoneySnapshotDtoSchema = z.object({
   moneyLocations: z.array(
     z.object({

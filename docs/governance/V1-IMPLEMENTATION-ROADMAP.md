@@ -716,19 +716,46 @@ balance primitive.
   and Financial Health Score later, so building it before those two is not just tier-ordering, it's
   a real dependency for doing them well.
 
-### 11. Tax / VAT Tracking (Architecture, M14, simple domestic)
+### 11. Tax / VAT Tracking (Architecture, M14, simple domestic) — ✅ DONE (2026-08-10, VAT Summary report only)
 
-- **Backend:** VAT computation on applicable transactions (category-driven classification, same
-  shape as Asset classification), a tax-provision tracker.
-- **Frontend:** VAT summary report, tax provision tracker report.
-- **Complexity:** Medium.
-- **Dependencies:** Benefits from Client/Vendor Due (items 5-6) existing, since VAT typically
-  attaches to invoices/bills rather than raw ledger postings.
-- **Risks:** Medium — tax correctness has real compliance consequences beyond this codebase.
-  **Recommend an explicit founder/accountant confirmation of the actual computation rules before
-  any implementation starts** — this is a genuine stop-condition candidate ("a financial rule is
-  incorrect or unconfirmed"), not something to infer from the Architecture text alone.
-- **Suggested order:** Eleventh, after Client/Vendor Due, gated on the confirmation above.
+**Status as of 2026-08-10: the VAT Summary report is built and live-verified; Corporate Tax
+Provision remains explicitly deferred, gated on the same founder/accountant confirmation this
+item's own risk note already called for.** Research report (10-point: what's required, which
+transactions are taxable, calculation/representation, inclusive-vs-added-on-top, scope, ledger/
+report impact, invoice display, Bangladesh-specific-rules-defined-or-not, reuse, minimum changes) →
+founder locked the narrowest of the options presented → built exactly that scope, no expansion. 544
+backend / 372 frontend tests passing, 0 regressions; no migration needed (`2300 VAT Payable` already
+existed); `verify:audit-trail` PASS (1,234 rows, unbroken); `audit:db` PASS (9 passed, 1
+pre-existing unrelated warning, 0 failed). No bugs found in the new feature itself during live
+verification (one pre-existing, unrelated test-fixture gap from the Budgets round was found and
+fixed during this round's own regression typecheck — see DECISIONS.md). See DECISIONS.md for the
+locked-decision writeups and CHANGELOG.md for the complete outcome.
+
+**Locked scope — build now:** One read-only VAT Summary report (`/reports/vat-summary`) showing a
+chosen date range, VAT collected in that period, and the current `2300 VAT Payable` balance —
+reusing `BalanceEngine.getAccountMovementForPeriod`/`getAccountBalance` exactly as the P&L Report
+and Trial Balance already do. The existing flat-5%-with-exemption VAT rule on Client Invoices
+(2026-07-23) is unchanged and was not touched.
+
+**Explicitly deferred:** Corporate Tax Provision (the `2400 Corporate Tax Provision` account stays
+seeded but unused — no rate, timing, formula, or automation invented); any VAT scope expansion
+beyond Client Invoices (Vendor Bills, Office Expenses, Assets, Subscriptions all remain untaxed, by
+the same 2026-07-23 decision); a configurable/multi-rate tax engine; a VAT remittance/payment
+workflow; NBR-filing-ready export packages; any tax automation, scheduler, or notification.
+
+- **Backend:** `ReportServiceImpl.getVatSummary` — no new table, no new posting logic, pure
+  aggregation over an account that already exists and already receives real postings.
+- **Frontend:** VAT Summary report page only — no tax-provision tracker report (deferred with the
+  tracker itself).
+- **Complexity:** Low, as actually scoped (the roadmap's original "Medium" estimate assumed the
+  now-deferred tax-provision tracker too).
+- **Dependencies:** Client Due (item 5, done) — VAT already attaches to Invoices, not raw ledger
+  postings.
+- **Risks:** Low for what was built (pure read-only aggregation, matching Budgets' own risk profile).
+  The Corporate Tax Provision tracker's risk note stands unchanged and unresolved: **explicit
+  founder/accountant confirmation of the actual computation rules is still required before any of
+  that work starts.**
+- **Suggested order:** Eleventh, after Client/Vendor Due — completed in that position.
 
 ### 12. Client Management & Business Operations (founder decision 2026-07-31, not in the original Architecture §14.1-scoped Client Due) — ✅ DONE (2026-08-09)
 
@@ -1027,8 +1054,9 @@ a rigid mandate):
                                         could also run as early as step 2 if preferred) — ✅ DONE 2026-07-30
 10. Subscriptions & Renewals Register (Tier 2, item 9) — ✅ DONE 2026-07-31
 11. Budgets                           (Tier 2, item 10) — ✅ DONE 2026-08-10
-12. Tax / VAT Tracking                (Tier 2, item 11 — gated on founder/accountant
-                                        confirmation of the actual computation rules)
+12. Tax / VAT Tracking                (Tier 2, item 11) — ✅ DONE 2026-08-10 (VAT Summary
+                                        report only; Corporate Tax Provision remains gated
+                                        on founder/accountant confirmation)
 13. Client Management & Business Ops  (Tier 2, item 12 — originally placed after Budgets
                                         and Tax per founder decision 2026-07-31; pulled
                                         forward and built out of that order by explicit
@@ -1055,10 +1083,13 @@ visibility:**
   since both are the same kind of work: verifying the system can recover from a bad day, before
   building more that would need recovering.
 
-**One explicit checkpoint, not a step:** Tax / VAT Tracking (step 12) should not begin
-implementation until the founder (and, if applicable, an accountant) has confirmed the actual VAT
-and provision-tracking rules Nimikh needs. The Architecture describes the feature's shape but not
-Bangladesh-specific computation rules in enough detail to implement blind.
+**One explicit checkpoint — partially cleared:** Tax / VAT Tracking (step 12)'s VAT-side work
+(the VAT Summary report) needed no new rule invention — it reuses the flat-5%-with-exemption
+Client-Invoice VAT rule already locked 2026-07-23 — so it was built and shipped 2026-08-10. Its
+Corporate Tax Provision half remains explicitly gated: implementation must not begin until the
+founder (and, if applicable, an accountant) has confirmed the actual computation rules. The
+Architecture mentions the 27.5% post-tax-holiday rate once, with no timing/formula/automation detail
+— still not enough to implement blind.
 
 **A second explicit checkpoint — cleared, and the item is now shipped:** Client Management &
 Business Operations (step 13) had a research report (2026-08-09) reviewed and every architectural
@@ -1079,4 +1110,5 @@ every module built so far this session.
 
 ---
 
-**Last Updated:** 2026-08-09 (evening round — item 12 built and live-verified)
+**Last Updated:** 2026-08-10 (item 11's VAT Summary report built and live-verified; Corporate Tax
+Provision remains gated on founder/accountant confirmation)
