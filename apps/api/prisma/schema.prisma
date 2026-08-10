@@ -182,6 +182,7 @@ model Founder {
   dealsCreated          Deal[] @relation("DealCreator")
   officeExpensesCreated OfficeExpense[] @relation("OfficeExpenseCreator")
   budgetsCreated        Budget[] @relation("BudgetCreator")
+  documentsUploaded     Document[] @relation("DocumentUploader")
 
   @@map("founders")
 }
@@ -1574,4 +1575,70 @@ model Budget {
 
   @@index([categoryAccountId, month])
   @@map("budgets")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Documents Vault (Architecture §23, DM-01/DM-02/DM-04/DM-05, founder
+// decision 2026-08-10). Files live on local disk (an app-controlled
+// directory, path from `DOCUMENTS_STORAGE_DIR`) -- this table stores only
+// metadata; `storageKey` is an internal, server-generated filename
+// (`<documentId><extension>`), never derived from the founder-supplied
+// `originalFilename` and never exposed to the frontend, so there is no
+// path-traversal surface from an uploaded filename. `linkedEntityType`/
+// `linkedEntityId` is the exact polymorphic, FK-less pattern `EntityTag`
+// already established ("acceptable at 2-user scale, documented here so
+// it is a conscious decision, not a future 'fix'") -- DM-02's "attach
+// directly to the record" with no separate unclassified-uploads inbox
+// (founder decision: every upload must select its linked record).
+// `documentType` is free founder-supplied text (e.g. "Contract",
+// "Receipt"), not a fixed enum -- same reasoning as `OfficeExpense.category`
+// and `EntityTag.entityType`, so a new document classification never
+// needs a migration. `fileChecksum` (DM-04, sha256 hex) and
+// `versionOfDocumentId` (DM-04's "replacing creates a new version, never
+// overwrites") are both stored now even though no version-history UI
+// exists yet -- founder decision: "backend/database-এ Architecture-এর
+// checksum/version fields রাখবে যাতে future-এ সহজে add করা যায়" (keep the
+// fields so a version-history UI can be added later without a schema
+// change). Never hard-deleted (DM-05: 7-year minimum retention) -- only
+// `archivedAt`, the same DL-01 convention every other master-data table
+// uses. Tags reuse the existing `EntityTag` infrastructure directly
+// (`entityType: "document"`) -- no document-specific tagging was built.
+// ─────────────────────────────────────────────────────────────
+
+model Document {
+  id String @id @db.Uuid
+
+  originalFilename String  @map("original_filename")
+  mimeType         String  @map("mime_type")
+  sizeBytes        Int     @map("size_bytes")
+  /// Server-generated, never the founder-supplied filename -- see the
+  /// model-block comment above for why.
+  storageKey       String  @map("storage_key")
+  /// DM-04: sha256 hex digest of the file's own bytes.
+  fileChecksum     String  @map("file_checksum")
+
+  /// DM-01 "type" -- free founder-supplied text, e.g. "Contract", "Receipt".
+  documentType String @map("document_type")
+
+  /// DM-01/DM-02, the same polymorphic pattern EntityTag already
+  /// established -- no DB-level FK across entity_type.
+  linkedEntityType String @map("linked_entity_type")
+  linkedEntityId   String @db.Uuid @map("linked_entity_id")
+
+  uploadedByFounderId String  @map("uploaded_by_founder_id") @db.Uuid
+  uploadedByFounder   Founder @relation("DocumentUploader", fields: [uploadedByFounderId], references: [id])
+
+  /// DM-04 -- set only if this upload explicitly replaces an earlier
+  /// Document; no UI writes this yet (see model-block comment), but the
+  /// service layer accepts it so a future version-history UI needs no
+  /// migration.
+  versionOfDocumentId String?    @map("version_of_document_id") @db.Uuid
+  versionOfDocument   Document?  @relation("DocumentVersion", fields: [versionOfDocumentId], references: [id])
+  versions            Document[] @relation("DocumentVersion")
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([linkedEntityType, linkedEntityId])
+  @@map("documents")
 }

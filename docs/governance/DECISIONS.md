@@ -1265,6 +1265,49 @@ even though both commands are part of this project's standard verification pipel
 one-line test-fixture correction, unrelated to this round's own feature code.
 **Date:** 2026-08-10
 
+### Documents Vault (Architecture §23): local disk storage, a strict allowlist, no unclassified inbox, no version-history UI yet
+
+**Decision:** Founder locked the simplest of the options the research report presented (2026-08-10):
+(1) **Storage** — local disk only, an app-controlled directory (`DOCUMENTS_STORAGE_DIR`, default
+`storage/documents`, gitignored); no S3/AWS/Cloudinary dependency. (2) **File limits** — 10 MB
+maximum; a strict allowlist (PDF, JPG/JPEG, PNG, WEBP, DOC/DOCX, XLS/XLSX, CSV), both extension and
+declared MIME type validated together, so a `.exe` renamed to `.pdf` is rejected exactly as reliably
+as an unrenamed one — this alone already rejects every explicitly-named dangerous type (`.exe`,
+`.bat`, `.cmd`, `.sh`, `.js`) with no separate blocklist needed. (3) **Upload method** — drag-and-drop
+and click-to-browse only; no email-in, no mobile camera capture (both DM-03 ingestion methods
+deferred). (4) **No unclassified-uploads inbox** (DM-02's other half) — every upload must select its
+linked record up front; the flow is strictly "Select Record → Upload → Saved." (5) **Versioning** —
+DM-04's `fileChecksum`/`versionOfDocumentId` fields are stored on every row (so a future
+version-history UI needs no migration), but no UI writes `versionOfDocumentId` yet and no
+version-history screen was built; replacing a document today means archive-the-old, upload-a-new,
+exactly like every other DL-01 soft-delete flow in this app. (6) **Entities** — UI integration ships
+for Client, Deal, Invoice, Vendor, Bill, Office Expense, and Asset; Journal Entry gets no UI this
+round (the backend is fully entity-agnostic, so this is a UI-only scope cut, not a schema
+limitation). (7) **Security** — the existing `requireFounder` gate only, no new permission model
+(Architecture SEC-01: two founders, identical full access); the physical storage path is never
+returned by any endpoint — `/documents/:id/download` is the only way a founder ever reaches the
+bytes.
+**Reason:** Founder's explicit decisions, adopting this agent's own recommendation for each ambiguity
+the research report flagged, keeping V1 to "the simplest practical implementation" the founder asked
+for rather than the roadmap item's original, broader "category-driven classification... a
+tax-provision-tracker-shaped complexity" framing.
+**Date:** 2026-08-10
+
+### Documents Vault: `DocumentFileStorage` is injected, the same "fake the one I/O boundary" discipline every other service already uses
+
+**Decision:** `DocumentServiceImpl` takes a `DocumentFileStorage` (`saveDocumentFile`/
+`readDocumentFile`) as a constructor dependency, defaulting to the real `lib/document-storage.ts`
+functions in production and a fake in-memory map in tests — no unit test in this codebase writes to
+the real filesystem. Checksum computation (`computeChecksum`) and file-type validation
+(`validateFileType`) are called directly, not through the injected interface, since both are pure
+functions with no I/O — mocking them would only hide the real allowlist logic a test should actually
+exercise.
+**Reason:** Matches this codebase's standing pattern of injecting exactly the one dependency that
+touches an external system (a repository, `BalanceEngine`, and now local disk) while calling pure
+functions directly — the same reasoning that keeps `computeVatAmount`/`cycle-math.ts`'s `addCycle`
+uninjected everywhere else they're used.
+**Date:** 2026-08-10
+
 ---
 
 **Last Updated:** 2026-08-10

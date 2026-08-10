@@ -33,130 +33,146 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      320a1ba (HEAD) — Budgets feature+docs commit;
-                        this Tax/VAT round's own feature+docs commit
-                        follows
+Current Git Commit      ebc284a (HEAD) — Tax/VAT (VAT Summary report)
+                        feature+docs commit; this Documents Vault round's
+                        own feature+docs commit follows
 Current Branch          master
 Current Phase           V1 Implementation Roadmap execution — roadmap
-                        item 12 of 18 (Tax / VAT Tracking, Architecture
-                        M14, labeled "### 11." in the roadmap's own Tier
-                        2 section numbering) COMPLETE AND LIVE-VERIFIED
-                        as of 2026-08-10 for its VAT Summary report scope
-                        — Corporate Tax Provision remains explicitly
-                        deferred, gated on founder/accountant
-                        confirmation the founder themselves called for.
-Current Step            Tax/VAT Tracking (roadmap item 12) — a
-                        research-only round first (10-point report: what
-                        V1 actually requires, taxable-vs-not, calculation/
-                        representation, inclusive-vs-added-on-top, Client-
-                        vs-Vendor scope, ledger/report impact, invoice
-                        display, Bangladesh-rules-defined-or-not, reuse,
-                        minimum changes), explicitly instructed not to
-                        infer any tax rate or rule not already documented.
-                        Founder then locked the narrowest of the options
-                        presented (2026-08-10): Corporate Tax Provision
-                        deferred entirely, no rate/timing/formula/
-                        automation invented; VAT scope stays Client-
-                        Invoice-only, the existing flat-5%-with-exemption
-                        rule (2026-07-23) reused exactly as-is, not
-                        expanded to Vendor Bills/Office Expenses/Assets/
-                        Subscriptions; VAT Summary report defined minimally
-                        (a date range, VAT collected in period, current
-                        `2300 VAT Payable` balance, nothing else); VAT
-                        remittance deferred (no debit-side workflow for
-                        `2300` exists or was added).
+                        item 13 of 18 (Documents Vault, Architecture §23)
+                        COMPLETE AND LIVE-VERIFIED as of 2026-08-10.
+Current Step            Documents Vault (roadmap item 13) — a
+                        research-only round first (14-point report: what
+                        V1 requires, reusable capability, missing pieces,
+                        which entities, storage strategy, metadata,
+                        upload/view/download/archive/delete behavior,
+                        access control, PDF/signature scope, file limits,
+                        DB/API/frontend changes, ambiguities, deferrals).
+                        Founder then locked the simplest of the options
+                        presented (2026-08-10): local disk storage only,
+                        no S3/AWS/Cloudinary; 10 MB max, a strict
+                        extension+MIME allowlist (PDF, JPG/JPEG, PNG,
+                        WEBP, DOC/DOCX, XLS/XLSX, CSV); drag-and-drop and
+                        click-to-browse only, no email-in/mobile capture;
+                        no unclassified-uploads inbox -- every upload
+                        selects its linked record up front; checksum/
+                        version fields stored but no version-history UI
+                        (replace = archive-old-then-upload-new); UI on
+                        Client/Deal/Invoice/Vendor/Bill/Office Expense/
+                        Asset, Journal Entry backend-only; the existing
+                        `requireFounder` gate only, no new permission
+                        model; PDF generation/e-signature stay Export/
+                        Accountant Pack's job, not this module's.
 
-                        **Built:** `ReportServiceImpl.getVatSummary` — no
-                        migration, no new posting logic. Resolves the
-                        fixed `2300 VAT Payable` account and returns its
-                        period movement via
-                        `BalanceEngine.getAccountMovementForPeriod` (the
-                        same primitive the P&L Report already uses) as
-                        `vatCollected`, plus its current since-inception
-                        balance via `BalanceEngine.getAccountBalance` (the
-                        same primitive the Trial Balance already uses) as
-                        `vatPayableBalance`. Full API/DTO/route. Frontend:
-                        one page, `/reports/vat-summary`, added as a
-                        `ReportCard` on the Reports page — date-range
-                        selector, two `StatCard`s, CSV export and Print
-                        reusing the existing report infrastructure exactly
-                        as Profit & Loss does. 2 new backend + 5 new
-                        frontend tests = 544 backend / 372 frontend
-                        passing, 0 regressions.
+                        **Built:** `documents` table (one new table,
+                        purely additive, mirroring `EntityTag`'s
+                        polymorphic `linkedEntityType`/`linkedEntityId`
+                        pattern exactly). `lib/document-storage.ts` --
+                        strict extension+MIME allowlist (rejects `.exe`/
+                        `.bat`/`.cmd`/`.sh`/`.js` and every unlisted type
+                        by construction, plus a mismatched pair like a
+                        renamed `.exe`), sha256 checksum, and a storage
+                        key always server-generated
+                        (`<documentId><extension>`) -- never the founder-
+                        supplied filename, so there is no path-traversal
+                        surface. `DocumentServiceImpl` injects only the
+                        real disk-I/O functions (`DocumentFileStorage`);
+                        checksum/validation stay plain pure-function
+                        calls. Reuses the already-registered
+                        `@fastify/multipart` plugin with a per-route 10 MB
+                        limit override, not a global config change. Full
+                        API: upload, list-by-entity, get, download
+                        (streams the real bytes, storage path never
+                        exposed), archive (DL-01/DM-05 -- never hard-
+                        deleted). `document.uploaded`/`.archived` added to
+                        the Event Catalog and Audit Trail chain
+                        subscriber. Frontend: a generic `DocumentList`/
+                        `UploadDocumentDialog` pair (mirrors
+                        `EntityTagPicker`'s own "drop into any detail
+                        page" precedent exactly), wired into six detail
+                        pages plus a per-row dialog on Office Expenses
+                        register (which has no detail page). 35 new
+                        backend + 5 new frontend tests = 579 backend / 377
+                        frontend passing, 0 regressions.
 
                         **Live-verified 2026-08-10** in a real
                         authenticated browser session (the same hand-
                         minted `RefreshToken`, never a password): created
-                        a real Client → Deal → Invoice (৳1,000 subtotal,
-                        non-exempt) → Receipt flow through the existing
-                        UI, confirmed the Invoice correctly showed VAT
-                        (5%) = ৳50.00 and Total = ৳1,050.00, recorded the
-                        Receipt against a freshly funded Money Account,
-                        then confirmed the VAT Summary report showed
-                        exactly ৳50.00 collected and ৳50.00 VAT Payable
-                        balance for the current month — and ৳0.00
-                        collected (balance unchanged at ৳50.00) once the
-                        date range moved to a prior month, correctly
-                        separating period movement from since-inception
-                        balance. CSV export/Print/dark mode/375px mobile
-                        viewport all confirmed. No bugs found in the new
-                        feature. **One pre-existing, unrelated bug found
-                        and fixed** during this round's own regression
-                        typecheck: the Budgets round's `BalanceEngine`
-                        test fake was missing `getMoneyAccountBalance` —
-                        invisible to `vitest run`, caught by `npm run
-                        typecheck`; see DECISIONS.md. See DECISIONS.md for
-                        the locked-decision writeups and CHANGELOG.md for
-                        the complete outcome.
+                        a real Client, uploaded a real PDF (simulated file
+                        selection via a `DataTransfer`/`File`
+                        construction -- the same file-input state a
+                        native drag-drop or click-to-browse populates),
+                        confirmed it listed correctly (File/Type/Date/
+                        Size/Uploaded By/Action, exactly the founder's own
+                        table mockup), confirmed the physical file existed
+                        on disk under a server-generated UUID name and its
+                        stored checksum matched a fresh sha256 of the
+                        actual bytes. Confirmed Download round-trips (200
+                        OK, `Content-Disposition` attachment). Confirmed
+                        uploading a `.exe` is rejected with a clear error
+                        and never touches disk. Confirmed Archive requires
+                        confirmation and never deletes the DB row or the
+                        physical file (DM-05: 7-year retention). Confirmed
+                        the Office Expense dialog-based integration
+                        behaves identically to the full-page ones.
+                        Verified dark mode and a 375px mobile viewport.
+                        No bugs found. See DECISIONS.md for the locked-
+                        decision writeups and CHANGELOG.md for the
+                        complete outcome.
 
                         **Previous step, unchanged below, for context:**
-                        Budgets (roadmap item 11), built and live-verified
-                        2026-08-10 — `Budget` model, `/budgets` page. 542
-                        backend / 367 frontend passing at the time. See
-                        CHANGELOG.md for the full outcome writeup.
-Last Completed Task     Tax/VAT Tracking's VAT Summary report, fully
-                        built and live-verified. Extended:
-                        `services/report-service/{report.service.ts,
-                        types.ts}`, `api-contracts/report.ts`,
-                        `routes/{reports.ts,shared-schemas.ts}`,
-                        `events/catalog.ts`, `packages/shared/src/dto/
-                        report.ts`. New: `pages/vat-summary-report-page
-                        .tsx`. Extended: `pages/reports-page.tsx`,
-                        `app-routes.tsx`, `api/endpoints/reports.ts`,
-                        `query/{keys.ts,hooks/use-reports.ts}`. Also
-                        fixed: `test/services/budget-service/
-                        budget.service.test.ts` (missing test-fake
-                        method, unrelated to this round's own feature). 2
+                        Tax/VAT Tracking's VAT Summary report (roadmap
+                        item 12), built and live-verified 2026-08-10 --
+                        `ReportServiceImpl.getVatSummary`,
+                        `/reports/vat-summary` page. 544 backend / 372
+                        frontend passing at the time. Corporate Tax
+                        Provision remains deferred, gated on founder/
+                        accountant confirmation. See CHANGELOG.md for the
+                        full outcome writeup.
+Last Completed Task     Documents Vault, fully built and live-verified.
+                        New: `lib/document-storage.ts`,
+                        `repositories/document-repository/`,
+                        `services/document-service/`, `routes/
+                        documents.ts`, `api-contracts/document.ts`,
+                        `dto/document.ts`; `components/documents/`
+                        (`document-list.tsx`, `upload-document-
+                        dialog.tsx`), `api/endpoints/documents.ts`,
+                        `query/hooks/use-documents.ts`, `lib/format-
+                        file-size.ts`. Extended: `events/catalog.ts`,
+                        `events/audit-chain.subscriber.ts`, `app.ts`,
+                        `config/env.ts`, seven entity pages (Client, Deal,
+                        Invoice, Vendor, Bill, Office Expenses, Asset). 35
                         new backend + 5 new frontend tests, on top of the
-                        542/367 baseline = 544 backend / 372 frontend
+                        544/372 baseline = 579 backend / 377 frontend
                         passing, 0 regressions. Typecheck/lint clean
                         across apps/api + apps/web + packages/shared.
 Next Planned Task       Per the roadmap's own recommended sequence, item
-                        13 (Documents Vault, Tier 2 item 13) is next in
-                        line — no gating checkpoint. Separately, Corporate
-                        Tax Provision (the deferred half of this round's
-                        own item) remains available whenever the founder
-                        provides the required computation-rule
-                        confirmation with their accountant.
+                        14 (Backup Engine, Tier 2 item 14 -- flagged in
+                        the roadmap's own text as a candidate to move
+                        earlier: low complexity but protects irreplaceable
+                        live data with zero automated backup coverage
+                        today) is next in line -- no gating checkpoint.
+                        Separately, Corporate Tax Provision (Tax/VAT
+                        Tracking's deferred half) remains available
+                        whenever the founder provides the required
+                        computation-rule confirmation with their
+                        accountant.
 Current Blockers        None. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` once each before first real
                         login -- this agent does not perform that step,
                         by policy.
-Test Status             544 backend / 372 frontend passing, 0
+Test Status             579 backend / 377 frontend passing, 0
                         regressions, all against the real live database
-                        this round. No migration needed (`prisma migrate
-                        diff` confirmed no schema drift — same 12
-                        migrations as the Budgets round). `verify:audit-
-                        trail` PASS (1,234 rows, unbroken), `audit:db`
-                        PASS (9 passed, 1 pre-existing unrelated warning,
-                        0 failed). Typecheck clean across apps/api +
-                        apps/web + packages/shared. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 12
-                        marked ✅ DONE for its VAT Summary scope, its own
-                        checkpoint note updated to reflect the partial
-                        clearance, the sequence-list entry updated),
-                        DECISIONS.md (three new 2026-08-10 entries),
+                        this round. `verify:rollback` PASS (13
+                        migrations), `verify:audit-trail` PASS (1,293
+                        rows, unbroken), `audit:db` PASS (9 passed, 1
+                        pre-existing unrelated warning, 0 failed).
+                        Typecheck clean across apps/api + apps/web +
+                        packages/shared. Lint clean.
+Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (item 13
+                        marked ✅ DONE with the live-verification outcome
+                        notes and the sequence-list entry updated),
+                        DECISIONS.md (two new 2026-08-10 entries),
                         CHANGELOG.md (new entry), and PROJECT-STATUS.md
                         updated this round.
 Last Updated Timestamp  2026-08-10
@@ -648,10 +664,10 @@ required by a completed feature. Priority from here forward is implementation.
 
 ## In Progress
 
-Nothing currently in progress — Tax/VAT Tracking (roadmap item 12)'s VAT Summary report is complete
-and live-verified, immediately following Budgets (roadmap item 11). Corporate Tax Provision (the
-other half of item 12) is explicitly deferred, not in progress, gated on founder/accountant
-confirmation.
+Nothing currently in progress — Documents Vault (roadmap item 13) is complete and live-verified,
+immediately following Tax/VAT Tracking's VAT Summary report (roadmap item 12). Corporate Tax
+Provision (item 12's other half) remains explicitly deferred, not in progress, gated on founder/
+accountant confirmation.
 
 ## Blocked
 
@@ -661,7 +677,9 @@ never set via the API, and never performed by this agent — see DECISIONS.md).
 
 ## Next Task (in order)
 
-1. Roadmap item 13, Documents Vault (Tier 2 item 13) — no gating checkpoint.
+1. Roadmap item 14, Backup Engine (Tier 2 item 14 — flagged in the roadmap's own text as a
+   candidate to move earlier: low complexity but protects irreplaceable live data with zero
+   automated backup coverage today) — no gating checkpoint.
 
    Separately available whenever the founder is ready: Corporate Tax Provision (the deferred half
    of roadmap item 12), gated on an explicit founder/accountant confirmation of the actual
@@ -707,13 +725,15 @@ that's actually informative:
 | V1 Roadmap item 12 (Client Management & Business Ops)  | Complete — 524 backend / 361 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 11 (Budgets)                           | Complete — 542 backend / 367 frontend tests, 0 regressions, live-verified |
 | V1 Roadmap item 12 (Tax/VAT — VAT Summary report)      | Complete — 544 backend / 372 frontend tests, 0 regressions, live-verified |
+| V1 Roadmap item 13 (Documents Vault)                   | Complete — 579 backend / 377 frontend tests, 0 regressions, live-verified |
 
 ---
 
-**Last Updated:** 2026-08-10 (this session — researched, decisions locked, built, tested, and
-live-verified Tax/VAT Tracking's VAT Summary report, roadmap item 12, all in one continuous round
-following the founder's locked-decision directive: "Proceed with Roadmap Item 12 using the simplest
-V1 scope." Researched first per explicit instruction not to infer any tax rate, VAT rule, or
+**Previous entry, unchanged below — 2026-08-10 (this session — researched, decisions locked, built,
+tested, and live-verified Tax/VAT Tracking's VAT Summary report, roadmap item 12, all in one
+continuous round following the founder's locked-decision directive: "Proceed with Roadmap Item 12
+using the simplest V1 scope." Researched first per explicit instruction not to infer any tax rate,
+VAT rule, or
 accounting treatment from general knowledge — reviewing the Architecture Blueprint's scope table,
 Chart of Accounts, Business/Revenue Rules (BR-15, RV-08), M14's module-diagram mention, the
 Development Specification's §1.3 schema sketch, existing Client Due/Vendor Due code, DECISIONS.md's
@@ -764,6 +784,61 @@ Summary scope, meeting the same live-verification bar as every other item in the
 Corporate Tax Provision half remains explicitly deferred, not silently dropped. Next: roadmap item
 13, Documents Vault (no gating checkpoint); Corporate Tax Provision remains available separately
 whenever the founder provides the required confirmation.)
+
+**Last Updated:** 2026-08-10 (this session — researched, decisions locked, built, tested, and
+live-verified Documents Vault, roadmap item 13, all in one continuous round following the founder's
+locked-decision directive: "Proceed with Documents Vault — SIMPLE V1 ONLY." Researched first per
+instruction, reviewing the Architecture Blueprint §23 (DM-01 through DM-05), the module diagram's M13
+label, BK-05's vault/Asset-Register backup coupling, the Development Specification's §1.9 `documents`
+schema sketch, the already-registered-but-only-once-used `@fastify/multipart` plugin (Bank
+Reconciliation's statement import), the pre-built-but-unused `apiUpload` SDK primitive, `EntityTag`'s
+polymorphic `entityType`/`entityId` pattern, and Client Management's own explicit "Documents/
+attachments... owned entirely by Documents Vault, item 13" deferral, before writing any code: found
+no durable file storage existed anywhere in this codebase (Reconciliation's own upload reads a file
+into memory and discards it, never persisting to disk); found `EntityTag` was the exact reusable
+precedent for the polymorphic entity-attachment pattern the schema sketch already called for; found
+real PDF generation/e-signature were already explicitly separated to a different roadmap item
+(Export/Accountant Pack) by the Client Management round's own decision. Reported a 14-point research
+report answering the founder's own numbered questions plus A–F; founder locked the simplest of the
+options presented (2026-08-10, see DECISIONS.md's two new entries): local disk only, no S3/AWS/
+Cloudinary; 10 MB max, a strict extension+MIME allowlist; drag-and-drop and click-to-browse only; no
+unclassified-uploads inbox; checksum/version fields stored but no version-history UI; UI on Client/
+Deal/Invoice/Vendor/Bill/Office Expense/Asset, Journal Entry backend-only; the existing
+`requireFounder` gate only. Built `documents` (one new table, purely additive, mirroring `EntityTag`'s
+own polymorphic pattern exactly) and `lib/document-storage.ts` — a strict allowlist that rejects
+`.exe`/`.bat`/`.cmd`/`.sh`/`.js` (and every other unlisted type) by construction, plus a mismatched
+extension/MIME pair like a renamed `.exe`, and a storage key always server-generated, never the
+founder-supplied filename, so there is no path-traversal surface. `DocumentServiceImpl` injects only
+the real disk-I/O functions (`DocumentFileStorage`) — the same "inject the one I/O boundary, fake it
+in tests" discipline every other service already uses — while checksum/validation stay plain,
+directly-called pure functions. Reused the already-registered `@fastify/multipart` plugin with a
+per-route 10 MB limit override, not a global config change. Frontend: a generic `DocumentList`/
+`UploadDocumentDialog` pair mirroring `EntityTagPicker`'s own "drop into any detail page" precedent
+exactly, wired into six detail pages plus a per-row dialog on the Office Expenses register (which has
+no detail page of its own). 35 new backend tests (22 pure allowlist/checksum tests, 13 service-layer
+tests against a fake `DocumentFileStorage`) + 5 new frontend tests, 579 backend / 377 frontend
+passing, 0 regressions.
+
+Live-verified in a real authenticated browser session (the same hand-minted `RefreshToken`
+technique, never a password): created a real Client, uploaded a real PDF through the UI (a
+`DataTransfer`/`File` construction simulating the same file-input state a native drag-drop or
+click-to-browse populates), confirmed it listed correctly (File/Type/Date/Size/Uploaded By/Action —
+exactly the founder's own table mockup), confirmed the physical file existed on disk under a
+server-generated UUID name (never the original filename) and its stored `fileChecksum` matched a
+fresh sha256 of the actual disk bytes. Confirmed Download round-trips correctly (200 OK,
+`Content-Disposition: attachment`). Confirmed uploading a `.exe` is rejected with a clear, specific
+error and never touches disk. Confirmed Archive requires `ConfirmDialog` confirmation, removes the
+row from the default list, and — critically — never deletes the DB row or the physical file (DM-05:
+7-year minimum retention, archived, never deleted; both directly verified afterward). Confirmed the
+Office Expense dialog-based integration renders and behaves identically to the full-page
+integrations. Verified dark mode and a 375px mobile viewport (no horizontal overflow). **No bugs
+found.** `verify:rollback` (13 migrations), `verify:audit-trail` (1,293 rows, unbroken), `audit:db`
+(9 passed, 1 pre-existing unrelated warning, 0 failed) all clean; test fixtures (1 client, 1 archived
+document) archived afterward via the real service — Documents Vault never posts to the ledger, so
+unlike every prior round there was nothing to reverse via `JournalPostingService` this time. Roadmap
+item 13 is genuinely Complete, meeting the same live-verification bar as every other item in the
+table above. Next: roadmap item 14, Backup Engine (no gating checkpoint); Corporate Tax Provision
+remains available separately whenever the founder provides the required confirmation.)
 
 **Previous entry, unchanged below — 2026-08-10 (Budgets, roadmap item 11. Researched first per
 instruction, reviewing Architecture §16,

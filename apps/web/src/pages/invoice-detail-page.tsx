@@ -19,6 +19,7 @@ import { formatMoney } from '@/lib/format-money.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { RecordReceiptDialog } from '@/components/clients/record-receipt-dialog.js';
 import { InvoicePrintView } from '@/components/clients/invoice-print-view.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -207,6 +208,10 @@ export function InvoiceDetailPage() {
                   </TableBody>
                 </Table>
               )}
+            </div>
+
+            <div className="print:hidden">
+              <DocumentList entityType="invoice" entityId={invoice.id} />
             </div>
           </div>
         )}

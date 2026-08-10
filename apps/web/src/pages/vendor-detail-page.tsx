@@ -18,6 +18,7 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateBillDialog } from '@/components/vendors/create-bill-dialog.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -140,6 +141,8 @@ export function VendorDetailPage() {
                 </Table>
               )}
             </QueryBoundary>
+
+            <DocumentList entityType="vendor" entityId={vendor.id} />
           </div>
         )}
       </QueryBoundary>

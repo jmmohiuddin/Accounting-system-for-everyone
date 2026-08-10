@@ -7,6 +7,71 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-10 — `feat(documents-vault): build and live-verify Documents Vault — V1 roadmap item 13`
+
+Founder directive: "Proceed with Documents Vault — SIMPLE V1 ONLY," locking local-disk storage, a
+10 MB / strict-allowlist file limit, drag-and-drop + click-to-browse only (no email-in, no mobile
+capture), no unclassified inbox, checksum/version fields stored but no version-history UI, and UI
+integration scoped to Client/Deal/Invoice/Vendor/Bill/Office Expense/Asset. See
+[`V1-IMPLEMENTATION-ROADMAP.md`](V1-IMPLEMENTATION-ROADMAP.md) item 13 and
+[`DECISIONS.md`](DECISIONS.md)'s 2026-08-10 entries for the full research findings, locked
+decisions, and implementation reasoning.
+
+**Backend:** One new table, `documents` — `linkedEntityType`/`linkedEntityId` is the exact
+polymorphic, FK-less pattern `EntityTag` already established. `lib/document-storage.ts` owns the two
+things that matter for a financial system's file handling: a strict extension+MIME allowlist (PDF,
+JPG/JPEG, PNG, WEBP, DOC/DOCX, XLS/XLSX, CSV — rejecting `.exe`/`.bat`/`.cmd`/`.sh`/`.js` and every
+other unlisted type by construction, plus a mismatched extension/MIME pair like a renamed `.exe`),
+and a storage key that is always server-generated (`<documentId><extension>`), never derived from the
+founder-supplied filename, so there is no path-traversal surface. `DocumentServiceImpl` injects only
+the real disk-I/O functions (`DocumentFileStorage`) — checksum/validation stay plain, pure function
+calls. Reuses the already-registered `@fastify/multipart` plugin (previously only exercised by
+Reconciliation's statement import) with a per-route 10 MB limit override
+(`request.parts({ limits: ... })`), not a global plugin-config change. Full API: `POST /documents`
+(multipart upload), `GET /documents` (list by linked entity), `GET /documents/:id`,
+`GET /documents/:id/download` (streams the real bytes, `Content-Disposition: attachment`, behind
+`requireFounder` — the only way the physical storage path is ever reached), `POST
+/documents/:id/archive` (DL-01/DM-05 soft-delete — never a hard delete). `document.uploaded`/
+`document.archived` added to the Event Catalog and the Audit Trail chain subscriber's allowlist. 35
+new backend tests (22 pure allowlist/checksum tests in `test/lib/document-storage.test.ts`, 13
+service-layer tests against a fake `DocumentFileStorage`) on top of the existing 544 = 579 backend
+passing, 0 regressions.
+
+**Frontend:** A generic, entity-agnostic `DocumentList` (mirrors `EntityTagPicker`'s own
+"drop into any detail page" shape exactly) plus `UploadDocumentDialog` (drag-and-drop zone + a hidden
+click-to-browse file input, one required Type field, matching the founder's own table mockup: File /
+Type / Date / Size / Uploaded By / Action). Wired into the Client, Deal, Invoice, Vendor, Bill, and
+Asset detail pages; Office Expense has no per-record detail page, so its Documents section opens as a
+per-row dialog instead of a navigable page — the same generic component, a different mounting point.
+Downloads go through a Bearer-authenticated `fetch` + Blob-URL synthetic click, the same technique
+`lib/csv-export.ts`'s `downloadCsv` already uses for client-generated files, just sourced from a real
+server response. 5 new frontend tests (`document-list.test.tsx`, covering empty state, listing,
+upload, download, and archive-with-confirmation) on top of the existing 372 = 377 frontend passing, 0
+regressions.
+
+**Live-verified 2026-08-10 in a real authenticated browser session** (the same hand-minted
+`RefreshToken` technique, never a password): created a real Client, uploaded a real PDF through the
+UI (simulated file selection via a `DataTransfer`/`File` construction — the same file-input state a
+native drag-drop or click-to-browse populates), confirmed it appeared in the table with the correct
+file name/type/date/size/uploader, confirmed the physical file existed on disk under a
+server-generated UUID name (never the original filename), and confirmed its stored `fileChecksum`
+matched a fresh sha256 of the actual disk bytes. Confirmed Download round-trips correctly (200 OK,
+`Content-Disposition` attachment). Confirmed uploading a `.exe` is rejected with a clear error and
+never touches disk. Confirmed Archive requires `ConfirmDialog` confirmation, removes the row from the
+default list, and — critically — never deletes the DB row or the physical file (DM-05: 7-year
+retention, archived, never deleted). Confirmed the Office Expense dialog-based integration renders
+and behaves identically to the full-page integrations. Verified dark mode and a 375px mobile
+viewport (no horizontal overflow).
+
+**Governance:** Migration reviewed line-by-line (one new table, one index, two FKs — purely
+additive); `verify:rollback` PASS (13 migrations); `verify:audit-trail` PASS (1,293 rows, unbroken);
+`audit:db` PASS (9 passed, 1 pre-existing unrelated warning, 0 failed); test fixtures (1 client, 1
+archived document) reversed/archived afterward — Documents Vault never posts to the ledger, so
+there was nothing to reverse via `JournalPostingService` this round, only the client archived via
+the real service. See V1-IMPLEMENTATION-ROADMAP.md item 13 for the full outcome writeup.
+
+---
+
 ## [Unreleased] — 2026-08-10 — `feat(tax-vat): build and live-verify VAT Summary report — V1 roadmap item 12`
 
 Founder directive following the research report: "Proceed with Roadmap Item 12 using the simplest

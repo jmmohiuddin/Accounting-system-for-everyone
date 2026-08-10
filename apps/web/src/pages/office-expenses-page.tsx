@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Receipt } from 'lucide-react';
+import type { OfficeExpenseDto } from '@nfos/shared';
 import { useOfficeExpenses } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
 import { EmptyState } from '@/components/empty-state.js';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog.js';
 import {
   Table,
   TableBody,
@@ -16,6 +18,7 @@ import {
 } from '@/components/ui/table.js';
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateOfficeExpenseDialog } from '@/components/office-expenses/create-office-expense-dialog.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 
 function OfficeExpensesSkeleton() {
   return (
@@ -30,12 +33,15 @@ function OfficeExpensesSkeleton() {
 /**
  * Office Expense Register (founder decision 2026-08-09) — a simple,
  * dedicated register for recurring office costs, posting through the
- * existing Journal/Transaction Engine to one fixed GL account. No file/
- * receipt upload in V1 (Documents Vault's job, deliberately deferred).
+ * existing Journal/Transaction Engine to one fixed GL account. This
+ * register has no per-record detail page, so its receipt/document
+ * attachment (Architecture §23, founder decision 2026-08-10) opens as a
+ * dialog per row instead of a navigable page.
  */
 export function OfficeExpensesPage() {
   const { data, isLoading, isError, error } = useOfficeExpenses();
   const [createOpen, setCreateOpen] = useState(false);
+  const [documentsTarget, setDocumentsTarget] = useState<OfficeExpenseDto | null>(null);
   const hasAnyExpenses = (data?.length ?? 0) > 0;
 
   return (
@@ -79,6 +85,7 @@ export function OfficeExpensesPage() {
                 <TableHead>Amount</TableHead>
                 <TableHead>Responsible</TableHead>
                 <TableHead>Journal Entry</TableHead>
+                <TableHead className="text-right">Documents</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -101,6 +108,11 @@ export function OfficeExpensesPage() {
                       View entry
                     </Link>
                   </TableCell>
+                  <TableCell className="text-right">
+                    <Button variant="outline" size="sm" onClick={() => setDocumentsTarget(expense)}>
+                      Documents
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -109,6 +121,24 @@ export function OfficeExpensesPage() {
       </QueryBoundary>
 
       <CreateOfficeExpenseDialog open={createOpen} onOpenChange={setCreateOpen} />
+
+      <Dialog
+        open={documentsTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDocumentsTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {documentsTarget ? `Documents — ${documentsTarget.category}` : 'Documents'}
+            </DialogTitle>
+          </DialogHeader>
+          {documentsTarget && (
+            <DocumentList entityType="office-expense" entityId={documentsTarget.id} />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

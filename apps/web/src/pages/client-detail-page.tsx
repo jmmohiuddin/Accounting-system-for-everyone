@@ -13,6 +13,7 @@ import { formatMoney } from '@/lib/format-money.js';
 import { CreateDealDialog } from '@/components/clients/create-deal-dialog.js';
 import { EditClientProfileDialog } from '@/components/clients/edit-client-profile-dialog.js';
 import { EntityTagPicker } from '@/components/tags/entity-tag-picker.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -197,12 +198,7 @@ export function ClientDetailPage() {
               </QueryBoundary>
             </div>
 
-            <div className="space-y-1.5">
-              <h2 className="text-sm font-medium text-foreground">Documents</h2>
-              <p className="text-sm text-muted-foreground">
-                Coming later — the Documents Vault module isn't built yet.
-              </p>
-            </div>
+            <DocumentList entityType="client" entityId={client.id} />
           </div>
         )}
       </QueryBoundary>

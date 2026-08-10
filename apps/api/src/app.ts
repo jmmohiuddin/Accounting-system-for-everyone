@@ -24,6 +24,7 @@ import dashboardRoutes from './routes/dashboard.js';
 import dealRoutes from './routes/deals.js';
 import officeExpenseRoutes from './routes/office-expenses.js';
 import budgetRoutes from './routes/budgets.js';
+import documentRoutes from './routes/documents.js';
 import financialRoutes from './routes/financial.js';
 import founderRoutes from './routes/founders.js';
 import healthRoutes from './routes/health.js';
@@ -95,6 +96,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(dealRoutes, { prefix: '/api/v1' });
   await app.register(officeExpenseRoutes, { prefix: '/api/v1' });
   await app.register(budgetRoutes, { prefix: '/api/v1' });
+  await app.register(documentRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

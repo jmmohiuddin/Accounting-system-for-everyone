@@ -13,6 +13,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog.js';
 import { StatCard } from '@/components/stat-card.js';
 import { formatMoney } from '@/lib/format-money.js';
 import { EntityTagPicker } from '@/components/tags/entity-tag-picker.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 import { DisposeAssetDialog } from '@/components/assets/dispose-asset-dialog.js';
 import { useNotify } from '@/providers';
 
@@ -174,6 +175,8 @@ export function AssetDetailPage() {
                 </p>
               )}
             </div>
+
+            <DocumentList entityType="asset" entityId={asset.id} />
           </div>
         )}
       </QueryBoundary>

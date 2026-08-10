@@ -360,6 +360,20 @@ export interface BudgetArchivedPayload {
   budgetId: string;
 }
 
+/** Documents Vault (Architecture §23, founder decision 2026-08-10). A
+ * Document never posts to the ledger — same "no journal.posted republish"
+ * reasoning as BudgetCreatedPayload/DealCreatedPayload. */
+export interface DocumentUploadedPayload {
+  documentId: string;
+  linkedEntityType: string;
+  linkedEntityId: string;
+  uploadedByFounderId: string;
+}
+
+export interface DocumentArchivedPayload {
+  documentId: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -412,6 +426,8 @@ export interface EventPayloadMap {
   'budget.created': BudgetCreatedPayload;
   'budget.updated': BudgetUpdatedPayload;
   'budget.archived': BudgetArchivedPayload;
+  'document.uploaded': DocumentUploadedPayload;
+  'document.archived': DocumentArchivedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

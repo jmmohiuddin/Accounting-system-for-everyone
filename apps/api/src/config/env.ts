@@ -34,6 +34,12 @@ const envSchema = z.object({
 
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_WINDOW: z.string().default('1 minute'),
+
+  /// Documents Vault (Architecture §23, founder decision 2026-08-10) --
+  /// local disk only, no S3/object-storage dependency. Resolved relative
+  /// to the API process's own working directory; created on first use if
+  /// missing (lib/document-storage.ts).
+  DOCUMENTS_STORAGE_DIR: z.string().default('storage/documents'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -916,21 +916,48 @@ unitPrice` (service-layer validation, not a DB CHECK constraint, matching this p
   intact ahead of it. Decisions are locked now so implementation can start immediately whenever the
   founder chooses to reach this item — this round did not reorder the sequence.
 
-### 13. Documents Vault (Architecture §23)
+### 13. Documents Vault (Architecture §23) — ✅ DONE (2026-08-10)
 
-- **Backend:** `documents` table; a file-storage strategy decision (local disk vs. an
-  S3-compatible object store) — this is a new infrastructure dependency that doesn't exist
-  anywhere in the stack today and needs an explicit founder decision, not an assumed default;
-  linking documents to journal entries, assets, clients, and vendors.
-- **Frontend:** upload UI, a document browser, attachment affordances on the entities above.
-- **Complexity:** Medium-High — the storage-infrastructure decision is the real source of
-  complexity here, more than the CRUD/linking work itself.
-- **Dependencies:** Benefits from Asset Register (item 7) and Client/Vendor Due (items 5-6)
-  existing, since §29's BK-05 explicitly couples the vault to Asset Register documents, and
-  invoices/bills are natural attachment targets.
-- **Risks:** Medium, concentrated entirely in the new storage dependency (data durability, backup
-  coverage of that storage, access control).
-- **Suggested order:** Thirteenth.
+**Status as of 2026-08-10: built and live-verified in a real authenticated browser session.**
+Research report (14-point: what V1 requires, what's reusable, what's missing, which entities,
+storage strategy, metadata, upload/view/download/archive/delete behavior, access control, PDF/
+signature scope, file limits, DB/API/frontend changes, ambiguities, deferrals) → founder locked the
+simplest of the options presented →
+built exactly that scope, no expansion. 579 backend / 377 frontend tests passing, 0 regressions;
+`verify:rollback` PASS (13 migrations); `verify:audit-trail` PASS (1,293 rows, unbroken); `audit:db`
+PASS (9 passed, 1 pre-existing unrelated warning, 0 failed). No bugs found during live verification.
+See DECISIONS.md for the locked-decision writeups and CHANGELOG.md for the complete outcome.
+
+**Locked scope — build now:** Local disk storage only (`DOCUMENTS_STORAGE_DIR`, gitignored) — no
+S3/AWS/Cloudinary dependency. 10 MB max file size; a strict allowlist (PDF, JPG/JPEG, PNG, WEBP,
+DOC/DOCX, XLS/XLSX, CSV), extension AND declared MIME type both validated. Drag-and-drop and
+click-to-browse upload only. No unclassified-uploads inbox — every upload selects its linked record
+up front ("Select Record → Upload → Saved"). DM-04's checksum/version fields stored on every row,
+but no version-history UI — a replace is archive-old-then-upload-new. UI integration on Client,
+Deal, Invoice, Vendor, Bill, Office Expense, and Asset (Office Expense has no per-record detail page,
+so its Documents section is a per-row dialog instead of a page). Access control is the existing
+`requireFounder` gate only; the physical storage path is never exposed — only reachable through the
+authenticated `/documents/:id/download` endpoint.
+
+**Explicitly deferred:** Email-in and mobile-camera-capture ingestion (DM-03's other two methods); a
+separate unclassified-uploads inbox screen; a full version-history UI; OCR; full-text search; storage
+analytics/quota dashboards; e-signature; PDF generation (stays Export/Accountant Pack's job, item
+15); any background worker, scheduler, or notification; Journal Entry UI integration (the backend
+stays fully entity-agnostic, so this is purely a UI scope cut).
+
+- **Backend:** `documents` table (purely additive migration, one new table, mirroring `EntityTag`'s
+  polymorphic pattern exactly); `lib/document-storage.ts` (allowlist validation, checksum, disk I/O);
+  reuses the already-registered `@fastify/multipart` plugin.
+- **Frontend:** A generic `DocumentList`/`UploadDocumentDialog` pair, dropped into seven entity
+  pages, mirroring `EntityTagPicker`'s own "generic component, entity-agnostic" precedent.
+- **Complexity:** Medium, as actually scoped — the storage-infrastructure decision (the roadmap's
+  own "Medium-High" driver) resolved to the simplest option (local disk), with no new dependency.
+- **Dependencies:** Benefited from Asset Register (item 7), Client/Vendor Due (items 5-6), and Deal/
+  Invoice/Office Expense (item 12) all already existing as attachment targets.
+- **Risks:** Low for what was built — local disk is a straightforward addition to a system already
+  designed around a single self-hosted server (SEC-04); BK-05's "the vault backs up alongside the
+  database" is naturally satisfied by local disk living on the same backed-up machine.
+- **Suggested order:** Thirteenth — completed in that position.
 
 ### 14. Backup Engine (Architecture §29)
 
@@ -1062,7 +1089,7 @@ a rigid mandate):
                                         forward and built out of that order by explicit
                                         founder go-ahead the same round the decisions were
                                         locked) — ✅ DONE 2026-08-09
-14. Documents Vault                   (Tier 2, item 13)
+14. Documents Vault                   (Tier 2, item 13) — ✅ DONE 2026-08-10
 15. Backup Engine                     (Tier 2, item 14 — flagged: consider moving earlier;
                                         low complexity but protects irreplaceable live data)
 16. Export / Accountant Pack          (Tier 2, item 15)
@@ -1110,5 +1137,6 @@ every module built so far this session.
 
 ---
 
-**Last Updated:** 2026-08-10 (item 11's VAT Summary report built and live-verified; Corporate Tax
-Provision remains gated on founder/accountant confirmation)
+**Last Updated:** 2026-08-10 (item 13, Documents Vault, built and live-verified. Item 11's VAT
+Summary report built and live-verified; Corporate Tax Provision remains gated on founder/accountant
+confirmation)

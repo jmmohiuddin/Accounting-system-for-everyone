@@ -150,6 +150,20 @@ export const ProfitAndLossDtoSchema = z.object({
   netProfit: MoneyString,
 });
 
+export const DocumentDtoSchema = z.object({
+  id: UuidString,
+  originalFilename: z.string(),
+  mimeType: z.string(),
+  sizeBytes: z.number().int().nonnegative(),
+  documentType: z.string(),
+  linkedEntityType: z.string(),
+  linkedEntityId: UuidString,
+  uploadedByFounderId: UuidString,
+  versionOfDocumentId: UuidString.nullable(),
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
 export const VatSummaryDtoSchema = z.object({
   startDate: IsoDateString,
   endDate: IsoDateString,

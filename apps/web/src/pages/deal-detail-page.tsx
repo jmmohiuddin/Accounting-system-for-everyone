@@ -20,6 +20,7 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { CreateInvoiceDialog } from '@/components/clients/create-invoice-dialog.js';
+import { DocumentList } from '@/components/documents/document-list.js';
 import { useNotify } from '@/providers';
 
 function DetailSkeleton() {
@@ -220,6 +221,8 @@ export function DealDetailPage() {
                 )}
               </QueryBoundary>
             </div>
+
+            <DocumentList entityType="deal" entityId={deal.id} />
           </div>
         )}
       </QueryBoundary>

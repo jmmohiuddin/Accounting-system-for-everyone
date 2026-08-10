@@ -36,5 +36,9 @@ Thumbs.db
 # Docker
 docker-data/
 
+# Documents Vault local storage (Architecture §23, founder decision
+# 2026-08-10) -- uploaded files, never committed.
+apps/api/storage/
+
 # Husky
 .husky/_/
