@@ -1,0 +1,38 @@
+# Nimikh FOS — Caddy reverse proxy / static file server
+#
+# Caddy provisions and renews the HTTPS certificate (Let's Encrypt)
+# automatically the first time it starts against a real, publicly
+# resolvable domain — no manual certbot/cert-copying step. Requires
+# app.nimikh.com's DNS A record to already point at the VM's public IP,
+# and port 443 to actually be reachable (see deploy/README.md's two-layer
+# Oracle Cloud firewall note) before the first request.
+#
+# Install (on the VM, as root):
+#   sudo cp deploy/Caddyfile /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+
+app.nimikh.com {
+	root * /opt/nfos/app/apps/web/dist
+	encode gzip
+
+	# WebSocket (realtime) — matched before the generic /api/* rule so it
+	# doesn't get treated as a plain HTTP proxy.
+	handle /api/v1/ws {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	# REST API — everything else under /api.
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4000
+	}
+
+	# Static SPA — serve the Vite build, falling back to index.html for
+	# client-side routes (React Router).
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Caddy redirects plain HTTP -> HTTPS for this site automatically; no
+# separate :80 block is needed.

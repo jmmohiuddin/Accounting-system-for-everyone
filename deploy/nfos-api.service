@@ -1,0 +1,48 @@
+# Nimikh FOS — backend systemd unit
+#
+# Install (on the VPS, as root):
+#   sudo cp deploy/nfos-api.service /etc/systemd/system/nfos-api.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now nfos-api
+#
+# Assumes:
+#   - the repo is checked out at /opt/nfos/app (see deploy/README.md)
+#   - a dedicated, unprivileged "nfos" system user/group owns that tree
+#   - `npm ci && npm run build` has already produced apps/api/dist/
+#   - apps/api/.env exists with real production values (never committed)
+#   - node is installed system-wide; confirm the ExecStart path below with
+#     `which node` on the actual server — Node 20 via NodeSource typically
+#     installs to /usr/bin/node, but this is worth a one-time check.
+#   - target VM is Oracle Cloud's Always Free Ampere A1 (ARM64/aarch64)
+#     running Ubuntu — this unit file has no architecture-specific
+#     content, nothing here changes for ARM vs x86.
+
+[Unit]
+Description=Nimikh FOS API (Fastify backend)
+Documentation=https://github.com/ (private — see repo README)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=nfos
+Group=nfos
+WorkingDirectory=/opt/nfos/app/apps/api
+ExecStart=/usr/bin/node --env-file=.env dist/index.js
+Restart=on-failure
+RestartSec=5
+
+# Minimal sandboxing — cheap to set, no operational complexity added.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/nfos/app/apps/api/storage
+
+# HOST=127.0.0.1 in apps/api/.env means Fastify only ever binds to
+# loopback here — Caddy is the only thing that reaches it, over the
+# internal network stack, never directly from the internet.
+
+[Install]
+WantedBy=multi-user.target
