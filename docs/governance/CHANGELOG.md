@@ -7,6 +7,37 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-12 — `feat(pwa): installable Progressive Web App, foundation for Play Store listing`
+
+Founder wants a mobile app that stays in sync with the web app (same UI/UX), eventually listed on
+the Google Play Store. Added `vite-plugin-pwa` to `apps/web` rather than a separate native
+codebase — see [`DECISIONS.md`](DECISIONS.md) "PWA over a separate native mobile app" for the full
+reasoning. The build now also emits `manifest.webmanifest`, `sw.js`, and a workbox runtime chunk;
+`registerType: 'autoUpdate'` means an installed copy picks up the next deploy automatically rather
+than sticking on a stale JS bundle.
+
+The one correctness-sensitive design choice: the service worker precaches only the static app
+shell (verified as exactly 7 entries in the build output — the JS bundle, CSS, `index.html`, the
+two brand icons, and the manifest itself) and registers **no** runtime-caching rule for anything
+under `/api/`, so every API call always reaches the network untouched — confirmed by inspecting
+the Cache Storage API in a live preview (only those 7 static paths present) and the compiled
+`sw.js` itself (`navigateFallbackDenylist:[/^\/api\//]` present as a second line of defense on
+SPA-routing fallback). A financial app must never let a founder see a stale cached balance while
+believing it's current.
+
+Play Store listing itself (via a Trusted Web Activity wrapper around this same PWA) is the next
+step, blocked on `app.nimikh.com` actually being live in production — Android's Digital Asset
+Links verification needs to fetch `/.well-known/assetlinks.json` from the real domain.
+
+Added `.claude/launch.json`'s `web-preview` entry (`vite preview`, port 4173) to verify
+production-mode PWA behavior locally, since `vite-plugin-pwa` only activates the service worker in
+a production build, not `npm run dev`.
+
+**Tests:** 377/377 frontend tests still passing, typecheck clean, production build verified to
+generate a correct manifest + service worker, no visual regression (screenshotted).
+
+---
+
 ## [Unreleased] — 2026-08-11 — `style(ui): system-wide UI/UX cleanup pass — 12-point founder checklist, no functionality change`
 
 Third and final step of the founder's 2026-08-10 post-item-13 strategic pivot (Backup Engine →

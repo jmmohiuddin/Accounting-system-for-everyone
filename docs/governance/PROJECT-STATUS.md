@@ -33,138 +33,118 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      c0d36ae (HEAD) — Security & Integrity Hardening
-                        feature+docs commit; this UI/UX Cleanup Pass
-                        round's own feature+docs commit follows
-Current Branch          master
-Current Phase           Post-V1-features hardening — third and final
-                        step of the founder's 2026-08-10 post-item-13
-                        strategic pivot (Backup Engine → full-system
-                        security/integrity audit → UI/UX cleanup). UI/UX
-                        Cleanup Pass COMPLETE AND LIVE-VERIFIED as of
-                        2026-08-11. This closes out "must-do-now" tier
-                        item 3 of 4 — Backup Engine (item 1) and the
-                        security audit (item 2) already done; targeted
-                        Excel/PDF export (item 4, where genuinely needed)
-                        is the only item left before any 🟡-tier feature
-                        is considered.
-Current Step            UI/UX Cleanup Pass — founder gave a 12-point
-                        checklist (white/cream theme, branding
-                        consistency, mobile responsive, simple
-                        navigation, remove unnecessary UI/fields/
-                        buttons, plain-language labels, exactly one
-                        primary action per page/dialog, more whitespace/
-                        clean typography, no unnecessary charts/
-                        animations/enterprise-style UI, an easy Client→
-                        Deal→Invoice→Payment workflow, one visual
-                        language across Reports/Expenses/Budgets/
-                        Subscriptions, consistent branding in invoice/
-                        print/export) with a binding constraint: no
-                        functionality change, cosmetic/structural only.
-                        A 4-agent parallel read-only audit ran first
-                        across all ~40 page files plus shared components
-                        before any edit, producing concrete file:line
-                        findings.
+Current Git Commit      edc0df7 (prior HEAD) — deploy configs commit;
+                        this PWA round's own commit follows
+Current Branch          main (renamed from master 2026-08-12 to match
+                        the CI workflow's existing target)
+Current Phase           Production Deployment Preparation. All V1
+                        post-item-13 hardening is done (Backup Engine →
+                        security audit → UI/UX cleanup, all three
+                        complete and live-verified 2026-08-11). The app
+                        itself is functionally complete; everything
+                        since has been deployment tooling and prep, no
+                        business logic touched.
+Current Step            Preparing to deploy to a single Oracle Cloud
+                        Always Free VM (Ampere A1/ARM, Ubuntu) — chosen
+                        over a paid VPS (Hetzner was the original plan)
+                        per the founder's explicit "spend nothing right
+                        now" instruction. Domain: `app.nimikh.com`
+                        (founder already owns `nimikh.com`).
 
-                        **Delivered:** light-mode theme tokens
-                        (`index.css`) warmed from true-neutral white/
-                        gray to a soft cream (dark mode/text ink/brand
-                        accent untouched); the 16-link flat top nav
-                        replaced with a grouped left sidebar (Ledger/
-                        Business/Insights, icons) that becomes a
-                        hamburger-triggered off-canvas drawer on mobile,
-                        sharing one link markup instead of a duplicated
-                        copy; `Button`/`Input`/`Select` bumped to the
-                        Design System's own already-documented 44×44px
-                        touch-target minimum; ~20 files' worth of audit-
-                        driven fixes (stray `CardTitle` size overrides,
-                        an inconsistent Archive-button color, missing
-                        responsive breakpoints, raw internal IDs used as
-                        button labels); every internal business-rule
-                        code (`BR-10`, `BR-05`, `BR-15`, `BR-19`,
-                        `DL-01`) and architecture citation removed from
-                        founder-facing text; `BrandLogo` (previously
-                        wired into only Login/App Shell) fixed and wired
-                        into the Invoice print view and all 5 report
-                        pages' print headers, which previously carried
-                        no Nimikh branding at all.
+                        **Delivered so far:** full deploy/ directory
+                        (systemd unit, Caddyfile, env templates, the
+                        complete runbook in `deploy/README.md` covering
+                        Oracle's two-layer firewall requirement — VCN
+                        Security List + instance-level ufw/iptables —
+                        that a typical VPS doesn't have); local Postgres
+                        container recreated to actually apply the
+                        loopback-only binding fix (data verified
+                        byte-identical before/after via row counts);
+                        branch renamed `master` → `main`; a new PRIVATE
+                        GitHub repo (`marufshehzad/nimikh-account-system`)
+                        created and the full history pushed, re-verified
+                        clean of secrets on GitHub itself, not just
+                        locally; the founder's developer
+                        (`jmmohiuddin`) added as a Write-access
+                        collaborator. Most recently: PWA support added
+                        (`vite-plugin-pwa`) so the same web app installs
+                        as a home-screen app, with the service worker
+                        deliberately caching only the static app shell —
+                        no `/api/` runtime caching, confirmed both via
+                        live Cache Storage inspection and reading the
+                        compiled `sw.js` — as the foundation for a later
+                        Play Store listing via a Trusted Web Activity
+                        (blocked on `app.nimikh.com` being live, since
+                        Android's Digital Asset Links check needs to
+                        fetch from the real domain). See DECISIONS.md
+                        "PWA over a separate native mobile app".
 
-                        **Explicitly not touched:** any business logic,
-                        API contract, database schema, or backend code —
-                        `apps/web` only, no new npm dependency.
+                        **Explicitly not touched:** ledger/business
+                        logic, database schema, API contracts — this
+                        entire phase has been deployment tooling,
+                        governance/GitHub administration, and one
+                        additive frontend capability (PWA), all
+                        reviewed against "no functionality change"
+                        equivalents before landing.
 
-                        **Live-verified 2026-08-11** in a real
-                        authenticated browser session (the same hand-
-                        minted `RefreshToken` technique, never a
-                        password): cream theme confirmed in light mode,
-                        dark mode confirmed unaffected; the new sidebar
-                        confirmed grouped/icon'd on desktop and correctly
-                        collapsing to a working open/close mobile drawer
-                        at 375px; a jargon-fixed dialog confirmed
-                        rendering plain-language copy with real data; a
-                        report page's print-only branding header
-                        confirmed correctly hidden on-screen. 377/377
-                        frontend tests passing (6 files needed a
-                        `useTheme` mock once `BrandLogo` reached pages
-                        that hadn't needed a `ThemeProvider` context
-                        before), typecheck and lint clean.
-
-                        **Previous step, unchanged below, for context:**
-                        Full-System Security & Integrity Audit, all
-                        CRITICAL/IMPORTANT findings fixed and live-
-                        verified 2026-08-11. 614 backend / 377 frontend
-                        passing at the time. See CHANGELOG.md for the
-                        full outcome writeup.
-Last Completed Task     UI/UX Cleanup Pass, all 12 checklist points
-                        addressed and live-verified. Extended (no new
-                        files besides updated tests): `index.css`,
-                        `components/app-shell.tsx`, `components/brand/
-                        brand-logo.tsx`, `components/ui/{button,input,
-                        select}.tsx`, ~20 page/dialog files for jargon
-                        removal and consistency fixes, 5 report pages +
-                        `invoice-print-view.tsx` for BrandLogo wiring,
-                        6 test files for the `useTheme` mock,
-                        `docs/DESIGN-SYSTEM.md`. No backend changes, no
-                        new database model, no migration. 377 frontend
-                        passing, 0 regressions. Typecheck/lint clean
-                        across apps/web.
-Next Planned Task       Per the founder's own 2026-08-10 strategic
-                        pivot, all three "must-do-now" hardening items
-                        are now complete except targeted Excel/PDF
-                        export (item 4, only where the business
-                        genuinely needs it — not speculative reporting).
-                        After that, no further 🟡-tier feature
-                        (Corporate Tax Provision, Export/Accountant
-                        Pack, more advanced reports/exports, an advanced
-                        client-activity system) should be started
-                        without the founder explicitly asking first, per
-                        the pivot's own instruction. Corporate Tax
-                        Provision specifically remains available
-                        whenever the founder provides the required
-                        computation-rule confirmation with their
-                        accountant.
-Current Blockers        None. Same unchanged, unrelated operational
+                        **Not yet done:** the Oracle VM itself does not
+                        exist yet — provisioning it, pointing DNS, and
+                        running `deploy/README.md` Sections 3 onward are
+                        on the founder's side next.
+Last Completed Task     PWA foundation: `apps/web/vite.config.ts`
+                        (VitePWA plugin, manifest, workbox config),
+                        `.claude/launch.json` (`web-preview` entry for
+                        verifying production-mode PWA behavior locally,
+                        since the service worker only activates in a
+                        production build). Verified: production build
+                        generates `manifest.webmanifest` + `sw.js`
+                        correctly; live preview confirms the manifest
+                        serves correctly, the service worker registers
+                        and activates, and Cache Storage contains only
+                        the 7 static-shell entries (no `/api/` paths);
+                        377/377 frontend tests still passing; typecheck
+                        clean; no visual regression (screenshotted).
+Next Planned Task       Founder provisions the Oracle Cloud Always Free
+                        VM and points `app.nimikh.com`'s DNS at it
+                        (`deploy/README.md` Section 2) — this agent
+                        cannot do that part. Once the founder reports
+                        the VM's public IP and confirms DNS, this agent
+                        picks up `deploy/README.md` Section 3 onward:
+                        SSH setup, Docker/Postgres, Node, clone,
+                        production `.env` (secrets generated on the VM
+                        itself, never seen by this agent), migration,
+                        build, systemd, Caddy, HTTPS — ending in a full
+                        multi-computer verification pass (login+MFA,
+                        core workflows, Documents, backup create +
+                        restore drill, firewall/Postgres-exposure
+                        checks, restart-survives-reboot check) before
+                        declaring deployment complete. After that: TWA/
+                        Play Store submission (needs the live domain).
+                        No 🟡/🟢-tier feature should be started without
+                        the founder explicitly asking first.
+Current Blockers        Waiting on the founder to provision the Oracle
+                        Cloud VM and point DNS — nothing else is
+                        blocked. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
-                        `auth:set-password` once each before first real
-                        login -- this agent does not perform that step,
-                        by policy.
+                        `auth:set-password` (and enroll MFA) once each
+                        before first real login on the deployed system
+                        -- this agent guides but does not perform that
+                        step itself, by policy (no password ever seen).
 Test Status             614 backend / 377 frontend passing, 0
-                        regressions. Backend suite unaffected this round
-                        (no backend files changed) — last confirmed
-                        clean during the prior Security & Integrity
-                        Hardening round. `verify:rollback`/`audit:db`/
+                        regressions. Backend suite unaffected this phase
+                        (no backend files changed since the Security &
+                        Integrity Hardening round). Frontend re-run
+                        after the PWA addition: 377/377 passing,
+                        typecheck clean. `verify:rollback`/`audit:db`/
                         `verify:audit-trail` unaffected (no schema or
-                        data change this round). Typecheck clean across
-                        apps/api + apps/web. Lint clean.
-Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (new
-                        "UI/UX Cleanup Pass" section marked ✅ DONE with
-                        the delivered list and verification outcome),
-                        DECISIONS.md (four new entries: the locked
-                        checklist decision, the theme-token change, the
-                        navigation restructuring, and the jargon-removal/
-                        branding fixes), CHANGELOG.md (new entry), and
-                        PROJECT-STATUS.md updated this round.
-Last Updated Timestamp  2026-08-11
+                        data change this phase).
+Documentation Status    Current. DECISIONS.md (new "PWA over a separate
+                        native mobile app" entry), CHANGELOG.md (new
+                        entry), PROJECT-STATUS.md updated this round.
+                        `deploy/README.md` is the authoritative runbook
+                        for everything Oracle/Caddy/systemd-specific —
+                        not duplicated here.
+Last Updated Timestamp  2026-08-12
 ==================================================
 ```
 

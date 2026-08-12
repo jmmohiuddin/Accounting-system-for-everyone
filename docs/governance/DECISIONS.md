@@ -1499,4 +1499,29 @@ inconsistencies against the majority pattern already established elsewhere in th
 
 ---
 
-**Last Updated:** 2026-08-11
+### PWA over a separate native mobile app
+
+**Decision:** The founder asked for a mobile app that stays in sync with the web app, same UI/UX,
+also listed on the Google Play Store. Built this as a Progressive Web App (`vite-plugin-pwa`,
+`apps/web/vite.config.ts`) rather than a separate native codebase, with Play Store presence to
+follow later via a Trusted Web Activity (TWA) wrapper — the same PWA, listed as an installable app,
+no second UI to build or maintain. The service worker precaches only the static app shell
+(JS/CSS/HTML/icons/manifest, confirmed as exactly 7 entries in the build output) and registers no
+runtime-caching rule for anything under `/api/` — API calls always go straight to the network,
+untouched, with `navigateFallbackDenylist: [/^\/api\//]` as a second line of defense on SPA-routing
+fallback. TWA/Play Store submission itself is blocked on the production domain
+(`app.nimikh.com`) actually being live, since Android's Digital Asset Links verification needs to
+fetch `/.well-known/assetlinks.json` from that real HTTPS origin — it is the next step once Oracle
+Cloud deployment finishes, not before.
+**Reason:** A hand-maintained separate native app (e.g. React Native) would need every future web
+UI change ported and re-tested by hand in a second codebase — the opposite of the founder's
+explicit "stays synced, same UI/UX" requirement, and a second UI to drift out of consistency with
+[[UI/UX Cleanup Pass]]'s work. A PWA is definitionally the same app, so it cannot drift. Excluding
+`/api/` from caching is non-negotiable for a financial system: a service worker that let a founder
+view a stale cached balance while offline, believing it current, would be a correctness bug, not a
+convenience — [[NFOS: correctness over speed]] applies here exactly as it does to the ledger itself.
+**Date:** 2026-08-12
+
+---
+
+**Last Updated:** 2026-08-12
