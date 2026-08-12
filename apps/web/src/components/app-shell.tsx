@@ -97,15 +97,15 @@ export function AppShell() {
           mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex items-center justify-between gap-2 px-5 py-5">
+        <div className="relative flex items-center justify-center gap-2 px-5 py-6">
           <div className="flex items-center gap-2">
-            <BrandLogo variant="mark" className="h-6 w-6 shrink-0" />
-            <span className="text-sm font-semibold">Nimikh</span>
+            <BrandLogo variant="mark" className="h-12 w-12 shrink-0" />
+            <span className="text-lg font-semibold">Nimikh</span>
           </div>
           <Button
             variant="ghost"
             size="icon"
-            className="md:hidden"
+            className="absolute right-3 top-3 md:hidden"
             aria-label="Close menu"
             onClick={() => setMobileOpen(false)}
           >

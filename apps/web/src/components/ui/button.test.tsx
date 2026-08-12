@@ -7,6 +7,6 @@ describe('infrastructure smoke test: Button (shadcn/ui + Tailwind pipeline)', ()
     render(<Button>Click me</Button>);
     const button = screen.getByRole('button', { name: 'Click me' });
     expect(button).toBeInTheDocument();
-    expect(button.className).toContain('bg-primary');
+    expect(button.className).toContain('bg-brand-accent');
   });
 });

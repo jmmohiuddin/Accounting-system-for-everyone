@@ -87,7 +87,7 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
   { code: '7300', name: 'Interest Income', type: 'OTHER' },
 ];
 
-const FOUNDER_NAMES = ['Abul Bashar Maruf', 'Mohiuddin R'] as const;
+const FOUNDER_NAMES = ['Abul Bashar Maruf', 'Mohiuddin'] as const;
 
 /** TAG-02's own suggested starter set — editable, not mandatory; founders
  * can rename or archive any of these, and add their own. */
@@ -142,7 +142,7 @@ async function main() {
   console.log('Seeding Chart of Accounts...');
   const founderAccounts = [
     ...founderAccountSeeds('Abul Bashar Maruf', '3100', '3110'),
-    ...founderAccountSeeds('Mohiuddin R', '3200', '3210'),
+    ...founderAccountSeeds('Mohiuddin', '3200', '3210'),
   ];
   const allAccounts = [...NON_FOUNDER_ACCOUNTS, ...founderAccounts];
 

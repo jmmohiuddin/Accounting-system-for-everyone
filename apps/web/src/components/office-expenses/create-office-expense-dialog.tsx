@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button.js';
 import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
+import { Textarea } from '@/components/ui/textarea.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { MoneyAccountSelect } from '@/components/journal/money-account-select.js';
 import { useCreateOfficeExpense } from '@/query';
@@ -17,6 +18,14 @@ import { useNotify } from '@/providers';
 import { ApiError } from '@/api';
 
 const AMOUNT_PATTERN = '^\\d+(\\.\\d{1,2})?$';
+
+/** Grows a textarea to fit its content on every keystroke, instead of a
+ * fixed box with a manual drag-handle. */
+function autoGrow(event: FormEvent<HTMLTextAreaElement>) {
+  const el = event.currentTarget;
+  el.style.height = 'auto';
+  el.style.height = `${el.scrollHeight}px`;
+}
 
 export interface CreateOfficeExpenseDialogProps {
   open: boolean;
@@ -126,20 +135,26 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="expense-description">Description</Label>
-              <Input
+              <Textarea
                 id="expense-description"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                onInput={autoGrow}
                 placeholder="Optional"
+                rows={1}
+                className="min-h-0 resize-none overflow-hidden"
               />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="expense-note">Note</Label>
-              <Input
+              <Textarea
                 id="expense-note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
+                onInput={autoGrow}
                 placeholder="Optional"
+                rows={1}
+                className="min-h-0 resize-none overflow-hidden"
               />
             </div>
             {mutation.isError && (
