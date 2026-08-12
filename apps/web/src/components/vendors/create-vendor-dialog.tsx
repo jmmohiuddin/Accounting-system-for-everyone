@@ -54,7 +54,9 @@ export function CreateVendorDialog({ open, onOpenChange }: CreateVendorDialogPro
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>New Vendor</DialogTitle>
-            <DialogDescription>Architecture §14.2 — Vendor Due.</DialogDescription>
+            <DialogDescription>
+              Add a vendor so you can start recording bills from them.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-1.5">

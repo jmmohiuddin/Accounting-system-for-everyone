@@ -33,122 +33,113 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      94df1a5 (HEAD) — Backup Engine feature+docs
-                        commit; this Security & Integrity Hardening
+Current Git Commit      c0d36ae (HEAD) — Security & Integrity Hardening
+                        feature+docs commit; this UI/UX Cleanup Pass
                         round's own feature+docs commit follows
 Current Branch          master
-Current Phase           Post-V1-features hardening — second step of the
-                        founder's 2026-08-10 post-item-13 strategic pivot
-                        (Backup Engine → full-system security/integrity
-                        audit → UI/UX cleanup). Full-System Security &
-                        Integrity Audit COMPLETE, all 🔴/🟠 findings FIXED
-                        AND LIVE-VERIFIED as of 2026-08-11. This closes
-                        out "must-do-now" tier item 2 of 4 (security
-                        audit) — Backup Engine (item 1) already done;
-                        UI/UX cleanup (item 3) and targeted Excel/PDF
-                        export (item 4) remain.
-Current Step            Full-System Security & Integrity Audit — a
-                        research/audit-only round first: 11 areas (Auth &
-                        MFA, Authorization, Financial Integrity, Audit
-                        Trail, DB & Migration Safety, Backup & Restore,
-                        Documents Vault, API Security, Frontend Security,
-                        Environment/Secrets, Data-Loss Scenarios) covered
-                        via 4 parallel research agents plus this agent's
-                        own direct review of Backup/Restore, Documents
-                        Vault, and Environment/Secrets (built this
-                        session). Every finding classified 🔴 CRITICAL /
-                        🟠 IMPORTANT / 🟡 MINOR / 🟢 PASS, every 🔴/🟠 claim
-                        independently spot-verified against source before
-                        reporting. Founder locked: fix every CRITICAL/
-                        IMPORTANT finding in the report's own order,
-                        change nothing else, no new feature/enterprise
-                        infrastructure.
+Current Phase           Post-V1-features hardening — third and final
+                        step of the founder's 2026-08-10 post-item-13
+                        strategic pivot (Backup Engine → full-system
+                        security/integrity audit → UI/UX cleanup). UI/UX
+                        Cleanup Pass COMPLETE AND LIVE-VERIFIED as of
+                        2026-08-11. This closes out "must-do-now" tier
+                        item 3 of 4 — Backup Engine (item 1) and the
+                        security audit (item 2) already done; targeted
+                        Excel/PDF export (item 4, where genuinely needed)
+                        is the only item left before any 🟡-tier feature
+                        is considered.
+Current Step            UI/UX Cleanup Pass — founder gave a 12-point
+                        checklist (white/cream theme, branding
+                        consistency, mobile responsive, simple
+                        navigation, remove unnecessary UI/fields/
+                        buttons, plain-language labels, exactly one
+                        primary action per page/dialog, more whitespace/
+                        clean typography, no unnecessary charts/
+                        animations/enterprise-style UI, an easy Client→
+                        Deal→Invoice→Payment workflow, one visual
+                        language across Reports/Expenses/Budgets/
+                        Subscriptions, consistent branding in invoice/
+                        print/export) with a binding constraint: no
+                        functionality change, cosmetic/structural only.
+                        A 4-agent parallel read-only audit ran first
+                        across all ~40 page files plus shared components
+                        before any edit, producing concrete file:line
+                        findings.
 
-                        **Fixed:** (1) `docker-compose.yml` 🔴 — removed
-                        the committed default Postgres password fallback
-                        (now required, fails fast), bound the port to
-                        `127.0.0.1` only; also discovered and rotated the
-                        actual local dev password, which had silently
-                        been left at the `.env.example` placeholder value
-                        this whole time. (2) `routes/ws.ts` 🟠 — now
-                        enforces the same `mfaVerified` gate every REST
-                        route already has; a password-only provisional
-                        token could previously open the realtime feed.
-                        (3) `auth.login.failed` 🟠 — no longer stores the
-                        raw attempted `name` (a realistic autofill
-                        mistake could have put a real password into this
-                        immutable table); stores only whether it matched
-                        a known founder. Scanned all 173 existing rows --
-                        zero credential-like values found, no mutation
-                        needed. (4) Backup manifest path validation 🟠 --
-                        every document's `storageKey`/`file` now
-                        validated against path traversal before use in
-                        any filesystem path. (5) Reconciliation
-                        transaction composition 🟠 -- `acceptCorrection`/
-                        `resolveDuplicate` now atomically compose their
-                        journal write(s) and match update via a new
-                        `ReconciliationUnitOfWork`, closing a gap where a
-                        crash mid-sequence could leave the ledger changed
-                        but the match stuck PENDING.
+                        **Delivered:** light-mode theme tokens
+                        (`index.css`) warmed from true-neutral white/
+                        gray to a soft cream (dark mode/text ink/brand
+                        accent untouched); the 16-link flat top nav
+                        replaced with a grouped left sidebar (Ledger/
+                        Business/Insights, icons) that becomes a
+                        hamburger-triggered off-canvas drawer on mobile,
+                        sharing one link markup instead of a duplicated
+                        copy; `Button`/`Input`/`Select` bumped to the
+                        Design System's own already-documented 44×44px
+                        touch-target minimum; ~20 files' worth of audit-
+                        driven fixes (stray `CardTitle` size overrides,
+                        an inconsistent Archive-button color, missing
+                        responsive breakpoints, raw internal IDs used as
+                        button labels); every internal business-rule
+                        code (`BR-10`, `BR-05`, `BR-15`, `BR-19`,
+                        `DL-01`) and architecture citation removed from
+                        founder-facing text; `BrandLogo` (previously
+                        wired into only Login/App Shell) fixed and wired
+                        into the Invoice print view and all 5 report
+                        pages' print headers, which previously carried
+                        no Nimikh branding at all.
 
-                        **Deferred, by explicit founder instruction:**
-                        `EquityEngine.allocateProfitOrLoss` (confirmed
-                        zero call sites anywhere) -- recorded as
-                        intentionally dormant, not wired up. Every 🟡
-                        MINOR finding left as a documented note, no code
-                        change.
+                        **Explicitly not touched:** any business logic,
+                        API contract, database schema, or backend code —
+                        `apps/web` only, no new npm dependency.
 
-                        **Live-verified 2026-08-11:** 614/618 backend
-                        tests passing (4 skipped by design; 11 apparent
-                        failures on one run were pure parallel-test/live-
-                        DB serialization contention, confirmed by an
-                        immediate clean re-run at the same 614/618
-                        total), 377/377 frontend passing. `verify:
-                        rollback` PASS (13 migrations, no migration this
-                        round). `audit:db` PASS (9 passed, 1 pre-existing
-                        unrelated warning, 0 failed). `verify:audit-
-                        trail` PASS (1,401 rows, unbroken). Full
-                        `backup:create` → `backup:verify-drill` lifecycle
-                        re-verified clean after every fix. Reconciliation
-                        atomicity proven directly against the live
-                        database (4 new tests: successful compositions
-                        commit correctly linked; simulated match-update
-                        failures correctly reject the whole operation and
-                        leave the match PENDING, never silently
-                        resolved).
+                        **Live-verified 2026-08-11** in a real
+                        authenticated browser session (the same hand-
+                        minted `RefreshToken` technique, never a
+                        password): cream theme confirmed in light mode,
+                        dark mode confirmed unaffected; the new sidebar
+                        confirmed grouped/icon'd on desktop and correctly
+                        collapsing to a working open/close mobile drawer
+                        at 375px; a jargon-fixed dialog confirmed
+                        rendering plain-language copy with real data; a
+                        report page's print-only branding header
+                        confirmed correctly hidden on-screen. 377/377
+                        frontend tests passing (6 files needed a
+                        `useTheme` mock once `BrandLogo` reached pages
+                        that hadn't needed a `ThemeProvider` context
+                        before), typecheck and lint clean.
 
                         **Previous step, unchanged below, for context:**
-                        Backup Engine (roadmap item 14), built and
-                        live-verified 2026-08-11. 610 backend / 377
-                        frontend passing at the time. See CHANGELOG.md
-                        for the full outcome writeup.
-Last Completed Task     Full-System Security & Integrity Audit, all
-                        CRITICAL/IMPORTANT findings fixed and
-                        live-verified. New: `test/ws.test.ts`,
-                        `repositories/reconciliation-unit-of-work/`,
-                        `test/services/reconciliation-service/
-                        reconciliation.atomicity.test.ts`. Extended:
-                        `docker-compose.yml`, `routes/ws.ts`,
-                        `routes/auth.ts`, `events/catalog.ts`,
-                        `lib/backup.ts`, `services/journal-posting/
-                        journal-posting.service.ts` (+types),
-                        `services/reconciliation-service/
-                        reconciliation.service.ts`, plus fakes in 6
-                        existing test files updated for the new
-                        `JournalPostingService.reverseWithinTransaction`
-                        interface member. No new database model, no
-                        migration. 614 backend / 377 frontend passing, 0
-                        regressions. Typecheck/lint clean across
-                        apps/api + apps/web.
-Next Planned Task       Per the founder's own 2026-08-10 strategic pivot:
-                        a UI/UX cleanup pass unifying every page to the
-                        same simple/clean/white-cream style next, then
-                        targeted Excel/PDF export only where genuinely
-                        needed -- before any further 🟡-tier feature
-                        (Corporate Tax Provision, Export/Accountant Pack,
-                        more advanced reports/exports, an advanced
-                        client-activity system) is considered. Corporate
-                        Tax Provision specifically remains available
+                        Full-System Security & Integrity Audit, all
+                        CRITICAL/IMPORTANT findings fixed and live-
+                        verified 2026-08-11. 614 backend / 377 frontend
+                        passing at the time. See CHANGELOG.md for the
+                        full outcome writeup.
+Last Completed Task     UI/UX Cleanup Pass, all 12 checklist points
+                        addressed and live-verified. Extended (no new
+                        files besides updated tests): `index.css`,
+                        `components/app-shell.tsx`, `components/brand/
+                        brand-logo.tsx`, `components/ui/{button,input,
+                        select}.tsx`, ~20 page/dialog files for jargon
+                        removal and consistency fixes, 5 report pages +
+                        `invoice-print-view.tsx` for BrandLogo wiring,
+                        6 test files for the `useTheme` mock,
+                        `docs/DESIGN-SYSTEM.md`. No backend changes, no
+                        new database model, no migration. 377 frontend
+                        passing, 0 regressions. Typecheck/lint clean
+                        across apps/web.
+Next Planned Task       Per the founder's own 2026-08-10 strategic
+                        pivot, all three "must-do-now" hardening items
+                        are now complete except targeted Excel/PDF
+                        export (item 4, only where the business
+                        genuinely needs it — not speculative reporting).
+                        After that, no further 🟡-tier feature
+                        (Corporate Tax Provision, Export/Accountant
+                        Pack, more advanced reports/exports, an advanced
+                        client-activity system) should be started
+                        without the founder explicitly asking first, per
+                        the pivot's own instruction. Corporate Tax
+                        Provision specifically remains available
                         whenever the founder provides the required
                         computation-rule confirmation with their
                         accountant.
@@ -158,22 +149,21 @@ Current Blockers        None. Same unchanged, unrelated operational
                         login -- this agent does not perform that step,
                         by policy.
 Test Status             614 backend / 377 frontend passing, 0
-                        regressions, all against the real live database
-                        this round. `verify:rollback` unaffected (no
-                        schema change this round), `verify:audit-trail`
-                        PASS (1,401 rows, unbroken), `audit:db` PASS (9
-                        passed, 1 pre-existing unrelated warning, 0
-                        failed). Typecheck clean across apps/api +
-                        apps/web. Lint clean.
+                        regressions. Backend suite unaffected this round
+                        (no backend files changed) — last confirmed
+                        clean during the prior Security & Integrity
+                        Hardening round. `verify:rollback`/`audit:db`/
+                        `verify:audit-trail` unaffected (no schema or
+                        data change this round). Typecheck clean across
+                        apps/api + apps/web. Lint clean.
 Documentation Status    Current. V1-IMPLEMENTATION-ROADMAP.md (new
-                        "Full-System Security & Integrity Audit" section
-                        marked ✅ DONE with the fix list and verification
-                        outcome), DECISIONS.md (three new entries: the
-                        locked fix-order decision, the local-password
-                        rotation found while fixing it, and the
-                        ReconciliationUnitOfWork design), CHANGELOG.md
-                        (new entry), and PROJECT-STATUS.md updated this
-                        round.
+                        "UI/UX Cleanup Pass" section marked ✅ DONE with
+                        the delivered list and verification outcome),
+                        DECISIONS.md (four new entries: the locked
+                        checklist decision, the theme-token change, the
+                        navigation restructuring, and the jargon-removal/
+                        branding fixes), CHANGELOG.md (new entry), and
+                        PROJECT-STATUS.md updated this round.
 Last Updated Timestamp  2026-08-11
 ==================================================
 ```

@@ -7,6 +7,74 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-11 — `style(ui): system-wide UI/UX cleanup pass — 12-point founder checklist, no functionality change`
+
+Third and final step of the founder's 2026-08-10 post-item-13 strategic pivot (Backup Engine →
+security audit → **UI/UX cleanup**). Founder gave a 12-point checklist (white/cream theme, branding
+consistency, mobile responsive, simple nav, remove unnecessary UI, plain-language labels, one primary
+action per page/dialog, more whitespace, no enterprise-style charts/animations, an easy-to-follow
+Client→Deal→Invoice→Payment workflow, one visual language across Reports/Expenses/Budgets/
+Subscriptions, consistent branding in print/export) with a hard constraint: no functionality change,
+cosmetic/structural only. A 4-agent parallel read-only audit ran first against all ~40 page files plus
+shared components, each producing concrete file:line findings — the same "research before touching
+many files" discipline this project applies to backend rounds, used here because of the sheer blast
+radius. See [`DECISIONS.md`](DECISIONS.md)'s 2026-08-11 entries for the full locked decisions.
+
+**Theme:** `index.css`'s light-mode surface tokens (`background`/`card`/`popover`/`secondary`/
+`muted`/`accent`/`border`/`input`) moved from true-neutral white/gray to a low-saturation warm cream
+hue — still reads as "white," not beige. Dark mode, text ink, and the brand accent are untouched.
+`docs/DESIGN-SYSTEM.md` updated to match.
+
+**Navigation:** `app-shell.tsx`'s single-row, 16-link, horizontally-scrolling nav (confirmed by the
+audit to be a non-discoverable scroll strip on a 375px phone) replaced with a left sidebar grouped
+into Ledger/Business/Insights sections with icons, the exact same link markup always mounted in the
+DOM and only repositioned via CSS transform for a mobile off-canvas drawer (hamburger + backdrop) —
+no separate desktop/mobile copy to keep in sync. `Button`/`Input`/`Select` default sizes bumped to
+the Design System's own already-documented 44×44px touch-target minimum, previously unmet by every
+primitive (`sm` stays intentionally compact for dense table-row actions).
+
+**Consistency fixes (audit-driven, ~20 files):** four stray `CardTitle className="text-base"`
+overrides removed (restoring the documented `text-lg` default); `subscription-detail-page.tsx`'s
+Archive button changed from `destructive` to `outline` to match the identical action on Assets/
+Budgets; `flex-wrap` added to three list-page headers (Budgets/Subscriptions/Assets) that were the
+only ones missing it; two non-responsive `grid-cols-2` layouts on the Reconciliation import form
+fixed to collapse on mobile; Reconciliation Workspace's raw truncated journal-line-ID button labels
+replaced with plain "option 1/2" ordinals, and two over-long explanatory button labels shortened with
+the explanation moved to helper text.
+
+**Plain language (checklist point 6):** every internal business-rule code (`(BR-10)`, `(BR-05)`,
+`(BR-15)`, `(BR-19)`, `(DL-01 soft-delete)`) and architecture citation (`Architecture §14.1 — Client
+Due.`, `§14.2 — Vendor Due.`) removed from founder-facing dialog/confirmation text across the app;
+a client's raw UUID no longer shown on its own detail page or Edit Profile dialog; three toasts that
+echoed raw internal enum values (`REVENUE`/`EXPENSE`) simplified to "Posted to the ledger."; four
+"Journal Entry" table column headers (jargon a non-technical founder wouldn't recognize) renamed to
+"Details."
+
+**Branding (checklist point 12):** `BrandLogo` was found to only actually be wired into the App Shell
+and Login despite its own doc comment claiming universal coverage, and its light/dark selection never
+actually forced light-mode for print as claimed. Fixed with a CSS `print:` pair (works even when the
+component is off-screen at print time) and wired into `invoice-print-view.tsx` (replacing a
+hand-duplicated `<img>`) and all 5 report pages' (P&L, Trial Balance, VAT Summary, Reconciliation
+Report, Founder Equity) print headers, which previously carried no Nimikh branding at all.
+
+**Tests:** 6 test files needed a `useTheme` mock added (the same pattern `login-page.test.tsx`/
+`app-shell.test.tsx` already established) once `BrandLogo` was wired into pages that hadn't needed a
+`ThemeProvider` context before; one Reconciliation Workspace test updated for the new ordinal button
+label. 377/377 frontend tests passing, typecheck and lint clean. No backend changes, no migration —
+this round touched `apps/web` only.
+
+**Live-verified 2026-08-11** in a real authenticated browser session (the same hand-minted
+`RefreshToken` technique, never a password): confirmed the cream theme renders correctly in light
+mode and dark mode is unaffected; confirmed the new sidebar renders grouped/icon'd on desktop and
+correctly collapses to a hamburger-triggered off-canvas drawer at 375px (open/close both exercised);
+confirmed a jargon-fixed dialog ("Add a client so you can start invoicing them." — no more
+`Architecture §14.1`) renders correctly with real data; confirmed a report page's print header stays
+correctly hidden on-screen. No console errors traced to this round's changes (observed 429s/WS
+reconnects were artifacts of rapid manual testing, not application bugs). Test refresh token revoked
+after verification.
+
+---
+
 ## [Unreleased] — 2026-08-11 — `fix(security): full-system security & integrity audit — fix all CRITICAL/IMPORTANT findings`
 
 Second step of the founder's 2026-08-10 post-item-13 strategic pivot (Backup Engine → **full-system

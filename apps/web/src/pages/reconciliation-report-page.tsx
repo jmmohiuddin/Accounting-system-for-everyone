@@ -6,6 +6,7 @@ import {
   useReopenReconciliation,
 } from '@/query';
 import { ApiError } from '@/api';
+import { BrandLogo } from '@/components/brand/brand-logo.js';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
@@ -34,6 +35,9 @@ export function ReconciliationReportPage() {
 
   return (
     <div className="space-y-6 p-6 print:p-0">
+      <div className="hidden items-center justify-between border-b border-black pb-4 print:mb-4 print:flex">
+        <BrandLogo variant="full" className="h-8 w-auto" />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Reconciliation Report</h1>
@@ -86,7 +90,7 @@ export function ReconciliationReportPage() {
         {report && (
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Summary</CardTitle>
+              <CardTitle>Summary</CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">

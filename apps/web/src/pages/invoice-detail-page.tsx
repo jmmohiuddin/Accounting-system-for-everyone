@@ -85,7 +85,7 @@ export function InvoiceDetailPage() {
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Issued {new Date(invoice.issueDate).toLocaleDateString()} — due{' '}
-                  {new Date(invoice.dueDate).toLocaleDateString()} (BR-10)
+                  {new Date(invoice.dueDate).toLocaleDateString()}
                   {deal.data && (
                     <>
                       {' · '}
@@ -181,7 +181,7 @@ export function InvoiceDetailPage() {
                       <TableHead>Amount</TableHead>
                       <TableHead>Method</TableHead>
                       <TableHead>Note</TableHead>
-                      <TableHead>Journal Entry</TableHead>
+                      <TableHead>Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -235,7 +235,7 @@ export function InvoiceDetailPage() {
             title="Archive this invoice?"
             description={
               `${invoice.invoiceNumber} will no longer appear as active Client Due, but every ` +
-              'past line and receipt stays exactly as it is, permanently (DL-01 soft-delete).' +
+              'past line and receipt stays exactly as it is, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

@@ -1164,6 +1164,46 @@ Typecheck and lint clean across `apps/api` and `apps/web`.
 
 ---
 
+## UI/UX Cleanup Pass (2026-08-11) — ✅ DONE
+
+Not a numbered roadmap item — the third and final step of the founder's 2026-08-10 post-item-13
+strategic pivot (Backup Engine → full-system security/integrity audit → **UI/UX cleanup**), run once
+the audit's fixes landed. Founder gave a 12-point checklist (white/cream theme, branding consistency,
+mobile responsive, simple navigation, remove unnecessary UI/fields/buttons, plain-language labels,
+exactly one primary action per page/dialog, more whitespace/clean typography, no unnecessary charts/
+animations/enterprise-style UI, an easy-to-follow Client→Deal→Invoice→Payment workflow, one visual
+language across Reports/Expenses/Budgets/Subscriptions, consistent branding in invoice/print/export)
+with a binding constraint: **no functionality change, cosmetic/structural only.** A 4-agent parallel
+read-only audit ran first across all ~40 page files plus shared components before any edit, producing
+concrete file:line findings. See [`DECISIONS.md`](DECISIONS.md)'s 2026-08-11 entries for the full
+locked decisions and [`CHANGELOG.md`](CHANGELOG.md) for the complete outcome.
+
+**Delivered:** light-mode theme tokens warmed from true-neutral white/gray to a soft cream (dark
+mode/text ink/brand accent untouched); the 16-link flat top nav replaced with a grouped left sidebar
+(desktop) that becomes a hamburger-triggered off-canvas drawer (mobile), the identical link markup
+shared between both rather than duplicated; `Button`/`Input`/`Select` bumped to the Design System's
+own already-documented 44×44px touch-target minimum; ~20 files' worth of audit-driven consistency
+fixes (stray `CardTitle` size overrides, an inconsistent Archive-button color, missing responsive
+breakpoints, raw internal IDs used as button labels); every internal business-rule code (`BR-10`,
+`BR-05`, `BR-15`, `BR-19`, `DL-01`) and architecture citation removed from founder-facing text;
+`BrandLogo` (previously wired into only Login/App Shell despite its own doc comment) fixed and wired
+into the Invoice print view and all 5 report pages' print headers, which previously had no Nimikh
+branding at all.
+
+**Explicitly not touched:** any business logic, API contract, database schema, or backend code —
+this round is `apps/web` only, confirmed via a clean `git status` scope check. No new npm dependency.
+
+**Verification:** 377/377 frontend tests passing (6 files needed a `useTheme` mock added once
+`BrandLogo` reached pages that hadn't needed a `ThemeProvider` context before — the same pattern
+`login-page.test.tsx`/`app-shell.test.tsx` already used), typecheck and lint clean. No backend tests
+affected — no backend files changed. Live-verified 2026-08-11 in a real authenticated browser
+session: cream theme confirmed in light mode, dark mode confirmed unaffected; the new sidebar
+confirmed grouped/icon'd on desktop and correctly collapsing to a working open/close mobile drawer at
+375px; a jargon-fixed dialog confirmed rendering plain-language copy with real data; a report page's
+print-only branding header confirmed correctly hidden on-screen.
+
+---
+
 ## Recommended Optimal Sequence
 
 Combining tier priority with the dependency notes above (a founder-adjustable starting point, not

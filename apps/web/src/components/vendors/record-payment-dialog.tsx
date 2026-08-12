@@ -53,7 +53,7 @@ export function RecordPaymentDialog({
       { amount, moneyAccountId },
       {
         onSuccess: () => {
-          notify.notifySuccess('Payment recorded', `Posted through the ledger as EXPENSE.`);
+          notify.notifySuccess('Payment recorded', 'Posted to the ledger.');
           reset();
           onOpenChange(false);
         },
@@ -75,7 +75,7 @@ export function RecordPaymentDialog({
             <DialogTitle>Record a Payment</DialogTitle>
             <DialogDescription>
               Outstanding balance: {outstandingAmount}. Posts a real journal entry immediately and
-              may be rejected if the Money Location doesn't hold enough (BR-19).
+              may be rejected if the Money Location doesn't hold enough.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

@@ -126,7 +126,7 @@ export function CreateInvoiceDialog({
           <DialogHeader>
             <DialogTitle>New Invoice</DialogTitle>
             <DialogDescription>
-              Due 15 days from issue (BR-10). The invoice number is assigned automatically (BR-05).
+              Due 15 days from issue. The invoice number is assigned automatically.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -217,7 +217,7 @@ export function CreateInvoiceDialog({
                   checked={vatExempt}
                   onChange={(e) => setVatExempt(e.target.checked)}
                 />
-                VAT exempt (BR-15)
+                VAT exempt
               </label>
               {vatExempt && (
                 <Input

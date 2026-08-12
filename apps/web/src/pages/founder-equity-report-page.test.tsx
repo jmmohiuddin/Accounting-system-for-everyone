@@ -17,6 +17,12 @@ vi.mock('@/api', async () => {
 const { downloadCsvMock } = vi.hoisted(() => ({ downloadCsvMock: vi.fn() }));
 vi.mock('@/lib/csv-export.js', () => ({ downloadCsv: downloadCsvMock }));
 
+const { useThemeMock } = vi.hoisted(() => ({ useThemeMock: vi.fn() }));
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
+
 function statement(overrides: Partial<FounderEquityStatementDto> = {}): FounderEquityStatementDto {
   return {
     founderId: 'f1',
@@ -38,6 +44,7 @@ function statement(overrides: Partial<FounderEquityStatementDto> = {}): FounderE
 }
 
 function renderPage(founderId = 'f1') {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

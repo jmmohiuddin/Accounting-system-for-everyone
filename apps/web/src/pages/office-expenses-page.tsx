@@ -84,7 +84,7 @@ export function OfficeExpensesPage() {
                 <TableHead>Description</TableHead>
                 <TableHead>Amount</TableHead>
                 <TableHead>Responsible</TableHead>
-                <TableHead>Journal Entry</TableHead>
+                <TableHead>Details</TableHead>
                 <TableHead className="text-right">Documents</TableHead>
               </TableRow>
             </TableHeader>

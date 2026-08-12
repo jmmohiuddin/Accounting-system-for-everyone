@@ -1,4 +1,5 @@
 import type { ClientDto, DealDto, InvoiceWithDetailsDto } from '@nfos/shared';
+import { BrandLogo } from '@/components/brand/brand-logo.js';
 import { formatMoney } from '@/lib/format-money.js';
 
 export interface InvoicePrintViewProps {
@@ -21,7 +22,7 @@ export function InvoicePrintView({ invoice, client, deal }: InvoicePrintViewProp
   return (
     <div className="hidden print:block">
       <div className="flex items-start justify-between border-b border-black pb-4">
-        <img src="/brand/logo-light.svg" alt="Nimikh" className="h-10 w-auto" />
+        <BrandLogo variant="full" className="h-10 w-auto" />
         <div className="text-right">
           <h1 className="text-2xl font-semibold">Invoice</h1>
           <p className="text-sm">{invoice.invoiceNumber}</p>
@@ -65,7 +66,7 @@ export function InvoicePrintView({ invoice, client, deal }: InvoicePrintViewProp
         </thead>
         <tbody>
           {invoice.lines.map((line) => (
-            <tr key={line.id} className="border-b border-gray-300">
+            <tr key={line.id} className="border-b border-black">
               <td className="py-2">{line.description}</td>
               <td className="py-2 text-right">{line.quantity ?? '—'}</td>
               <td className="py-2 text-right">

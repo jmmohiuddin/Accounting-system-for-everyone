@@ -23,6 +23,12 @@ vi.mock('@/api', async () => {
   };
 });
 
+const { useThemeMock } = vi.hoisted(() => ({ useThemeMock: vi.fn() }));
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
+
 function report(overrides: Partial<ReconciliationReportDto> = {}): ReconciliationReportDto {
   return {
     id: 'report-1',
@@ -64,6 +70,7 @@ function workspace(): ReconciliationWorkspaceDto {
 }
 
 function renderPage() {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

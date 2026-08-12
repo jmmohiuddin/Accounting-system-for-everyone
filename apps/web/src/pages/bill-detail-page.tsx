@@ -139,7 +139,7 @@ export function BillDetailPage() {
                     <TableRow>
                       <TableHead>Date</TableHead>
                       <TableHead>Amount</TableHead>
-                      <TableHead>Journal Entry</TableHead>
+                      <TableHead>Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -184,7 +184,7 @@ export function BillDetailPage() {
             title="Archive this bill?"
             description={
               `${bill.billNumber} will no longer appear as active Vendor Due, but every past ` +
-              'line and payment stays exactly as it is, permanently (DL-01 soft-delete).' +
+              'line and payment stays exactly as it is, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

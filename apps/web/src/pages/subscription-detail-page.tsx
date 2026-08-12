@@ -94,11 +94,7 @@ export function SubscriptionDetailPage() {
                   </Button>
                 )}
                 {!subscription.archivedAt && (
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => setArchiveConfirmOpen(true)}
-                  >
+                  <Button variant="outline" size="sm" onClick={() => setArchiveConfirmOpen(true)}>
                     <Archive className="mr-1.5 h-4 w-4" aria-hidden="true" />
                     Archive
                   </Button>
@@ -127,7 +123,7 @@ export function SubscriptionDetailPage() {
                     <TableRow>
                       <TableHead>Period</TableHead>
                       <TableHead>Amount</TableHead>
-                      <TableHead>Journal Entry</TableHead>
+                      <TableHead>Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -171,7 +167,7 @@ export function SubscriptionDetailPage() {
             title="Archive this subscription?"
             description={
               `${subscription.name} will no longer appear in the active register, but its ` +
-              'renewal history stays exactly as it is, permanently (DL-01 soft-delete).' +
+              'renewal history stays exactly as it is, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

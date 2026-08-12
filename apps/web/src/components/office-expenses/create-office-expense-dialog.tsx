@@ -59,7 +59,7 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
       },
       {
         onSuccess: () => {
-          notify.notifySuccess('Office expense recorded', 'Posted through the ledger as EXPENSE.');
+          notify.notifySuccess('Office expense recorded', 'Posted to the ledger.');
           reset();
           onOpenChange(false);
         },

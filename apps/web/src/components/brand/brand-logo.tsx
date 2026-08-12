@@ -1,4 +1,5 @@
 import { useTheme } from '@/providers';
+import { cn } from '@/lib/utils.js';
 
 export interface BrandLogoProps {
   /** 'mark' = icon only (compact spaces like the App Shell rail). 'full' =
@@ -35,6 +36,24 @@ export function BrandLogo({ variant = 'full', className }: BrandLogoProps) {
     );
   }
 
-  const src = resolvedTheme === 'dark' ? '/brand/logo-dark.svg' : '/brand/logo-light.svg';
-  return <img src={src} alt="Nimikh — Founder Financial OS" className={className} />;
+  // Print is always on white paper regardless of the app's on-screen
+  // theme — the screen-appropriate logo is hidden when printing, and a
+  // light-variant logo (hidden on screen) is forced to show instead, via
+  // CSS print media rules rather than JS, so it works even if this
+  // component is off-screen at the moment `window.print()` fires.
+  const screenSrc = resolvedTheme === 'dark' ? '/brand/logo-dark.svg' : '/brand/logo-light.svg';
+  return (
+    <>
+      <img
+        src={screenSrc}
+        alt="Nimikh — Founder Financial OS"
+        className={cn(className, 'print:hidden')}
+      />
+      <img
+        src="/brand/logo-light.svg"
+        alt="Nimikh — Founder Financial OS"
+        className={cn(className, 'hidden print:block')}
+      />
+    </>
+  );
 }

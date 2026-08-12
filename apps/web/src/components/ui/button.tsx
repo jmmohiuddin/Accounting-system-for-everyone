@@ -24,10 +24,13 @@ const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-10 px-4 py-2',
+        // 44px (Design System §14's own touch-target minimum) for the
+        // sizes used as standalone/primary actions; `sm` stays compact
+        // and intentionally smaller for dense in-row table actions.
+        default: 'h-11 px-4 py-2',
         sm: 'h-9 rounded-md px-3',
         lg: 'h-11 rounded-md px-8',
-        icon: 'h-10 w-10',
+        icon: 'h-11 w-11',
       },
     },
     defaultVariants: {

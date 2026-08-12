@@ -15,6 +15,12 @@ vi.mock('@/api', async () => {
 const { downloadCsvMock } = vi.hoisted(() => ({ downloadCsvMock: vi.fn() }));
 vi.mock('@/lib/csv-export.js', () => ({ downloadCsv: downloadCsvMock }));
 
+const { useThemeMock } = vi.hoisted(() => ({ useThemeMock: vi.fn() }));
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
+
 function report(overrides: Partial<TrialBalanceDto> = {}): TrialBalanceDto {
   return {
     asOf: '2026-01-15T10:00:00.000Z',
@@ -42,6 +48,7 @@ function report(overrides: Partial<TrialBalanceDto> = {}): TrialBalanceDto {
 }
 
 function renderPage() {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

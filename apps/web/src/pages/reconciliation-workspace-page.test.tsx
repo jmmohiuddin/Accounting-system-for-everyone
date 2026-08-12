@@ -137,7 +137,7 @@ describe('ReconciliationWorkspacePage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Ambiguous match')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: /Confirm jline-1/ }));
+    await user.click(screen.getByRole('button', { name: 'Confirm option 1' }));
 
     await waitFor(() => expect(confirmAmbiguousMatchMock).toHaveBeenCalledWith('match-1'));
   });

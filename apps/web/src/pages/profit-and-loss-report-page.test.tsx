@@ -13,6 +13,12 @@ vi.mock('@/api', async () => {
   return { ...actual, reportsApi: { getProfitAndLoss: getProfitAndLossMock } };
 });
 
+const { useThemeMock } = vi.hoisted(() => ({ useThemeMock: vi.fn() }));
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
+
 const { downloadCsvMock } = vi.hoisted(() => ({ downloadCsvMock: vi.fn() }));
 vi.mock('@/lib/csv-export.js', () => ({ downloadCsv: downloadCsvMock }));
 
@@ -35,6 +41,7 @@ function report(overrides: Partial<ProfitAndLossDto> = {}): ProfitAndLossDto {
 }
 
 function renderPage() {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

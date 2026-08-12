@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Download, Printer, UserCircle } from 'lucide-react';
 import type { FounderEquityStatementLineDto } from '@nfos/shared';
 import { useFounderEquityStatement } from '@/query';
+import { BrandLogo } from '@/components/brand/brand-logo.js';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
@@ -107,6 +108,9 @@ export function FounderEquityReportPage() {
 
   return (
     <div className="space-y-6 p-6 print:p-0">
+      <div className="hidden items-center justify-between border-b border-black pb-4 print:mb-4 print:flex">
+        <BrandLogo variant="full" className="h-8 w-auto" />
+      </div>
       <Button asChild variant="ghost" size="sm" className="-ml-2 print:hidden">
         <Link to="/reports">
           <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />

@@ -7,42 +7,46 @@
  * `hsl(var(--x))` composition works).
  *
  * Per the Development Specification's "Branding & Visual Identity (Mandatory)"
- * rule: every value below is derived directly from the official Nimikh logo
- * source files in /brand (see brand/README.md) — a true neutral black/white/
- * gray scale matching the mark's ink, plus exactly one brand accent color
- * (--brand-accent, the logo's terracotta dot, #D85A30). Nothing here is an
- * invented palette; Phase 5's UI polish pass tunes spacing/typography against
- * the Apple/Notion/Linear/Stripe/Arc design bar, but these color values are
- * fixed by the logo and should not drift from it.
+ * rule, text ink and the brand accent are derived directly from the official
+ * Nimikh logo source files in /brand (see brand/README.md) and never change.
+ * Light-mode surfaces (background/card/popover/secondary/muted/accent/border)
+ * were warmed from a true-neutral white/gray scale to a soft white/cream
+ * scale per the founder's UI/UX cleanup decision (2026-08-11) — a low-
+ * saturation warm hue (30, the same family as the brand accent's terracotta)
+ * at very high lightness, never a saturated "beige," so it still reads as
+ * "white" at a glance while feeling warmer than stark white. Text/ink and
+ * dark mode are untouched: this is a light-mode surface change only, and the
+ * near-black foreground already has excellent contrast against a warm-white
+ * background exactly as it did against pure white.
  */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 4%; /* brand ink, #0b0b0b */
+    --background: 30 25% 97%; /* soft cream, not pure white */
+    --foreground: 0 0% 4%; /* brand ink, #0b0b0b — unchanged */
 
-    --card: 0 0% 100%;
+    --card: 30 20% 99%; /* slightly lighter than the page background, for gentle elevation */
     --card-foreground: 0 0% 4%;
 
-    --popover: 0 0% 100%;
+    --popover: 30 20% 99%;
     --popover-foreground: 0 0% 4%;
 
     --primary: 0 0% 4%; /* brand ink */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 0 0% 96%;
+    --secondary: 30 18% 93%;
     --secondary-foreground: 0 0% 4%;
 
-    --muted: 0 0% 96%;
+    --muted: 30 18% 93%;
     --muted-foreground: 0 0% 40%; /* matches logo tagline gray #666666 */
 
-    --accent: 0 0% 96%;
+    --accent: 30 18% 93%;
     --accent-foreground: 0 0% 4%;
 
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 0 0% 90%;
-    --input: 0 0% 90%;
+    --border: 30 15% 88%;
+    --input: 30 15% 88%;
     --ring: 0 0% 4%;
 
     --radius: 0.5rem;

@@ -7,14 +7,18 @@ import type { ClientDto, InvoiceWithDetailsDto, MoneyAccountDto } from '@nfos/sh
 import { NotificationProvider } from '@/providers';
 import { InvoiceDetailPage } from './invoice-detail-page.js';
 
-const { getInvoiceMock, recordReceiptMock, listMoneyAccountsMock, getClientMock } = vi.hoisted(
-  () => ({
+const { getInvoiceMock, recordReceiptMock, listMoneyAccountsMock, getClientMock, useThemeMock } =
+  vi.hoisted(() => ({
     getInvoiceMock: vi.fn(),
     recordReceiptMock: vi.fn(),
     listMoneyAccountsMock: vi.fn(),
     getClientMock: vi.fn(),
-  }),
-);
+    useThemeMock: vi.fn(),
+  }));
+vi.mock('@/providers', async () => {
+  const actual = await vi.importActual<typeof import('@/providers')>('@/providers');
+  return { ...actual, useTheme: useThemeMock };
+});
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
@@ -89,6 +93,7 @@ function moneyAccount(): MoneyAccountDto {
 }
 
 function renderPage() {
+  useThemeMock.mockReturnValue({ resolvedTheme: 'light', setTheme: vi.fn() });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>

@@ -141,7 +141,7 @@ export function JournalDetailPage() {
 
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Ledger Lines</CardTitle>
+                <CardTitle>Ledger Lines</CardTitle>
               </CardHeader>
               <CardContent className="px-0 sm:px-6">
                 <JournalLinesTable lines={entry.lines} />
@@ -160,7 +160,7 @@ export function JournalDetailPage() {
         title="Reverse this entry?"
         description={
           (entry
-            ? `This posts a new REVERSAL entry that exactly cancels ${entry.referenceNumber}. The original entry is never edited or deleted (BR-02) — this is permanent and cannot itself be undone.`
+            ? `This posts a new reversal entry that exactly cancels ${entry.referenceNumber}. The original entry is never edited or deleted — this is permanent and cannot itself be undone.`
             : '') +
           (reverseMutation.isError
             ? ` ${

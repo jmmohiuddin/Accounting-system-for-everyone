@@ -30,18 +30,19 @@ Two categories only. Do not introduce a third.
 
 ### 2.1 Neutral scale (structure, text, surfaces)
 
-True neutral (0% saturation) black → white, matching the logo's own ink exactly — no bluish or
-warm tint anywhere, because the logo has none.
+Text ink is true neutral (0% saturation) black → white, matching the logo's own ink exactly.
+Light-mode surfaces are a soft white/cream — a low-saturation warm hue, never a saturated
+"beige" — per the founder's UI/UX cleanup decision (2026-08-11); dark mode stays true neutral.
 
-| Token                            | Light mode       | Dark mode       | Use                                                    |
-| -------------------------------- | ---------------- | --------------- | ------------------------------------------------------ |
-| `background`                     | `hsl(0 0% 100%)` | `hsl(0 0% 4%)`  | Page background                                        |
-| `foreground`                     | `hsl(0 0% 4%)`   | `hsl(0 0% 98%)` | Primary text                                           |
-| `card`                           | `hsl(0 0% 100%)` | `hsl(0 0% 7%)`  | Card/panel surface                                     |
-| `primary`                        | `hsl(0 0% 4%)`   | `hsl(0 0% 98%)` | Primary button fill, key ink                           |
-| `secondary` / `muted` / `accent` | `hsl(0 0% 96%)`  | `hsl(0 0% 15%)` | Subtle surfaces, hover states                          |
-| `muted-foreground`               | `hsl(0 0% 40%)`  | `hsl(0 0% 60%)` | Secondary text — matches the logo tagline gray exactly |
-| `border` / `input`               | `hsl(0 0% 90%)`  | `hsl(0 0% 15%)` | Dividers, input borders                                |
+| Token                            | Light mode        | Dark mode       | Use                                                            |
+| -------------------------------- | ----------------- | --------------- | -------------------------------------------------------------- |
+| `background`                     | `hsl(30 25% 97%)` | `hsl(0 0% 4%)`  | Page background — soft cream, not pure white                   |
+| `foreground`                     | `hsl(0 0% 4%)`    | `hsl(0 0% 98%)` | Primary text                                                   |
+| `card`                           | `hsl(30 20% 99%)` | `hsl(0 0% 7%)`  | Card/panel surface — slightly lighter than the page background |
+| `primary`                        | `hsl(0 0% 4%)`    | `hsl(0 0% 98%)` | Primary button fill, key ink                                   |
+| `secondary` / `muted` / `accent` | `hsl(30 18% 93%)` | `hsl(0 0% 15%)` | Subtle surfaces, hover states                                  |
+| `muted-foreground`               | `hsl(0 0% 40%)`   | `hsl(0 0% 60%)` | Secondary text — matches the logo tagline gray exactly         |
+| `border` / `input`               | `hsl(30 15% 88%)` | `hsl(0 0% 15%)` | Dividers, input borders                                        |
 
 ### 2.2 Brand accent — exactly one
 
@@ -228,8 +229,9 @@ When the accountant export pack and report PDFs are built:
 
 ## Change Log
 
-| Date       | Change                                                                                                                                                                                          |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-07-16 | Initial version. Brand-derived color palette, system-ui typography, lucide-react icon rules, and the first 14 components (10 primitives + 4 composites) documented against the actual codebase. |
-| 2026-07-18 | Phase 1E Frontend Foundation: added Toast (primitive) and Query Boundary (composite) — 11 primitives + 5 composites.                                                                            |
-| 2026-07-18 | Journal Workspace (Phase 2 Module 2): added Select and Textarea (primitives) and Cursor Pagination (composite) — 13 primitives + 6 composites.                                                  |
+| Date       | Change                                                                                                                                                                                                                                                                   |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 2026-07-16 | Initial version. Brand-derived color palette, system-ui typography, lucide-react icon rules, and the first 14 components (10 primitives + 4 composites) documented against the actual codebase.                                                                          |
+| 2026-07-18 | Phase 1E Frontend Foundation: added Toast (primitive) and Query Boundary (composite) — 11 primitives + 5 composites.                                                                                                                                                     |
+| 2026-07-18 | Journal Workspace (Phase 2 Module 2): added Select and Textarea (primitives) and Cursor Pagination (composite) — 13 primitives + 6 composites.                                                                                                                           |
+| 2026-08-11 | UI/UX cleanup pass (founder decision): light-mode surface tokens (`background`/`card`/`popover`/`secondary`/`muted`/`accent`/`border`/`input`) warmed from true-neutral white/gray to a soft white/cream scale. Text ink, dark mode, and the brand accent are unchanged. |

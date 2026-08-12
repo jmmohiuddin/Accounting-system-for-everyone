@@ -86,9 +86,6 @@ export function ClientDetailPage() {
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {client.companyName ?? 'No company name on file'}
-                  {client.id && (
-                    <span className="ml-2 text-xs text-muted-foreground">ID: {client.id}</span>
-                  )}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   {[client.phone, client.email, client.address].filter(Boolean).join(' · ') ||
@@ -224,7 +221,7 @@ export function ClientDetailPage() {
             title="Archive this client?"
             description={
               `${client.name} will no longer appear as a pick for new deals, but every past deal, ` +
-              'invoice, and receipt stays exactly as it is, permanently (DL-01 soft-delete).' +
+              'invoice, and receipt stays exactly as it is, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

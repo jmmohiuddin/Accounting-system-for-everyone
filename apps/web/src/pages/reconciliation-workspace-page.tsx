@@ -250,8 +250,7 @@ function MatchGroupCard({
             )}
             {!statementLine && (
               <p className="mt-1 text-sm text-muted-foreground">
-                Ledger entry with no matching statement line (journal line{' '}
-                {first.journalLineId?.slice(0, 8)})
+                Ledger entry with no matching statement line
               </p>
             )}
           </div>
@@ -287,7 +286,7 @@ function MatchGroupActions({
   if (matchType === 'AMBIGUOUS') {
     return (
       <div className="flex flex-wrap gap-2">
-        {group.map((candidate) => (
+        {group.map((candidate, index) => (
           <Button
             key={candidate.id}
             size="sm"
@@ -295,7 +294,7 @@ function MatchGroupActions({
             disabled={confirmMutation.isPending}
             onClick={() => confirmMutation.mutate(candidate.id)}
           >
-            Confirm {candidate.journalLineId?.slice(0, 8)}
+            Confirm option {index + 1}
           </Button>
         ))}
       </div>
@@ -304,18 +303,23 @@ function MatchGroupActions({
 
   if (matchType === 'DUPLICATE_CANDIDATE') {
     return (
-      <div className="flex flex-wrap gap-2">
-        {group.map((candidate) => (
-          <Button
-            key={candidate.id}
-            size="sm"
-            variant="destructive"
-            disabled={resolveDuplicateMutation.isPending}
-            onClick={() => resolveDuplicateMutation.mutate(candidate.id)}
-          >
-            This one is the duplicate — reverse it
-          </Button>
-        ))}
+      <div className="flex flex-col gap-1.5">
+        <p className="text-xs text-muted-foreground">
+          Pick the one that's the duplicate — it will be reversed.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {group.map((candidate, index) => (
+            <Button
+              key={candidate.id}
+              size="sm"
+              variant="destructive"
+              disabled={resolveDuplicateMutation.isPending}
+              onClick={() => resolveDuplicateMutation.mutate(candidate.id)}
+            >
+              Mark option {index + 1} as duplicate
+            </Button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -344,8 +348,11 @@ function MatchGroupActions({
           disabled={!notes.trim() || investigateMutation.isPending}
           onClick={() => investigateMutation.mutate({ matchId: group[0]!.id, notes })}
         >
-          Record finding — no ledger action is ever taken here
+          Record finding
         </Button>
+        <p className="text-xs text-muted-foreground">
+          This only saves your note — no ledger entry is created.
+        </p>
       </div>
     );
   }

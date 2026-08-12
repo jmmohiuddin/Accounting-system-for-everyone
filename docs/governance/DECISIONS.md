@@ -1427,6 +1427,76 @@ inventing a new composition technique — the same review that found the bug als
 already had a template to follow.
 **Date:** 2026-08-11
 
+### UI/UX Cleanup Pass: 12-point founder checklist, cosmetic/structural only, no functionality change
+
+**Decision:** Founder gave a concrete 12-point checklist for a system-wide UI/UX pass (third step of
+the 2026-08-10 pivot: Backup Engine → security audit → **UI/UX cleanup**): white/cream primary theme;
+consistent Nimikh branding; mobile responsive; simple navigation; remove unnecessary UI/fields/
+buttons; plain-language labels; exactly one primary action per page/dialog; more whitespace/clean
+typography; no unnecessary charts/animations/enterprise-style UI; an easy-to-follow Client → Deal →
+Invoice → Payment workflow; the same visual language across Reports/Expenses/Budgets/Subscriptions;
+consistent branding in invoice/print/export output — with the explicit, binding constraint "existing
+functionality must not change, only make the UI/UX simple, clean, and user-friendly."
+**Reason:** Founder's own instruction, framed as the last of the three post-item-13 hardening steps
+before any further feature work is considered.
+**Date:** 2026-08-11
+
+### UI/UX Cleanup: light-mode surfaces warmed to cream; a 4-agent audit pass before touching ~40 page files
+
+**Decision:** Ran a 4-way parallel read-only audit (ledger/accounting pages; Client→Deal→Invoice→
+Payment workflow; Reports/Budgets/Subscriptions/Assets; shared components/app-shell/branding/mobile)
+before making any change, each producing concrete file:line findings against the founder's 12-point
+checklist — the same "research before touching many files" discipline this project uses for backend
+rounds, applied here because the blast radius (~40 page files) was too large to safely improvise.
+`index.css`'s light-mode tokens (`background`/`card`/`popover`/`secondary`/`muted`/`accent`/`border`/
+`input`) moved from true-neutral white/gray (`hsl(0 0% ...)`) to a low-saturation warm hue (`hsl(30
+...)`) at very high lightness — still reads as "white" at a glance, not a saturated beige. Dark mode,
+text ink, and the brand accent are unchanged; card surfaces are kept slightly lighter than the page
+background for gentle elevation, mirroring how they related to each other before.
+**Reason:** The prior palette was explicitly documented as "fixed by the logo and should not drift
+from it" — the founder's own new instruction is the authority that supersedes that prior lock; a
+research pass first, given the scope, avoided the previously-documented rationale becoming a trap
+where dozens of files got touched, missed, or double-touched without a clear before/after inventory.
+**Date:** 2026-08-11
+
+### UI/UX Cleanup: 16-link flat top nav replaced with a grouped left sidebar (desktop) / off-canvas drawer (mobile)
+
+**Decision:** `app-shell.tsx`'s single-row, 16-link, `overflow-x-auto` horizontal nav (confirmed by
+the audit to be a non-discoverable horizontal-scroll strip at 375px, with no scroll affordance) was
+replaced with a left sidebar grouped into unlabeled root ("Dashboard"), "Ledger," "Business," and
+"Insights" sections, each link carrying a small `lucide-react` icon. The exact same nav markup is
+always mounted in the DOM (never conditionally rendered) — only its position is toggled via a CSS
+transform — so mobile becomes an off-canvas drawer (hamburger toggle, backdrop, close button) sharing
+the identical link set rather than a second copy to keep in sync. `Button`/`Input`/`Select` default
+sizes were also bumped to the Design System's own already-documented-but-unmet 44×44px touch-target
+minimum (`sm` stays a deliberately smaller compact variant for dense in-row table actions).
+**Reason:** No amount of regrouping could make 16 text links "simple" in one horizontal row; a left
+sidebar was the established reference (Stripe/Linear/Notion, already cited in this project's own
+prior UI/UX guidance) and solves the mobile requirement structurally rather than as an afterthought.
+**Date:** 2026-08-11
+
+### UI/UX Cleanup: internal codes and IDs removed from founder-facing text; branding wired into print output
+
+**Decision:** Removed every internal business-rule code (`(BR-10)`, `(BR-05)`, `(BR-15)`, `(BR-19)`,
+`(DL-01 soft-delete)`), architecture citation (`Architecture §14.1 — Client Due.`,
+`§14.2 — Vendor Due.`), and raw internal ID (a client's UUID shown on its own detail page and Edit
+Profile dialog; truncated journal-line-ID fragments used as button labels in the Reconciliation
+Workspace, replaced with plain ordinal "option 1/2" labels since no additional data-fetching was
+in scope) found in founder-facing copy across ~20 files — all pure text edits, no logic touched. A
+few multi-button header rows and one `Archive` button's color (`subscription-detail-page.tsx`, which
+used `destructive` where the identical DL-01 action uses `outline` on Assets/Budgets) were brought in
+line with their siblings. Separately, `BrandLogo` was found to only actually be used in the App Shell
+and Login despite its own doc comment promising universal coverage — its own `useTheme()`-driven
+light/dark selection also didn't actually force light-mode for print as claimed. Fixed `BrandLogo`
+itself (a CSS `print:` pair, not JS, so it works even off-screen at print time) and wired it into
+`invoice-print-view.tsx` (replacing a hand-duplicated `&lt;img&gt;`) and all 5 report pages' print
+headers, which previously had no logo at all.
+**Reason:** Directly answers checklist points 6 (plain language) and 12 (consistent branding in
+print/export) with the lowest-risk class of change available — text and a missing wire-up, not new
+behavior — while the Archive-button and multi-button-row fixes close concrete, agent-verified
+inconsistencies against the majority pattern already established elsewhere in the app.
+**Date:** 2026-08-11
+
 ---
 
 **Last Updated:** 2026-08-11

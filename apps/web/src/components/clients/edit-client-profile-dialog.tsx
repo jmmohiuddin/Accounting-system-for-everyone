@@ -84,7 +84,7 @@ export function EditClientProfileDialog({
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Edit Client Profile</DialogTitle>
-            <DialogDescription>ID {client.id}</DialogDescription>
+            <DialogDescription>Update {client.name}'s contact details.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-1.5">

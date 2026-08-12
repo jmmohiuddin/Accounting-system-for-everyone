@@ -163,7 +163,7 @@ export function VendorDetailPage() {
             title="Archive this vendor?"
             description={
               `${vendor.name} will no longer appear as a pick for new bills, but every past ` +
-              'bill and payment stay exactly as they are, permanently (DL-01 soft-delete).' +
+              'bill and payment stay exactly as they are, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

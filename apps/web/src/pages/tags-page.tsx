@@ -113,8 +113,7 @@ export function TagsPage() {
           title="Archive this tag?"
           description={
             `"${archiveTarget.name}" will no longer appear as a pick for tagging new records, but every ` +
-            'record it is already attached to keeps it, permanently visible in historical search ' +
-            '(DL-01 soft-delete).' +
+            'record it is already attached to keeps it, permanently visible in historical search.' +
             (archiveMutation.isError
               ? ` ${
                   archiveMutation.error instanceof Error

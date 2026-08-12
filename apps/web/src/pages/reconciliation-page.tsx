@@ -59,7 +59,7 @@ function PastReconciliations({ moneyAccountId }: { moneyAccountId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Past reconciliations</CardTitle>
+        <CardTitle>Past reconciliations</CardTitle>
       </CardHeader>
       <CardContent>
         {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
@@ -157,7 +157,7 @@ function ImportStatementCard({ moneyAccountId }: { moneyAccountId: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">Import a statement (CSV)</CardTitle>
+        <CardTitle>Import a statement (CSV)</CardTitle>
       </CardHeader>
       <CardContent>
         <form className="space-y-4" onSubmit={handleSubmit}>
@@ -170,7 +170,7 @@ function ImportStatementCard({ moneyAccountId }: { moneyAccountId: string }) {
               </AlertDescription>
             </Alert>
           )}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="period-start">Period start</Label>
               <Input
@@ -230,7 +230,7 @@ function ImportStatementCard({ moneyAccountId }: { moneyAccountId: string }) {
             <legend className="px-1 text-xs font-medium text-muted-foreground">
               CSV column names (exactly as they appear in the file header)
             </legend>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="col-date">Date column</Label>
                 <Input

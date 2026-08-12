@@ -70,7 +70,7 @@ export function CreateClientDialog({ open, onOpenChange }: CreateClientDialogPro
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>New Client</DialogTitle>
-            <DialogDescription>Architecture §14.1 — Client Due.</DialogDescription>
+            <DialogDescription>Add a client so you can start invoicing them.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-1.5">

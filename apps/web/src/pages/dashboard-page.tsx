@@ -74,7 +74,7 @@ export function DashboardPage() {
             viewAllHref="/clients"
             viewAllLabel="View all clients"
             totalLabel="Total Client Due"
-            overdueTrendLabel="Past 15-day terms (BR-10)"
+            overdueTrendLabel="Past 15-day terms"
             icon={Users}
             report={clientDue.data}
           />

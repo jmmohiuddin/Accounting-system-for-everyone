@@ -55,7 +55,7 @@ export function RecordReceiptDialog({
       { amount, moneyAccountId, method: method || undefined, note: note || undefined },
       {
         onSuccess: () => {
-          notify.notifySuccess('Receipt recorded', `Posted through the ledger as REVENUE.`);
+          notify.notifySuccess('Receipt recorded', 'Posted to the ledger.');
           reset();
           onOpenChange(false);
         },
