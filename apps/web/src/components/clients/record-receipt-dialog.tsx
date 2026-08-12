@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { MoneyAccountSelect } from '@/components/journal/money-account-select.js';
-import { useRecordReceipt } from '@/query';
+import { ProofUpload } from '@/components/documents/proof-upload.js';
+import { useRecordReceipt, useUploadDocument } from '@/query';
 import { useNotify } from '@/providers';
 import { ApiError } from '@/api';
 
@@ -38,7 +39,9 @@ export function RecordReceiptDialog({
   const [moneyAccountId, setMoneyAccountId] = useState('');
   const [method, setMethod] = useState('');
   const [note, setNote] = useState('');
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const mutation = useRecordReceipt(invoiceId);
+  const uploadMutation = useUploadDocument();
   const notify = useNotify();
 
   function reset() {
@@ -46,6 +49,7 @@ export function RecordReceiptDialog({
     setMoneyAccountId('');
     setMethod('');
     setNote('');
+    setProofFile(null);
     mutation.reset();
   }
 
@@ -54,8 +58,28 @@ export function RecordReceiptDialog({
     mutation.mutate(
       { amount, moneyAccountId, method: method || undefined, note: note || undefined },
       {
-        onSuccess: () => {
+        onSuccess: (receipt) => {
           notify.notifySuccess('Receipt recorded', 'Posted to the ledger.');
+          // The receipt itself is already safely recorded at this point —
+          // proof is supplementary, so a failed upload here must never
+          // look like the receipt itself failed.
+          if (proofFile) {
+            uploadMutation.mutate(
+              {
+                file: proofFile,
+                documentType: 'Payment Proof',
+                linkedEntityType: 'receipt',
+                linkedEntityId: receipt.id,
+              },
+              {
+                onError: () =>
+                  notify.notifySuccess(
+                    'Receipt recorded',
+                    "The receipt was saved, but the proof file couldn't be uploaded. You can attach it later from the invoice's Documents section.",
+                  ),
+              },
+            );
+          }
           reset();
           onOpenChange(false);
         },
@@ -119,6 +143,7 @@ export function RecordReceiptDialog({
                 placeholder="Optional"
               />
             </div>
+            <ProofUpload value={proofFile} onChange={setProofFile} />
             {mutation.isError && (
               <Alert variant="destructive">
                 <AlertTitle>Couldn't record this receipt</AlertTitle>

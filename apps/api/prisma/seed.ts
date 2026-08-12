@@ -42,6 +42,10 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
   { code: '2200', name: 'Deferred Revenue', type: 'LIABILITY' },
   { code: '2300', name: 'VAT Payable', type: 'LIABILITY' },
   { code: '2400', name: 'Corporate Tax Provision', type: 'LIABILITY' },
+  // Money Deposit "Add Money" (founder direction 2026-08-12) — a founder
+  // lending money TO the business, the opposite direction of 1250 "Due
+  // from Founders" (the business lending to a founder).
+  { code: '2500', name: 'Loans from Founders', type: 'LIABILITY' },
   { code: '2600', name: 'Accrued Expenses', type: 'LIABILITY' },
 
   // 3000 FOUNDER EQUITY — company-level only; per-founder accounts below
@@ -84,6 +88,9 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
   // a non-operating gain (Architecture §13.4 AS-05, founder decision
   // 2026-07-27).
   { code: '7100', name: 'Gain on Asset Disposal', type: 'OTHER' },
+  // Money Deposit "Add Money" (founder direction 2026-08-12) — any income
+  // that isn't a client payment, interest, or an asset-disposal gain.
+  { code: '7200', name: 'Other Income', type: 'OTHER' },
   { code: '7300', name: 'Interest Income', type: 'OTHER' },
 ];
 

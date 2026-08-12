@@ -163,26 +163,28 @@ model Founder {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  accounts              Account[]
-  journalEntriesCreated JournalEntry[] @relation("EntryCreator")
-  journalLines          JournalLine[]
-  refreshTokens         RefreshToken[]
-  statementImports      StatementImport[]
+  accounts                      Account[]
+  journalEntriesCreated         JournalEntry[]         @relation("EntryCreator")
+  journalLines                  JournalLine[]
+  refreshTokens                 RefreshToken[]
+  statementImports              StatementImport[]
   reconciliationMatchesResolved ReconciliationMatch[]
-  reconciliationReports ReconciliationReport[]
-  invoicesCreated       Invoice[] @relation("InvoiceCreator")
-  receiptsRecorded      Receipt[] @relation("ReceiptRecorder")
-  billsCreated          Bill[] @relation("BillCreator")
-  paymentsRecorded      Payment[] @relation("PaymentRecorder")
-  assetsAcquired        Asset[] @relation("AssetAcquirer")
-  assetsDisposed        Asset[] @relation("AssetDisposer")
-  subscriptionsOwned    RecurringItem[]         @relation("SubscriptionOwner")
-  subscriptionsCreated  RecurringItem[]         @relation("SubscriptionCreator")
-  renewalsRecorded      RecurringItemRenewal[]  @relation("RenewalRecorder")
-  dealsCreated          Deal[] @relation("DealCreator")
-  officeExpensesCreated OfficeExpense[] @relation("OfficeExpenseCreator")
-  budgetsCreated        Budget[] @relation("BudgetCreator")
-  documentsUploaded     Document[] @relation("DocumentUploader")
+  reconciliationReports         ReconciliationReport[]
+  invoicesCreated               Invoice[]              @relation("InvoiceCreator")
+  receiptsRecorded              Receipt[]              @relation("ReceiptRecorder")
+  billsCreated                  Bill[]                 @relation("BillCreator")
+  paymentsRecorded              Payment[]              @relation("PaymentRecorder")
+  assetsAcquired                Asset[]                @relation("AssetAcquirer")
+  assetsDisposed                Asset[]                @relation("AssetDisposer")
+  subscriptionsOwned            RecurringItem[]        @relation("SubscriptionOwner")
+  subscriptionsCreated          RecurringItem[]        @relation("SubscriptionCreator")
+  renewalsRecorded              RecurringItemRenewal[] @relation("RenewalRecorder")
+  dealsCreated                  Deal[]                 @relation("DealCreator")
+  officeExpensesCreated         OfficeExpense[]        @relation("OfficeExpenseCreator")
+  budgetsCreated                Budget[]               @relation("BudgetCreator")
+  documentsUploaded             Document[]             @relation("DocumentUploader")
+  moneyDepositsCreated          MoneyDeposit[]         @relation("MoneyDepositCreator")
+  moneyDepositsRelated          MoneyDeposit[]         @relation("MoneyDepositFounder")
 
   @@map("founders")
 }
@@ -287,6 +289,7 @@ model MoneyAccount {
   payments              Payment[]
   recurringItems        RecurringItem[]
   officeExpenses        OfficeExpense[]
+  moneyDeposits         MoneyDeposit[]
 
   @@map("money_accounts")
 }
@@ -444,6 +447,11 @@ model JournalEntry {
   /// OfficeExpense.journalEntryId's unique FK.
   officeExpense OfficeExpense?
 
+  /// Set only when this entry is the one a Money Deposit ("Add Money",
+  /// founder direction 2026-08-12) posted atomically with — the inverse
+  /// side of MoneyDeposit.journalEntryId's unique FK.
+  moneyDeposit MoneyDeposit?
+
   @@map("journal_entries")
 }
 
@@ -524,7 +532,7 @@ model EntityTag {
 
   /// The tagged record's own UUID v7 primary key, in whatever table
   /// `entityType` names. No FK (see model-block comment above).
-  entityId String @db.Uuid @map("entity_id")
+  entityId String @map("entity_id") @db.Uuid
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -841,8 +849,8 @@ model ReconciliationMatch {
   journalLineId String?      @map("journal_line_id") @db.Uuid
   journalLine   JournalLine? @relation(fields: [journalLineId], references: [id])
 
-  matchType  ReconciliationMatchType   @map("match_type")
-  resolution ReconciliationResolution  @default(PENDING)
+  matchType  ReconciliationMatchType  @map("match_type")
+  resolution ReconciliationResolution @default(PENDING)
 
   /// Set only once `resolution` is CORRECTED/REVERSED/CLASSIFIED — the
   /// journal entry that action produced, posted through the existing
@@ -878,9 +886,9 @@ model ReconciliationMatch {
 /// hard-deleted" spirit; the most recent by `createdAt` is "the current"
 /// report.
 model ReconciliationReport {
-  id                 String          @id @db.Uuid
+  id                String          @id @db.Uuid
   statementImportId String          @map("statement_import_id") @db.Uuid
-  statementImport    StatementImport @relation(fields: [statementImportId], references: [id])
+  statementImport   StatementImport @relation(fields: [statementImportId], references: [id])
 
   openingBalance      Decimal @map("opening_balance") @db.Decimal(18, 2)
   closingBalance      Decimal @map("closing_balance") @db.Decimal(18, 2)
@@ -891,7 +899,7 @@ model ReconciliationReport {
   /// reconciliation to be allowed to complete (§12.2's "Balance mismatch"
   /// hard stop). Stored even though it's derivable, purely as the
   /// point-in-time snapshot a generated report is supposed to freeze.
-  difference Decimal @db.Decimal(18, 2)
+  difference          Decimal @db.Decimal(18, 2)
 
   unknownCount    Int @map("unknown_count")
   duplicateCount  Int @map("duplicate_count")
@@ -958,14 +966,14 @@ model Client {
   /// Management & Business Operations round (founder decision 2026-08-09).
   contactInfo String? @map("contact_info")
 
-  companyName String? @map("company_name")
-  phone       String?
-  email       String?
-  address     String?
+  companyName    String?   @map("company_name")
+  phone          String?
+  email          String?
+  address        String?
   /// A plain URL/path for now (no Documents Vault yet — founder decision
   /// 2026-08-09: no file-upload system is built for this module).
-  logoUrl     String? @map("logo_url")
-  notes       String?
+  logoUrl        String?   @map("logo_url")
+  notes          String?
   /// Set by the service whenever `notes` changes — the only "history"
   /// a single overwritable notes field can honestly offer, used by the
   /// live-computed Client Activity view (never a second data store; see
@@ -1004,7 +1012,7 @@ model Invoice {
   /// issueDate + 15 days (BR-10), computed once at creation — an invoice
   /// is never edited afterward (BR-02's spirit; only archive exists), so
   /// this is a fixed fact about the invoice, not a live-recomputed value.
-  dueDate DateTime @map("due_date") @db.Date
+  dueDate   DateTime @map("due_date") @db.Date
 
   /// The revenue category every Receipt against this invoice posts to —
   /// chosen once at invoice creation (V1 minimal scope: one category per
@@ -1041,9 +1049,9 @@ model Invoice {
 }
 
 model InvoiceLine {
-  id          String  @id @db.Uuid
-  invoiceId   String  @map("invoice_id") @db.Uuid
-  invoice     Invoice @relation(fields: [invoiceId], references: [id])
+  id          String   @id @db.Uuid
+  invoiceId   String   @map("invoice_id") @db.Uuid
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
   description String
   /// Optional itemized quantity/unit price (founder decision 2026-08-09:
   /// professional per-Deal invoices need "itemized deliverables with
@@ -1052,9 +1060,9 @@ model InvoiceLine {
   /// a DB CHECK constraint, matching this codebase's existing convention
   /// (e.g. Invoice.vatExemptReason). Both stay nullable so every
   /// pre-existing line (description + amount only) remains valid as-is.
-  quantity  Decimal? @db.Decimal(18, 2)
-  unitPrice Decimal? @map("unit_price") @db.Decimal(18, 2)
-  amount    Decimal  @db.Decimal(18, 2)
+  quantity    Decimal? @db.Decimal(18, 2)
+  unitPrice   Decimal? @map("unit_price") @db.Decimal(18, 2)
+  amount      Decimal  @db.Decimal(18, 2)
 
   @@map("invoice_lines")
 }
@@ -1205,6 +1213,76 @@ model OfficeExpense {
 }
 
 // ─────────────────────────────────────────────────────────────
+// Money Deposit — "Add Money to an Account" (founder direction
+// 2026-08-12, docs/governance/DECISIONS.md "Nimikh Business Management
+// System Direction"). The one gap the founder's own audit found: before
+// this, recording money coming into the business from anywhere other
+// than an Invoice Receipt required the raw double-entry Journal screen.
+// Same shape/precedent as OfficeExpense: a simple dedicated register,
+// every entry posts atomically through the existing Journal/Transaction
+// Engine, never a second source of financial truth.
+//
+// `reason` decides which GL account this credits — the whole point of
+// this model existing is that the founder never has to know or pick a
+// GL account directly:
+//   OWNER_CAPITAL   -> the selected founder's own Capital account
+//                      (3100/3200), entryType CAPITAL_CONTRIBUTION.
+//   CLIENT_PAYMENT  -> Project Revenue (4100), entryType REVENUE. For
+//                      money from a client NOT tied to a specific
+//                      Invoice — normal invoiced payments still go
+//                      through Record Receipt, unchanged.
+//   OTHER_INCOME    -> the new Other Income account, entryType REVENUE.
+//   FOUNDER_LOAN     -> the new Loans from Founders liability account,
+//                      entryType FOUNDER_LOAN. Deliberately reuses the
+//                      existing FOUNDER_LOAN entry type rather than
+//                      adding a new enum value — the account itself
+//                      (a new liability, not the existing "Due from
+//                      Founders" receivable) is what disambiguates this
+//                      from the opposite-direction case that entry type
+//                      already covered (the company lending to a
+//                      founder), so no schema/trigger change was needed
+//                      beyond the two new Account rows themselves.
+// ─────────────────────────────────────────────────────────────
+
+enum MoneyDepositReason {
+  OWNER_CAPITAL
+  CLIENT_PAYMENT
+  OTHER_INCOME
+  FOUNDER_LOAN
+}
+
+model MoneyDeposit {
+  id     String   @id @db.Uuid
+  date   DateTime @db.Date
+  amount Decimal  @db.Decimal(18, 2)
+
+  moneyAccountId String       @map("money_account_id") @db.Uuid
+  moneyAccount   MoneyAccount @relation(fields: [moneyAccountId], references: [id])
+
+  reason MoneyDepositReason
+
+  /// Required for OWNER_CAPITAL (whose Capital account) and FOUNDER_LOAN
+  /// (who lent it) — null for CLIENT_PAYMENT/OTHER_INCOME, which don't
+  /// name a founder. Enforced in the service layer, not the database,
+  /// matching every other conditionally-required field in this schema.
+  relatedFounderId String?  @map("related_founder_id") @db.Uuid
+  relatedFounder   Founder? @relation("MoneyDepositFounder", fields: [relatedFounderId], references: [id])
+
+  note String?
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("MoneyDepositCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("money_deposits")
+}
+
+// ─────────────────────────────────────────────────────────────
 // Vendor Due (Architecture §14.2, founder decisions 2026-07-23). V1
 // minimal scope, mirroring Client Due exactly where the rules match and
 // deliberately diverging where they don't:
@@ -1279,7 +1357,7 @@ model Bill {
   /// "Bills use a founder-supplied due date. Do not assume a default
   /// payment term.") — the one deliberate divergence from
   /// Invoice.dueDate's BR-10 auto-computation.
-  dueDate DateTime @map("due_date") @db.Date
+  dueDate  DateTime @map("due_date") @db.Date
 
   /// The expense category every Payment against this bill posts to —
   /// chosen once at bill creation, same "one category per bill, not per
@@ -1511,7 +1589,7 @@ model Asset {
   /// Original cost — with depreciation deferred (founder decision
   /// 2026-07-27), this doubles as the asset's net book value for the
   /// entire lifetime of this V1 module.
-  cost Decimal @db.Decimal(18, 2)
+  cost         Decimal  @db.Decimal(18, 2)
 
   notes String?
 
@@ -1608,14 +1686,14 @@ model Budget {
 model Document {
   id String @id @db.Uuid
 
-  originalFilename String  @map("original_filename")
-  mimeType         String  @map("mime_type")
-  sizeBytes        Int     @map("size_bytes")
+  originalFilename String @map("original_filename")
+  mimeType         String @map("mime_type")
+  sizeBytes        Int    @map("size_bytes")
   /// Server-generated, never the founder-supplied filename -- see the
   /// model-block comment above for why.
-  storageKey       String  @map("storage_key")
+  storageKey       String @map("storage_key")
   /// DM-04: sha256 hex digest of the file's own bytes.
-  fileChecksum     String  @map("file_checksum")
+  fileChecksum     String @map("file_checksum")
 
   /// DM-01 "type" -- free founder-supplied text, e.g. "Contract", "Receipt".
   documentType String @map("document_type")
@@ -1623,7 +1701,7 @@ model Document {
   /// DM-01/DM-02, the same polymorphic pattern EntityTag already
   /// established -- no DB-level FK across entity_type.
   linkedEntityType String @map("linked_entity_type")
-  linkedEntityId   String @db.Uuid @map("linked_entity_id")
+  linkedEntityId   String @map("linked_entity_id") @db.Uuid
 
   uploadedByFounderId String  @map("uploaded_by_founder_id") @db.Uuid
   uploadedByFounder   Founder @relation("DocumentUploader", fields: [uploadedByFounderId], references: [id])

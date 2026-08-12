@@ -27,5 +27,6 @@ export * as assetRegisterApi from './endpoints/asset-register.js';
 export * as subscriptionsApi from './endpoints/subscriptions.js';
 export * as dealsApi from './endpoints/deals.js';
 export * as officeExpensesApi from './endpoints/office-expenses.js';
+export * as moneyDepositsApi from './endpoints/money-deposits.js';
 export * as budgetsApi from './endpoints/budgets.js';
 export * as documentsApi from './endpoints/documents.js';

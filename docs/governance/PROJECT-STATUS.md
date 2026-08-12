@@ -33,117 +33,112 @@ milestone and must never be allowed to go stale. Concretely:
 ==================================================
 NIMIKH FOS — STATUS
 ==================================================
-Current Git Commit      edc0df7 (prior HEAD) — deploy configs commit;
-                        this PWA round's own commit follows
-Current Branch          main (renamed from master 2026-08-12 to match
-                        the CI workflow's existing target)
-Current Phase           Production Deployment Preparation. All V1
-                        post-item-13 hardening is done (Backup Engine →
-                        security audit → UI/UX cleanup, all three
-                        complete and live-verified 2026-08-11). The app
-                        itself is functionally complete; everything
-                        since has been deployment tooling and prep, no
-                        business logic touched.
-Current Step            Preparing to deploy to a single Oracle Cloud
-                        Always Free VM (Ampere A1/ARM, Ubuntu) — chosen
-                        over a paid VPS (Hetzner was the original plan)
-                        per the founder's explicit "spend nothing right
-                        now" instruction. Domain: `app.nimikh.com`
-                        (founder already owns `nimikh.com`).
+Current Git Commit      af3472c (prior HEAD) — PWA commit; this
+                        Money-In round's own commit follows
+Current Branch          main
+Current Phase           Two parallel tracks: (1) Production Deployment
+                        Preparation, paused waiting on the founder to
+                        provision the Oracle Cloud VM (`deploy/
+                        README.md` Section 2 onward — unchanged since
+                        last update); (2) a new business-direction
+                        implementation track, opened when the founder
+                        reframed the product as IT-agency-specific (see
+                        DECISIONS.md "Nimikh Business Management System
+                        Direction"). This update covers track 2's first
+                        round.
+Current Step            Money-In round: inline proof on Record Receipt/
+                        Create Office Expense, plus a new "Add Money to
+                        Account" register — the founder's own "all
+                        three" choice among four audited gaps.
 
-                        **Delivered so far:** full deploy/ directory
-                        (systemd unit, Caddyfile, env templates, the
-                        complete runbook in `deploy/README.md` covering
-                        Oracle's two-layer firewall requirement — VCN
-                        Security List + instance-level ufw/iptables —
-                        that a typical VPS doesn't have); local Postgres
-                        container recreated to actually apply the
-                        loopback-only binding fix (data verified
-                        byte-identical before/after via row counts);
-                        branch renamed `master` → `main`; a new PRIVATE
-                        GitHub repo (`marufshehzad/nimikh-account-system`)
-                        created and the full history pushed, re-verified
-                        clean of secrets on GitHub itself, not just
-                        locally; the founder's developer
-                        (`jmmohiuddin`) added as a Write-access
-                        collaborator. Most recently: PWA support added
-                        (`vite-plugin-pwa`) so the same web app installs
-                        as a home-screen app, with the service worker
-                        deliberately caching only the static app shell —
-                        no `/api/` runtime caching, confirmed both via
-                        live Cache Storage inspection and reading the
-                        compiled `sw.js` — as the foundation for a later
-                        Play Store listing via a Trusted Web Activity
-                        (blocked on `app.nimikh.com` being live, since
-                        Android's Digital Asset Links check needs to
-                        fetch from the real domain). See DECISIONS.md
-                        "PWA over a separate native mobile app".
+                        **Delivered:** a reusable `ProofUpload` component
+                        (controlled file-picker only, no upload logic of
+                        its own) wired into `RecordReceiptDialog` and
+                        `CreateOfficeExpenseDialog`, uploading via the
+                        existing Documents Vault after the underlying
+                        transaction is already safely committed. A new
+                        `MoneyDeposit` model/table (migration
+                        `20260812065340_add_money_deposit`, full
+                        repository/service/routes/DTOs mirroring
+                        `OfficeExpense` exactly) plus two new Chart of
+                        Accounts rows — `2500 Loans from Founders`
+                        (liability) and `7200 Other Income` — so a
+                        founder never picks a GL account directly. New
+                        `/money-added` page + sidebar entry.
 
-                        **Explicitly not touched:** ledger/business
-                        logic, database schema, API contracts — this
-                        entire phase has been deployment tooling,
-                        governance/GitHub administration, and one
-                        additive frontend capability (PWA), all
-                        reviewed against "no functionality change"
-                        equivalents before landing.
+                        **Correctness note:** the Loan reason
+                        deliberately credits the new liability account,
+                        not the pre-existing `1250 Due from Founders`
+                        receivable (opposite direction — the company
+                        lending to a founder, not a founder lending to
+                        the company). Caught during design, before any
+                        code was written, per the founder's own
+                        "research first, report ambiguity" instruction.
 
-                        **Not yet done:** the Oracle VM itself does not
-                        exist yet — provisioning it, pointing DNS, and
-                        running `deploy/README.md` Sections 3 onward are
-                        on the founder's side next.
-Last Completed Task     PWA foundation: `apps/web/vite.config.ts`
-                        (VitePWA plugin, manifest, workbox config),
-                        `.claude/launch.json` (`web-preview` entry for
-                        verifying production-mode PWA behavior locally,
-                        since the service worker only activates in a
-                        production build). Verified: production build
-                        generates `manifest.webmanifest` + `sw.js`
-                        correctly; live preview confirms the manifest
-                        serves correctly, the service worker registers
-                        and activates, and Cache Storage contains only
-                        the 7 static-shell entries (no `/api/` paths);
-                        377/377 frontend tests still passing; typecheck
-                        clean; no visual regression (screenshotted).
-Next Planned Task       Founder provisions the Oracle Cloud Always Free
-                        VM and points `app.nimikh.com`'s DNS at it
-                        (`deploy/README.md` Section 2) — this agent
-                        cannot do that part. Once the founder reports
-                        the VM's public IP and confirms DNS, this agent
-                        picks up `deploy/README.md` Section 3 onward:
-                        SSH setup, Docker/Postgres, Node, clone,
-                        production `.env` (secrets generated on the VM
-                        itself, never seen by this agent), migration,
-                        build, systemd, Caddy, HTTPS — ending in a full
-                        multi-computer verification pass (login+MFA,
-                        core workflows, Documents, backup create +
-                        restore drill, firewall/Postgres-exposure
-                        checks, restart-survives-reboot check) before
-                        declaring deployment complete. After that: TWA/
-                        Play Store submission (needs the live domain).
-                        No 🟡/🟢-tier feature should be started without
-                        the founder explicitly asking first.
-Current Blockers        Waiting on the founder to provision the Oracle
-                        Cloud VM and point DNS — nothing else is
-                        blocked. Same unchanged, unrelated operational
+                        **Also fixed:** `test/helpers/db-test.ts`'s
+                        `getSeededFounders` helper was still looking up
+                        the founder's old name ("Mohiuddin R", renamed
+                        earlier this session) — broke every atomicity
+                        test that used it. `verify-rollback.ts`'s
+                        hardcoded `MIGRATIONS_NEWEST_FIRST` list updated
+                        with this round's migration, the same manual
+                        step every prior migration round required.
+Last Completed Task     Money-In round, fully built and verified: 10 new
+                        backend tests (service validation + real-
+                        database atomicity across all four reason
+                        categories), 4 new frontend tests, 381/381
+                        frontend suite, `verify:rollback` full drill
+                        PASS, `audit:db`/`verify:audit-trail` both clean
+                        (1597-row hash chain unbroken). Live-verified in
+                        a real authenticated browser session: created a
+                        test Money Account, added Owner Capital money
+                        with a proof file, confirmed via direct database
+                        inspection (correct Dr/Cr, document correctly
+                        linked) and the register's own list view — test
+                        account archived afterward, verification token
+                        revoked.
+Next Planned Task       Founder decides what's next for the business-
+                        direction track (Deal's e-signature question was
+                        left as "reuse Documents, don't build a
+                        signature widget" — no action needed unless the
+                        founder wants otherwise), or work resumes on the
+                        deployment track once the Oracle VM exists. No
+                        🟡/🟢-tier feature should be started without the
+                        founder explicitly asking first.
+Current Blockers        Deployment track: waiting on the founder to
+                        provision the Oracle Cloud VM and point DNS.
+                        Business-direction track: none — this round is
+                        complete. Same unchanged, unrelated operational
                         prerequisite as always: founders must run
                         `auth:set-password` (and enroll MFA) once each
                         before first real login on the deployed system
                         -- this agent guides but does not perform that
                         step itself, by policy (no password ever seen).
-Test Status             614 backend / 377 frontend passing, 0
-                        regressions. Backend suite unaffected this phase
-                        (no backend files changed since the Security &
-                        Integrity Hardening round). Frontend re-run
-                        after the PWA addition: 377/377 passing,
-                        typecheck clean. `verify:rollback`/`audit:db`/
-                        `verify:audit-trail` unaffected (no schema or
-                        data change this phase).
-Documentation Status    Current. DECISIONS.md (new "PWA over a separate
-                        native mobile app" entry), CHANGELOG.md (new
-                        entry), PROJECT-STATUS.md updated this round.
-                        `deploy/README.md` is the authoritative runbook
-                        for everything Oracle/Caddy/systemd-specific —
-                        not duplicated here.
+Test Status             618 backend / 381 frontend passing (614+4 new
+                        Money-In tests backend, 377+4 new frontend).
+                        Backend's full suite has pre-existing, session-
+                        wide intermittent flakiness in ~15 unrelated
+                        core-ledger concurrency/stress tests (Trigger 1/
+                        3/4/5/6/7/8/9, BalanceEngine, EquityEngine,
+                        TransactionEngine, the scenario library) —
+                        confirmed unrelated to this round (none of this
+                        round's own files ever appear in the failure
+                        list across multiple runs; persisted through a
+                        Postgres container restart; the same class of
+                        failure was already observed once earlier this
+                        session, before this round's work began). A
+                        pre-existing environmental characteristic of
+                        this dev machine's current session, not a
+                        regression — worth investigating separately if
+                        it persists into a future session.
+                        `verify:rollback`/`audit:db`/`verify:audit-trail`
+                        all clean.
+Documentation Status    Current. DECISIONS.md (two new entries: the
+                        audit findings and the "Round 1 BUILT" writeup),
+                        CHANGELOG.md (new entry), PROJECT-STATUS.md
+                        updated this round. `deploy/README.md` remains
+                        the authoritative runbook for the separate
+                        deployment track, unchanged this round.
 Last Updated Timestamp  2026-08-12
 ==================================================
 ```

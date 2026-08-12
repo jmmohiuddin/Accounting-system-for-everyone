@@ -537,6 +537,20 @@ export const OfficeExpenseDtoSchema = z.object({
   createdAt: IsoDateString,
 });
 
+export const MoneyDepositDtoSchema = z.object({
+  id: UuidString,
+  date: IsoDateString,
+  amount: MoneyString,
+  moneyAccountId: UuidString,
+  reason: z.enum(['OWNER_CAPITAL', 'CLIENT_PAYMENT', 'OTHER_INCOME', 'FOUNDER_LOAN']),
+  relatedFounderId: UuidString.nullable(),
+  note: z.string().nullable(),
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  archivedAt: IsoDateString.nullable(),
+  createdAt: IsoDateString,
+});
+
 export const BudgetDtoSchema = z.object({
   id: UuidString,
   categoryAccountId: UuidString,

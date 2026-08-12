@@ -48,6 +48,7 @@ if (!existsSync(PRISMA_CLI_ENTRY)) {
 const SCRATCH_DB_NAME = 'nfos_rollback_verification';
 
 const MIGRATIONS_NEWEST_FIRST = [
+  '20260812065340_add_money_deposit',
   '20260810141419_documents_vault',
   '20260809190816_budgets',
   '20260809164951_client_management_business_ops',

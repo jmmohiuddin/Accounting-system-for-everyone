@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Banknote,
   BookOpen,
   CheckSquare,
   Clock,
@@ -55,6 +56,7 @@ const NAV_GROUPS: { label: string; links: NavItem[] }[] = [
       { to: '/clients', label: 'Clients', icon: Users },
       { to: '/vendors', label: 'Vendors', icon: Truck },
       { to: '/office-expenses', label: 'Office Expenses', icon: Receipt },
+      { to: '/money-added', label: 'Money Added', icon: Banknote },
       { to: '/budgets', label: 'Budgets', icon: PiggyBank },
       { to: '/subscriptions', label: 'Subscriptions', icon: Repeat },
       { to: '/assets', label: 'Assets', icon: Package },

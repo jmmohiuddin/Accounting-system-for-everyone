@@ -13,7 +13,8 @@ import { Label } from '@/components/ui/label.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
 import { MoneyAccountSelect } from '@/components/journal/money-account-select.js';
-import { useCreateOfficeExpense } from '@/query';
+import { ProofUpload } from '@/components/documents/proof-upload.js';
+import { useCreateOfficeExpense, useUploadDocument } from '@/query';
 import { useNotify } from '@/providers';
 import { ApiError } from '@/api';
 
@@ -42,7 +43,9 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
   const [moneyAccountId, setMoneyAccountId] = useState('');
   const [responsiblePerson, setResponsiblePerson] = useState('');
   const [note, setNote] = useState('');
+  const [proofFile, setProofFile] = useState<File | null>(null);
   const mutation = useCreateOfficeExpense();
+  const uploadMutation = useUploadDocument();
   const notify = useNotify();
 
   function reset() {
@@ -52,6 +55,7 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
     setMoneyAccountId('');
     setResponsiblePerson('');
     setNote('');
+    setProofFile(null);
     mutation.reset();
   }
 
@@ -67,8 +71,28 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
         note: note || undefined,
       },
       {
-        onSuccess: () => {
+        onSuccess: (expense) => {
           notify.notifySuccess('Office expense recorded', 'Posted to the ledger.');
+          // The expense itself is already safely recorded at this point —
+          // proof is supplementary, so a failed upload here must never
+          // look like the expense itself failed.
+          if (proofFile) {
+            uploadMutation.mutate(
+              {
+                file: proofFile,
+                documentType: 'Receipt/Bill',
+                linkedEntityType: 'office-expense',
+                linkedEntityId: expense.id,
+              },
+              {
+                onError: () =>
+                  notify.notifySuccess(
+                    'Office expense recorded',
+                    "The expense was saved, but the proof file couldn't be uploaded. You can attach it later from this row's Documents button.",
+                  ),
+              },
+            );
+          }
           reset();
           onOpenChange(false);
         },
@@ -157,6 +181,7 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
                 className="min-h-0 resize-none overflow-hidden"
               />
             </div>
+            <ProofUpload value={proofFile} onChange={setProofFile} />
             {mutation.isError && (
               <Alert variant="destructive">
                 <AlertTitle>Couldn't record this expense</AlertTitle>

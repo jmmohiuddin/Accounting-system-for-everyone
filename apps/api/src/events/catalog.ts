@@ -346,6 +346,18 @@ export interface OfficeExpenseCreatedPayload {
   createdByFounderId: string;
 }
 
+/** Fired alongside a republished `journal.posted` for the posting entry,
+ * same reasoning as OfficeExpenseCreatedPayload — createMoneyDeposit (via
+ * MoneyDepositUnitOfWork) posts within an externally composed
+ * transaction, so the service owns publishing its own post-commit
+ * events. */
+export interface MoneyDepositCreatedPayload {
+  moneyDepositId: string;
+  journalEntryId: string;
+  amount: string;
+  createdByFounderId: string;
+}
+
 /** Budget (Architecture §16, founder decision 2026-08-10). A Budget never
  * posts to the ledger (no journal entry, unlike OfficeExpenseCreatedPayload)
  * — it's a founder-set spending limit only, same "no journal.posted
@@ -428,6 +440,7 @@ export interface EventPayloadMap {
   'deal.completed': DealCompletedPayload;
   'deal.archived': DealArchivedPayload;
   'officeExpense.created': OfficeExpenseCreatedPayload;
+  'moneyDeposit.created': MoneyDepositCreatedPayload;
   'budget.created': BudgetCreatedPayload;
   'budget.updated': BudgetUpdatedPayload;
   'budget.archived': BudgetArchivedPayload;

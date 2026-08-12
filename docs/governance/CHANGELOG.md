@@ -7,6 +7,63 @@ git. Commit hashes are included so this file and git history can always be cross
 
 ---
 
+## [Unreleased] — 2026-08-12 — `feat(money-in): inline proof on Receipt/Office Expense, new Add Money to Account register`
+
+Founder reframed the product around an IT-agency-specific philosophy (Client → Deal → Services →
+Total → Payments → Due → Documents → History, plain English throughout, reuse the existing
+Documents Vault rather than building a new one) — full writeup in `DECISIONS.md` "Nimikh Business
+Management System Direction". A research pass across the four named high-priority areas (Client
+Payment, Office Expense, Add Money to an Account, Deal) found Deal already close to the target
+shape, and three real gaps: no inline proof on Record Receipt or Create Office Expense (proof was
+only attachable as a separate step afterward), and no simple flow at all for money coming into an
+account from anywhere other than an invoice — that case required the raw double-entry Journal
+screen, exactly the jargon-heavy experience this direction rejects.
+
+**Inline proof:** a new reusable `ProofUpload` component (`apps/web/src/components/documents/
+proof-upload.tsx`) — a controlled file-picker that holds the picked `File` without uploading it
+itself, so the parent form creates the transaction first (getting a real id) and uploads second.
+Wired into `RecordReceiptDialog` and `CreateOfficeExpenseDialog`; a failed upload never looks like
+the underlying financial entry failed, since the entry is already safely committed by the time the
+upload is attempted.
+
+**Add Money to Account:** a new `MoneyDeposit` model/table (migration
+`20260812065340_add_money_deposit`, full repository/unit-of-work/service/routes/DTOs mirroring
+`OfficeExpense`'s own architecture exactly) plus two new Chart of Accounts rows — `2500 Loans from
+Founders` (liability) and `7200 Other Income` (other/gain-type) — so a founder never has to pick a
+GL account directly. Reason picked in the UI decides the posting: Owner Money credits the selected
+founder's own Capital account, Client Payment (no invoice) credits Project Revenue, Other Income
+credits the new account, Loan credits the new liability account (deliberately not the existing,
+opposite-direction "Due from Founders" receivable — the founder's own instruction to research
+before a financial-data decision caught this direction mixup before any code was written). New
+`/money-added` page + sidebar entry, same "Documents button per row" pattern as Office Expenses.
+
+**Also fixed in passing:** `test/helpers/db-test.ts`'s `getSeededFounders` helper was still looking
+up the founder's old name ("Mohiuddin R", renamed earlier this session) — broke every atomicity
+test that used it; caught while writing this round's own atomicity tests. `verify-rollback.ts`'s
+hardcoded `MIGRATIONS_NEWEST_FIRST` list needed this round's migration added, the same manual step
+every prior migration round required.
+
+**Tests:** 10 new backend tests (service validation + real-database atomicity across all four
+reason categories, specifically asserting Loan credits the new liability account and not the
+pre-existing opposite-direction one), 4 new frontend tests, 381/381 frontend suite passing,
+`verify:rollback` full apply→rollback→reapply drill PASS, `audit:db`/`verify:audit-trail` both
+clean. Backend's full suite has pre-existing, session-wide intermittent flakiness in ~15 unrelated
+core-ledger concurrency/stress tests (Trigger 1/3/4/5/6/7/8/9, BalanceEngine, EquityEngine,
+TransactionEngine, the scenario library) — confirmed unrelated to this round's own code (none of
+this round's files ever appear in the failure list across multiple runs; the same class of failure
+was already observed and flagged once earlier this session, before this round's work began, and
+persisted through a Postgres container restart) — a pre-existing environmental characteristic of
+this dev machine's current session, not a regression.
+
+Live-verified in a real authenticated browser session (hand-minted RefreshToken, never a password):
+created a fresh test Money Account, added Owner Capital money with a proof file attached, confirmed
+correct via both direct database inspection (Dr 1100 Bank / Cr 3100 Founder Capital, document
+correctly linked as "Deposit Proof") and the register's own list view (plain-English reason,
+founder name, amount, Documents link) — test account archived afterward, verification token
+revoked.
+
+---
+
 ## [Unreleased] — 2026-08-12 — `feat(pwa): installable Progressive Web App, foundation for Play Store listing`
 
 Founder wants a mobile app that stays in sync with the web app (same UI/UX), eventually listed on

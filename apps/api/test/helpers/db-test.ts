@@ -140,7 +140,7 @@ export async function getSeededFounders(
     );
   }
   const maruf = founders.find((f) => f.name === 'Abul Bashar Maruf');
-  const mohiuddin = founders.find((f) => f.name === 'Mohiuddin R');
+  const mohiuddin = founders.find((f) => f.name === 'Mohiuddin');
   if (!maruf || !mohiuddin) {
     throw new Error('Seeded founders do not match the expected names — check prisma/seed.ts.');
   }

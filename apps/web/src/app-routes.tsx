@@ -23,6 +23,7 @@ import { MoneyAccountsPage } from '@/pages/money-accounts-page.js';
 import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
 import { OfficeExpensesPage } from '@/pages/office-expenses-page.js';
+import { MoneyDepositsPage } from '@/pages/money-deposits-page.js';
 import { ProfitAndLossReportPage } from '@/pages/profit-and-loss-report-page.js';
 import { ReconciliationPage } from '@/pages/reconciliation-page.js';
 import { ReconciliationWorkspacePage } from '@/pages/reconciliation-workspace-page.js';
@@ -72,6 +73,7 @@ export function AppRoutes() {
           <Route path="deals/:id" element={<DealDetailPage />} />
           <Route path="invoices/:id" element={<InvoiceDetailPage />} />
           <Route path="office-expenses" element={<OfficeExpensesPage />} />
+          <Route path="money-added" element={<MoneyDepositsPage />} />
           <Route path="budgets" element={<BudgetsPage />} />
           <Route path="vendors" element={<VendorsPage />} />
           <Route path="vendors/:id" element={<VendorDetailPage />} />

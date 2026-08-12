@@ -1524,4 +1524,86 @@ convenience — [[NFOS: correctness over speed]] applies here exactly as it does
 
 ---
 
+### Nimikh Business Management System Direction — IT-agency-specific philosophy, locked
+
+**Decision:** The founder gave a detailed direction document reframing the product: Nimikh is an
+IT agency (website/app/software/custom-system development), not a generic accounting tool, and the
+system should be built around that specific business — Client → Deal → Services → Total Price →
+Payments → Due → Documents → History as the core loop, in plain English throughout, with every
+important money movement (Client Payment, Office Expense, Add Money to an account, Deal
+agreements) having a clear record and, where it genuinely matters, supporting proof. The founder
+explicitly does **not** want a new document system — the existing Documents Vault
+([[nfos-client-management-business-ops-decisions]], [[NFOS post-v1 roadmap]] item 13) is reused
+everywhere proof is needed, not rebuilt. Four areas were named high priority for a proof-attach
+audit: Client Payment (Receipt), Office Expense, Add Money to a Money Account, and Deal.
+**Audit findings (2026-08-12, before any implementation):**
+
+- **Deal** — already close to the target shape: Total Contract Value, Payment Terms, Deliverables,
+  Included Features, Notes, an Invoices table doubling as the payment plan (total/paid%/
+  outstanding/status per invoice), and a `DocumentList` already wired in
+  (`deal-detail-page.tsx`). No dedicated e-signature field exists — the founder's own "reuse
+  Documents, don't build new systems" instruction implies a scanned/photographed signed
+  agreement uploaded as a Document is the intended mechanism, not a digital-signature widget.
+- **Client Payment (Receipt)** — `record-receipt-dialog.tsx` captures amount/money
+  account/method/note, posts atomically to the ledger, but has **no inline proof field**. Proof
+  can only be attached as a second, separate step via the parent Invoice's `DocumentList`
+  after the receipt is recorded — real friction against "never confusion about where proof is."
+- **Office Expense** — `create-office-expense-dialog.tsx` similarly has no inline proof field;
+  proof is attached via a separate "Documents" button per row on `office-expenses-page.tsx`
+  that opens a `DocumentList` dialog — works, but is also a two-step process.
+- **Add Money to a Money Account** — the biggest gap: **no dedicated flow exists at all**.
+  `money-account-detail-page.tsx` only offers Rename/Archive/a Journal link — today, recording
+  money added to an account requires the raw double-entry Journal screen, the exact
+  accounting-jargon experience this direction document asks to avoid for founder-facing actions.
+  **Not yet decided:** which of these four gaps to close first, and in what order — deferred to the
+  founder per their own "report ambiguity before a major decision, implement the smallest useful
+  version" instruction in the same direction document, rather than building all four speculatively.
+  **Reason:** [[NFOS: overall priority order]] (Accounting Correctness > Simplicity > User
+  Friendliness) applies directly here — an inline proof field only helps if the founder never has to
+  remember a separate step to use it, and a dedicated Add Money flow only helps if it's genuinely
+  simpler than the Journal it replaces, not a second way to do the same accounting entry.
+  **Date:** 2026-08-12
+
+---
+
+### Nimikh Business Management System Direction — Round 1 BUILT: inline proof (Receipt/Office Expense) + Add Money to Account
+
+**Decision:** The founder chose "all three" from the four audited gaps in
+[[nfos-it-agency-business-direction]] — inline proof on Client Payment, inline proof on Office
+Expense, and a new "Add Money to Account" flow — built as one shared, reusable `ProofUpload`
+component (a controlled file-picker only; it never uploads itself) wired into three places, plus
+a new `MoneyDeposit` register mirroring `OfficeExpense`'s own architecture exactly: a simple table,
+one atomic Journal/UnitOfWork write, no new document/storage system.
+
+**Add Money's account mapping** (the one piece of real accounting design this round required):
+Owner Money (Capital) credits the selected founder's own existing Capital account
+(CAPITAL_CONTRIBUTION); Client Payment (no invoice) credits Project Revenue (REVENUE); Other
+Income credits a new `7200 Other Income` account (REVENUE); Loan credits a new
+`2500 Loans from Founders` liability account (FOUNDER_LOAN entry type, reused rather than adding a
+new enum value — the account itself, not the entry type, is what disambiguates this from the
+existing, opposite-direction `1250 Due from Founders` receivable). Both new accounts are additive
+seed rows, not a schema/enum change beyond the one new `MoneyDeposit` table + its own
+`MoneyDepositReason` enum.
+**Reason:** Matches [[NFOS: correctness over speed]] and the founder's own "reuse what exists,
+research first, report ambiguity before a major decision" instruction — the Loan-direction mixup
+(crediting the wrong existing account) was caught during design, before any code was written, by
+checking what `1250 Due from Founders` actually meant rather than assuming a name match was enough.
+**Verified:** 10/10 new backend tests (service validation + real-database atomicity, covering all
+four reason categories and specifically asserting the Loan credits the new liability account, not
+the pre-existing opposite-direction one), 4/4 new frontend tests, 381/381 frontend suite,
+`verify:rollback` full drill PASS (apply → rollback → reapply, schema and ledger behavior
+identical), `audit:db`/`verify:audit-trail` both clean (1597-row hash chain unbroken). Live-verified
+in a real authenticated browser session end-to-end: Owner Capital deposit with a proof file
+attached, confirmed posted as Dr Bank/Cr Founder Capital and the document correctly linked, both
+via direct database inspection and the register's own list view.
+
+Also fixed two stale references to the founder's old name ("Mohiuddin R", corrected earlier this
+session) that this round's testing surfaced: `test/helpers/db-test.ts`'s `getSeededFounders` helper
+was still looking up the old name (breaking every atomicity test that used it) and
+`verify-rollback.ts`'s hardcoded `MIGRATIONS_NEWEST_FIRST` list needed this round's new migration
+added at the top, matching the same manual-update step every prior migration round required.
+**Date:** 2026-08-12
+
+---
+
 **Last Updated:** 2026-08-12
