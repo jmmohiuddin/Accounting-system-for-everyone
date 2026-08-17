@@ -4,6 +4,7 @@ import {
   BookOpenText,
   Briefcase,
   CalendarClock,
+  CalendarDays,
   CheckSquare,
   Clock,
   Columns2,
@@ -169,6 +170,16 @@ const NAV_MODEL: readonly NavGroupDef[] = [
         to: '/payables/aging',
         label: { SIMPLE: 'Who you owe', ACCOUNTING: 'AP Aging' },
         icon: CalendarClock,
+      },
+      // FR-86. The forward-looking twin of AP aging: that screen says how
+      // late what you owe already is, this one says when the next lot falls
+      // due and whether the money will be there. Present in BOTH modes --
+      // the owner deciding whether they can pay a supplier on Thursday is
+      // most often the one in Simple mode.
+      {
+        to: '/payment-calendar',
+        label: { SIMPLE: 'What you owe and when', ACCOUNTING: 'Payment Calendar' },
+        icon: CalendarDays,
       },
       { to: '/office-expenses', label: 'Office Expenses', icon: Receipt },
       { to: '/money-added', label: 'Money Added', icon: Banknote },

@@ -455,6 +455,58 @@ export interface ClosePeriodReopenedPayload {
   reversalEntryIds: string[];
 }
 
+/**
+ * Alerting (FR-194).
+ *
+ * A failed integrity check used to reach the user through nothing: the
+ * nightly workflow turned a GitHub Actions run red and that was the whole
+ * notification path. The needs-attention panel (FR-176) now shows it on the
+ * dashboard, which covers the founder who is looking at the dashboard — and
+ * covers nobody else.
+ *
+ * These three are the notification path. They are deliberately NOT in the
+ * audit-chain subscriber's allowlist, which is the only place in this
+ * codebase that rule is broken and the reason is specific: Alerting Service
+ * writes the durable record ITSELF, synchronously, through
+ * `AuditTrailService.record()`, and only publishes once that write has
+ * returned. Chaining them again would append a second, duplicate row for
+ * every alert. The precedent is `journal.posted`'s — publish after the
+ * write, never instead of it — and the reason the order is inverted from
+ * the usual subscriber arrangement is that an alert nobody can look up
+ * later is not an alert. Best-effort delivery is right for a UI
+ * invalidation signal and wrong for the record of a failure.
+ *
+ * Payload discipline holds (§2.4): ids and bare facts. The alert's prose,
+ * its counts and which checks failed live in the record these ids point at,
+ * not in the envelope.
+ */
+export interface AlertRaisedPayload {
+  /** The alert record's own id — the `audit_events` row Alerting Service
+   * wrote before publishing this. Everything about the alert is read back
+   * through it. */
+  alertId: string;
+  kind: 'INTEGRITY_CHECK_FAILED';
+  /** Only a FAIL raises an alert, so this is one value today. It is on the
+   * envelope so a future delivery channel can decide whether to wake
+   * somebody without first fetching the record. */
+  severity: 'CRITICAL';
+  /** Stable across every re-detection of the same failure — the key that
+   * stops one broken check shouting every night until it is ignored. */
+  fingerprint: string;
+}
+
+export interface AlertAcknowledgedPayload {
+  alertId: string;
+  acknowledgedByFounderId: string;
+}
+
+/** The failure an alert described is gone: the check that raised it passed
+ * again. Emitted by Alerting Service's own check, never by a founder. */
+export interface AlertResolvedPayload {
+  alertId: string;
+  fingerprint: string;
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -514,6 +566,9 @@ export interface EventPayloadMap {
   'close.entriesPosted': CloseEntriesPostedPayload;
   'close.periodLocked': ClosePeriodLockedPayload;
   'close.periodReopened': ClosePeriodReopenedPayload;
+  'alert.raised': AlertRaisedPayload;
+  'alert.acknowledged': AlertAcknowledgedPayload;
+  'alert.resolved': AlertResolvedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

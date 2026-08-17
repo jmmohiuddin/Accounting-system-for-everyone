@@ -65,6 +65,7 @@ import { BillsPage } from '@/pages/bills-page.js';
 import { CustomerStatementPage } from '@/pages/customer-statement-page.js';
 import { InvoicesPage } from '@/pages/invoices-page.js';
 import { OpeningBalancesPage } from '@/pages/opening-balances-page.js';
+import { PaymentCalendarPage } from '@/pages/payment-calendar-page.js';
 import { VendorStatementPage } from '@/pages/vendor-statement-page.js';
 import { VerificationReportPage } from '@/pages/verification-report-page.js';
 import { BasisComparisonPage } from '@/pages/basis-comparison-page.js';
@@ -407,6 +408,11 @@ const SIMPLE_SCREENS: Screen[] = [
   },
   { route: 'payables/aging', name: 'How long you have owed money', element: () => <ApAgingPage /> },
   {
+    route: 'payment-calendar',
+    name: 'What you owe and when',
+    element: () => <PaymentCalendarPage />,
+  },
+  {
     route: 'clients/:id/statement',
     path: '/clients/c-1/statement',
     name: 'One client, everything that happened',
@@ -702,6 +708,13 @@ const GENERIC_FIXTURE_UNSUPPORTED = new Set([
   // under `findTier1Terms`.
   'empty:settings/business',
   'loaded:settings/business',
+  // Weeks, each carrying money out, money in, and TWO running balances --
+  // nothing row-shaped for the generic fixture to supply. Its vocabulary is
+  // checked on both sides: the page's own test runs `findTier1Violations`
+  // over it, and the API's own suite sweeps the strings the server ships for
+  // it, which is where this page's copy actually comes from.
+  'empty:payment-calendar',
+  'loaded:payment-calendar',
   // NOTE — these eight are still checked in their ERROR state, which is
   // what the guard covered for every screen before empty/loaded existed.
   // Giving them real fixtures in `stubFetch` would be a genuine

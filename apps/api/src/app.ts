@@ -25,6 +25,8 @@ import closeRoutes from './routes/close.routes.js';
 import assetRegisterRoutes from './routes/asset-register.js';
 import subscriptionRoutes from './routes/subscriptions.js';
 import auditEventRoutes from './routes/audit-events.js';
+import alertRoutes from './routes/alerts.js';
+import paymentCalendarRoutes from './routes/payment-calendar.js';
 import authRoutes from './routes/auth.js';
 import clientDueRoutes from './routes/client-due.js';
 import dashboardRoutes from './routes/dashboard.js';
@@ -117,6 +119,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(moneyDepositRoutes, { prefix: '/api/v1' });
   await app.register(budgetRoutes, { prefix: '/api/v1' });
   await app.register(documentRoutes, { prefix: '/api/v1' });
+  await app.register(paymentCalendarRoutes, { prefix: '/api/v1' });
+  await app.register(alertRoutes, { prefix: '/api/v1' });
   await app.register(wsRoutes, { prefix: '/api/v1' });
 
   return app;

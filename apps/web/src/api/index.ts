@@ -36,3 +36,4 @@ export * as documentsApi from './endpoints/documents.js';
 export * as closeApi from './endpoints/close.js';
 export * as adjustmentsApi from './endpoints/adjustments.js';
 export * as loansApi from './endpoints/loans.js';
+export * as paymentCalendarApi from './endpoints/payment-calendar.js';

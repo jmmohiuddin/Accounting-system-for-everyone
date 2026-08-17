@@ -41,6 +41,7 @@ import { MoneyAccountDetailPage } from '@/pages/money-account-detail-page.js';
 import { NotFoundPage } from '@/pages/not-found-page.js';
 import { OfficeExpensesPage } from '@/pages/office-expenses-page.js';
 import { MoneyDepositsPage } from '@/pages/money-deposits-page.js';
+import { PaymentCalendarPage } from '@/pages/payment-calendar-page.js';
 import { PeriodClosePage } from '@/pages/period-close-page.js';
 import { PrepaidRegisterPage } from '@/pages/prepaid-register-page.js';
 import { OpeningBalancesPage } from '@/pages/opening-balances-page.js';
@@ -125,6 +126,10 @@ export function AppRoutes() {
           <Route path="bills" element={<BillsPage />} />
           <Route path="bills/:id" element={<BillDetailPage />} />
           <Route path="payables/aging" element={<ApAgingPage />} />
+          {/* The forward-looking twin of AP aging: that screen says how late
+              what you owe already is, this one says when the next lot falls due
+              and whether the money will be there. */}
+          <Route path="payment-calendar" element={<PaymentCalendarPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="assets/:id" element={<AssetDetailPage />} />
           <Route path="subscriptions" element={<SubscriptionsPage />} />
