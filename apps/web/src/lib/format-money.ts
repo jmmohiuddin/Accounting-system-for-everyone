@@ -82,13 +82,57 @@ export function formatMoneyPlain(value: string): string {
   return formatWithSymbol(value, '');
 }
 
-function formatWithSymbol(value: string, symbol: string): string {
+/**
+ * The same figure, taken apart.
+ *
+ * `formatMoney` answers "what does this read as"; this answers "what is it
+ * MADE of" — and the three pieces are not typographically equal. The taka
+ * mark is a unit, not a digit. The paisa are verification, not magnitude.
+ * Only the integer is the figure a reader came for. A renderer that wants to
+ * set those three at three optical weights (see `components/ui/figure.tsx`)
+ * needs them separated, and the one thing it must not do is re-implement the
+ * grouping to get them.
+ *
+ * So both functions run through this. The composed figure and the plain
+ * string are the same code path, and they cannot drift into disagreeing
+ * about where a comma goes — which, in a product whose entire claim is that
+ * its numbers tie, is not a hypothetical worth taking.
+ *
+ * The parentheses (N-03) are deliberately NOT part of the split. They are
+ * the sign, an accountant reads them as the sign, and a renderer that could
+ * style them separately from the digits would eventually style them away.
+ */
+export interface MoneyParts {
+  /** N-03: the caller wraps the whole figure in parentheses, never a minus. */
+  negative: boolean;
+  /** `'৳'`, or empty where N-05 says the column header carries it. */
+  symbol: string;
+  /** Grouped the Bangladeshi way (N-04) — `21,15,465`. */
+  integer: string;
+  /** Always exactly the two digits the backend sent. */
+  decimals: string;
+}
+
+export function formatMoneyParts(
+  value: string,
+  { symbol = true }: { symbol?: boolean } = {},
+): MoneyParts {
   const negative = value.startsWith('-');
   const digits = negative ? value.slice(1) : value;
   const [whole = '0', decimals = '00'] = digits.split('.');
-  const prefix = symbol ? `${symbol} ` : '';
-  const formatted = `${prefix}${groupDigitsBD(whole)}.${decimals}`;
-  return negative ? `(${formatted})` : formatted;
+  return {
+    negative,
+    symbol: symbol ? CURRENCY_SYMBOL : '',
+    integer: groupDigitsBD(whole),
+    decimals,
+  };
+}
+
+function formatWithSymbol(value: string, symbol: string): string {
+  const parts = formatMoneyParts(value, { symbol: symbol !== '' });
+  const prefix = parts.symbol ? `${parts.symbol} ` : '';
+  const formatted = `${prefix}${parts.integer}.${parts.decimals}`;
+  return parts.negative ? `(${formatted})` : formatted;
 }
 
 /**

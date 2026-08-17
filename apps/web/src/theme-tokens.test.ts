@@ -115,6 +115,125 @@ describe('theme tokens — A-09 contrast, measured rather than eyeballed', () =>
   it('keeps the brand accent identical in both themes (§3.2/C-05)', () => {
     expect(token('brand-accent', 'light')).toEqual(token('brand-accent', 'dark'));
   });
+
+  it.each(['warning', 'success'] as const)(
+    "reads §3.3's other semantic states against page and card (%s)",
+    (name) => {
+      // These two are why `badge.tsx` shipped `bg-emerald-600` and
+      // `alert.tsx` shipped four hand-picked ambers: §3.3 named the tokens
+      // and the token file never defined them, so C-02 ("Overdue is
+      // --warning") could not be obeyed and the screens filled the hole from
+      // the raw Tailwind palette. That is a G-01 failure caused by an
+      // omission, which is the kind a contrast test cannot catch — so this
+      // one asserts the tokens EXIST as well as what they measure.
+      for (const theme of ['light', 'dark'] as const) {
+        expect(contrast(token(name, theme), token('background', theme))).toBeGreaterThanOrEqual(
+          4.5,
+        );
+        expect(contrast(token(name, theme), token('card', theme))).toBeGreaterThanOrEqual(4.5);
+      }
+    },
+  );
+
+  it('never lets a warning out-shout a failed integrity check (C-03)', () => {
+    // Amber and green on a near-black page are naturally more luminous than
+    // red, so left unadjusted the dark-mode warning would read as LOUDER
+    // than the one state C-03 calls "the one place in the product where
+    // alarm is proportionate". Salience order is a design decision and it
+    // belongs in a test, because the next person to nudge a lightness value
+    // will not know it was one.
+    for (const theme of ['light', 'dark'] as const) {
+      const alarm = contrast(token('destructive', theme), token('background', theme));
+      for (const quieter of ['warning', 'success'] as const) {
+        expect(contrast(token(quieter, theme), token('background', theme))).toBeLessThanOrEqual(
+          alarm,
+        );
+      }
+    }
+  });
+
+  it('leaves --info undefined, because §3.3 reserves it (G-01)', () => {
+    // "Reserved, currently unused. Do not use until it has a defined
+    // meaning." Adding it for symmetry would be inventing a meaning in a
+    // stylesheet, and the next screen would find a use for it.
+    expect(css).not.toContain('--info:');
+  });
+});
+
+describe('index.css — the material, and the two settings it makes real', () => {
+  it('has exactly one translucent surface, and it is chrome', () => {
+    // Translucency composites over whatever scrolls beneath, so its real
+    // contrast is against the WORST content that can pass under it:
+    // --foreground measures 9.36:1 light / 7.87:1 dark there, and
+    // --muted-foreground measures 2.57:1. The rule that falls out is
+    // "only --foreground-weight text may sit directly on a material", and
+    // the cheapest way to keep it true is to have one material.
+    // Matched on the blur RADIUS, not on the property: the `@supports not`
+    // feature query names `backdrop-filter: blur(1px)` twice as a probe and
+    // establishes no material at all.
+    const materials = css.match(/backdrop-filter:\s*blur\(14px\)/g) ?? [];
+    // One declaration plus its -webkit- twin.
+    expect(materials).toHaveLength(2);
+    expect(css).toContain('.material-chrome');
+  });
+
+  it('drops the blur for a reader who asked for less transparency (A-09/§14)', () => {
+    expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\)/);
+    // Solid, and the divider the material replaced comes back — with the
+    // surface opaque it is the only carrier of the boundary left.
+    const block = css.slice(css.indexOf('@media (prefers-reduced-transparency: reduce)'));
+    expect(block.slice(0, 500)).toContain('backdrop-filter: none');
+    expect(block.slice(0, 500)).toContain('border-bottom: 1px solid hsl(var(--border))');
+  });
+
+  it('falls back to an opaque bar where the engine has no backdrop-filter', () => {
+    // A 72%-opacity wash with text scrolling legibly through it is the one
+    // outcome A-09 forbids, so the fallback is the opaque bar the product
+    // already shipped rather than the translucency minus the blur.
+    expect(css).toMatch(/@supports not \(\(backdrop-filter/);
+  });
+
+  it('moves real values for prefers-contrast: more, rather than adding an outline', () => {
+    expect(css).toMatch(/@media \(prefers-contrast: more\)/);
+    const block = css.slice(css.indexOf('@media (prefers-contrast: more)'));
+    // --border is the one token whose correct value genuinely differs by
+    // reader: decoration at the default, and the only structure a low-vision
+    // reader has in a table of forty figures.
+    const moreLight = block.match(/:root \{([\s\S]*?)\}/)?.[1] ?? '';
+    const moreDark = block.match(/\.dark \{([\s\S]*?)\}/)?.[1] ?? '';
+    for (const [scope, theme] of [
+      [moreLight, 'light'],
+      [moreDark, 'dark'],
+    ] as const) {
+      const read = (name: string): [number, number, number] => {
+        const m = scope.match(new RegExp(`--${name}:\\s*([\\d.]+) ([\\d.]+)% ([\\d.]+)%`));
+        if (!m) throw new Error(`--${name} missing from the ${theme} prefers-contrast block`);
+        return [Number(m[1]), Number(m[2]), Number(m[3])];
+      };
+      // A row separator that was 1.23:1 becomes findable, and muted text
+      // clears AAA (7:1) rather than merely AA.
+      expect(contrast(read('border'), token('background', theme))).toBeGreaterThanOrEqual(3);
+      expect(contrast(read('muted-foreground'), token('background', theme))).toBeGreaterThanOrEqual(
+        7,
+      );
+      // The default values, for comparison: 1.23:1 / 1.31:1 and 5.39:1 /
+      // 6.94:1. This is not a rounding adjustment.
+      expect(contrast(read('border'), token('background', theme))).toBeGreaterThan(
+        contrast(token('border', theme), token('background', theme)),
+      );
+    }
+  });
+
+  it('deletes the ~300ms tap delay without touching pinch zoom (A-10)', () => {
+    // The cheapest latency in the product is the one nobody put there: a
+    // mobile browser holding every tap while it waits to find out whether a
+    // second one is coming. `manipulation` says there is no double-tap
+    // gesture here — scoped to controls, so double-tap-to-zoom still works
+    // on the CONTENT, which in a statement is exactly what someone would
+    // double-tap.
+    expect(css).toContain('touch-action: manipulation');
+    expect(css).not.toMatch(/\*\s*\{[^}]*touch-action/);
+  });
 });
 
 describe('index.css — the reduced-motion floor (A-08)', () => {

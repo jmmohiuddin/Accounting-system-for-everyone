@@ -15,6 +15,7 @@ import { CommandPalette, type CommandPaletteItem } from '@/components/ui/command
 import { Popover } from '@/components/ui/popover.js';
 import { Select } from '@/components/ui/select.js';
 import { BrandLogo } from '@/components/brand/brand-logo.js';
+import { pressResponse } from '@/components/ui/component-state.js';
 import { cn } from '@/lib/utils.js';
 import { useAuth } from '@/auth';
 import {
@@ -86,6 +87,11 @@ import { useTheme } from '@/providers';
 const navLinkClass = ({ isActive }: { isActive: boolean }) =>
   cn(
     'flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground',
+    // A nav link is a full-width SURFACE, not an object you push, so the
+    // press is a fill rather than a scale — scaling a 232px row shifts its
+    // neighbours and reads as cheap. `hover:` covers a mouse; `active:` is
+    // the half a finger was getting nothing from.
+    'transition-colors [transition-duration:100ms] ease-out active:bg-accent active:text-foreground',
     // The rail centres its icons; the sheet and the full sidebar do not.
     'sm:justify-center lg:justify-start',
     isActive && 'bg-accent text-foreground',
@@ -144,9 +150,38 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
+      {/*
+        The one translucent surface in the product.
+        ──────────────────────────────────────────
+        The header is the only chrome that genuinely floats over content —
+        it is `sticky` and the page runs underneath it — so it is the only
+        place a material describes something true. An opaque bar says "the
+        page starts below me"; a material says "the page continues, and I am
+        above it", which is what is actually happening.
+
+        It qualifies on the measurement, too, which is the harder test.
+        Translucent chrome composites over whatever scrolls beneath, so its
+        real contrast is its contrast against the worst content that can
+        pass under it. At this alpha that leaves --foreground at 9.36:1 in
+        light and 7.87:1 in dark, and --muted-foreground at 2.57:1 — a
+        failure. Every muted string in this header (the search field, the
+        account button, the period select) already sits on its own opaque
+        `bg-card` chip, so the only thing painted straight onto the material
+        is the wordmark, at --foreground. See index.css for the full working
+        and for why the bottom tab bar is deliberately NOT a material.
+
+        `border-b` is gone rather than moved. A 1px rule under a floating bar
+        draws a boundary between two things that are one thing; the fade in
+        `scroll-edge-below` says the same thing about hierarchy without
+        asserting an edge that isn't there. The rule comes back — in
+        index.css, not here — for `prefers-reduced-transparency`,
+        `prefers-contrast: more`, and any engine without `backdrop-filter`,
+        because in each of those cases it is the only carrier left.
+      */}
       <header
         className={cn(
-          'sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2 print:hidden',
+          'sticky top-0 z-30 flex flex-wrap items-center gap-2 px-3 py-2 print:hidden',
+          'material-chrome scroll-edge-below',
           'sm:h-14 sm:flex-nowrap sm:px-4 sm:py-0',
         )}
       >
@@ -170,8 +205,12 @@ export function AppShell() {
           aria-label="Search"
           aria-keyshortcuts="Meta+K Control+K"
           className={cn(
+            // `bg-card` is not decoration here — it is the opaque chip that
+            // lets muted text sit over a translucent header at all. See the
+            // header comment above.
             'order-2 flex h-11 min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-card px-3 text-sm text-muted-foreground',
             'hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
+            pressResponse,
             'sm:max-w-xs',
           )}
         >
@@ -188,7 +227,10 @@ export function AppShell() {
           <Popover
             label="Account"
             triggerAriaLabel="Account"
-            triggerClassName="h-11 w-11 justify-center rounded-md border border-border bg-card"
+            triggerClassName={cn(
+              'h-11 w-11 justify-center rounded-md border border-border bg-card',
+              pressResponse,
+            )}
             className="w-56"
             trigger={<User className="h-4 w-4" aria-hidden="true" />}
           >
@@ -259,7 +301,19 @@ export function AppShell() {
       <div className="flex min-h-0 flex-1">
         <aside
           className={cn(
-            'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-card transition-transform duration-200 print:hidden',
+            'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col overflow-y-auto border-r border-border bg-card transition-transform print:hidden',
+            // §10 gives an overlay two different curves — 200ms ease-out in,
+            // 140ms ease-in out — and the sheet was using one unnamed
+            // duration for both. Mirroring them is what makes the panel feel
+            // like it is being pulled open and then released, rather than
+            // driven in both directions by the same motor.
+            //
+            // It already enters and leaves along the same path (in from the
+            // left, out to the left), which is the half of §7 that matters
+            // most and the half that is usually got wrong.
+            sheetOpen
+              ? '[transition-duration:200ms] ease-out'
+              : '[transition-duration:140ms] ease-in',
             // 640–1024: the rail (§15 "Sidebar collapses to icons").
             // >1024: the full sidebar. It stops being a fixed overlay at
             // `sm`, which is also where the sheet stops existing.
@@ -335,7 +389,16 @@ export function AppShell() {
         </main>
       </div>
 
-      {/* §15 mobile: "Bottom tab bar: Dashboard · Record · Reports · More." */}
+      {/* §15 mobile: "Bottom tab bar: Dashboard · Record · Reports · More."
+
+          Deliberately NOT a material, unlike the header. Its inactive labels
+          are --muted-foreground painted straight onto the bar with no chip
+          under them, which measures 2.57:1 once translucency composites it
+          over content — a clear A-09 failure. The only way to earn the
+          material here would be to raise every label to --foreground, which
+          deletes the single signal telling a reader which tab they are on.
+          A better-looking bar that cannot say where you are is a worse bar,
+          so this one stays opaque and keeps its divider. */}
       <nav
         aria-label="Primary"
         className="fixed inset-x-0 bottom-0 z-30 flex border-t border-border bg-card sm:hidden print:hidden"
@@ -348,6 +411,10 @@ export function AppShell() {
             className={({ isActive }) =>
               cn(
                 'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground',
+                // A bar segment, not an object: the press is a fill. This is
+                // the most-tapped control in the product and it acknowledged
+                // nothing at all until now.
+                'transition-colors [transition-duration:100ms] ease-out active:bg-accent active:text-foreground',
                 isActive && 'text-foreground',
               )
             }
@@ -363,7 +430,10 @@ export function AppShell() {
           aria-label="More"
           aria-expanded={sheetOpen}
           onClick={() => setSheetOpen(true)}
-          className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground"
+          className={cn(
+            'flex min-h-[56px] flex-1 flex-col items-center justify-center gap-1 px-1 text-xs font-medium text-muted-foreground',
+            'transition-colors [transition-duration:100ms] ease-out active:bg-accent active:text-foreground',
+          )}
         >
           <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
           <span>More</span>

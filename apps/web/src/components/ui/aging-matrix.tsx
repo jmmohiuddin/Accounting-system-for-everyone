@@ -273,7 +273,7 @@ export function AgingMatrix({
                     <td
                       key={bucket.id}
                       className={cn(
-                        'px-3 py-2 text-right tabular-nums',
+                        'px-3 py-2 text-right tabular-nums lining-nums',
                         '[@container_(min-width:56rem)]:px-4',
                       )}
                     >
@@ -314,7 +314,7 @@ export function AgingMatrix({
 
                 <td
                   className={cn(
-                    'px-3 py-2 text-right font-semibold tabular-nums text-foreground',
+                    'px-3 py-2 text-right font-semibold tabular-nums lining-nums text-foreground',
                     '[@container_(min-width:56rem)]:px-4',
                   )}
                 >
@@ -343,7 +343,7 @@ export function AgingMatrix({
                   <td
                     key={bucket.id}
                     className={cn(
-                      'border-b-4 border-double border-foreground px-3 py-2 text-right font-semibold tabular-nums text-foreground',
+                      'border-b-4 border-double border-foreground px-3 py-2 text-right font-semibold tabular-nums lining-nums text-foreground',
                       '[@container_(min-width:56rem)]:px-4',
                     )}
                   >
@@ -352,7 +352,7 @@ export function AgingMatrix({
                 ))}
                 <td
                   className={cn(
-                    'border-b-4 border-double border-foreground px-3 py-2 text-right font-semibold tabular-nums text-foreground',
+                    'border-b-4 border-double border-foreground px-3 py-2 text-right font-semibold tabular-nums lining-nums text-foreground',
                     '[@container_(min-width:56rem)]:px-4',
                   )}
                 >

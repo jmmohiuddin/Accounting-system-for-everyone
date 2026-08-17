@@ -3,7 +3,11 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { Loader2 } from 'lucide-react';
 import * as React from 'react';
 import { cn } from '@/lib/utils';
-import { inControlSpinner, touchTargetOverlay } from '@/components/ui/component-state';
+import {
+  inControlSpinner,
+  pressResponse,
+  touchTargetOverlay,
+} from '@/components/ui/component-state';
 
 /**
  * Standard shadcn/ui Button — the first component installed, proving the
@@ -13,9 +17,18 @@ import { inControlSpinner, touchTargetOverlay } from '@/components/ui/component-
  */
 const buttonVariants = cva(
   'inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ' +
-    'transition-colors motion-reduce:transition-none ' +
-    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
-    'focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+    // The press. `transition-colors` used to live here, which meant a
+    // button acknowledged a MOUSE (hover) and ignored a finger — on a
+    // product whose Record flow is designed at 390px. `pressResponse`
+    // carries the colour transition too, so nothing is lost.
+    pressResponse +
+    ' focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ' +
+    'focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 ' +
+    // A disabled button must not appear to take a press it is going to
+    // ignore. `pointer-events-none` above stops :active on a mouse; this
+    // covers the aria-disabled case and anything that still receives the
+    // state.
+    'disabled:active:scale-100 aria-disabled:active:scale-100',
   {
     variants: {
       variant: {

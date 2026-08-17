@@ -31,7 +31,11 @@ const CardTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<HT
   ({ className, ...props }, ref) => (
     <h3
       ref={ref}
-      className={cn('text-lg font-semibold leading-none tracking-tight', className)}
+      // No `tracking-tight`. `text-lg` now carries its own tracking
+      // (-0.008em) from the optical scale, and -0.025em is a value for
+      // display type that was being applied to an 18px card title because
+      // the scale used to carry nothing at all.
+      className={cn('text-lg font-semibold leading-none', className)}
       {...props}
     />
   ),

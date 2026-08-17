@@ -227,7 +227,7 @@ const TableHead = React.forwardRef<HTMLTableCellElement, TableHeadProps>(
         // competed for the same level of the hierarchy.
         'h-10 px-2 align-middle text-xs font-semibold text-muted-foreground',
         '[&:has([role=checkbox])]:pr-0',
-        numeric ? 'text-right tabular-nums' : 'text-left',
+        numeric ? 'text-right tabular-nums lining-nums' : 'text-left',
         className,
       )}
       {...props}
@@ -252,7 +252,13 @@ const TableCell = React.forwardRef<HTMLTableCellElement, TableCellProps>(
       ref={ref}
       className={cn(
         'p-2 align-middle [&:has([role=checkbox])]:pr-0',
-        numeric && 'text-right tabular-nums',
+        // `lining-nums` alongside `tabular-nums`: a handful of system faces
+        // default to OLD-STYLE figures, whose 3, 4, 7 and 9 drop below the
+        // baseline. Tabular spacing keeps such a column the right WIDTH
+        // while the digits themselves still fail to line up — the exact
+        // failure N-01 exists to prevent, on the devices least likely to be
+        // the ones anybody checks.
+        numeric && 'text-right tabular-nums lining-nums',
         className,
       )}
       {...props}

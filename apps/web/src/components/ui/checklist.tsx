@@ -95,15 +95,22 @@ const STATUS_PRESENTATION: Record<
     iconClass: string;
   }
 > = {
-  // The emerald/amber values are the existing `success`/`warning` semantic
-  // tokens from Badge, in both their light and dark forms — not new colours
-  // (G-01). The Badge beside each icon carries the word, so the colour is
+  // These now ARE the `--success` / `--warning` tokens. The comment here
+  // used to read "the existing semantic tokens from Badge, in both their
+  // light and dark forms", which was written in good faith and was not
+  // true: Badge had no tokens to borrow, only raw `emerald-600` /
+  // `amber-500` values it had chosen itself, so this file copied a copy.
+  // That is exactly how a missing token spreads, and why the fix belonged
+  // in `index.css` rather than in any of the four files that had worked
+  // around it.
+  //
+  // The Badge beside each icon carries the word, so the colour is
   // reinforcement, never the message (A-03/D6).
   done: {
     icon: CheckCircle2,
     word: 'Done',
     badge: 'success',
-    iconClass: 'text-emerald-600 dark:text-emerald-500',
+    iconClass: 'text-success',
   },
   current: { icon: ArrowRight, word: 'Now', badge: 'default', iconClass: 'text-foreground' },
   upcoming: { icon: Circle, word: 'Next', badge: 'outline', iconClass: 'text-muted-foreground' },
@@ -111,7 +118,7 @@ const STATUS_PRESENTATION: Record<
     icon: Lock,
     word: 'Blocked',
     badge: 'warning',
-    iconClass: 'text-amber-600 dark:text-amber-500',
+    iconClass: 'text-warning',
   },
 };
 

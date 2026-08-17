@@ -73,6 +73,32 @@
        take --destructive. */
     --destructive-surface: 0 70% 48%;
 
+    /* §3.3's other two semantic states, which the token file had never
+       defined — so C-02 ("Overdue is --warning and also says 'Overdue'")
+       could not be obeyed, and components reaching for a state colour reached
+       into the raw Tailwind palette instead. That is a G-01 violation by
+       omission: the design system left a hole and the screens filled it.
+
+       Both are INK, and neither gets a `-surface` companion. --destructive
+       needed the split because a Delete BUTTON exists and near-white text has
+       to sit on it. "Overdue" and "Paid" are a word and a colour beside it
+       (D6/C-02), never a filled control, so a second token would be a token
+       with no call site.
+
+       Measured against --background / --card, matching the method that
+       produced every other value in this file:
+         --warning  6.05:1 / 6.31:1
+         --success  5.92:1 / 6.18:1
+       Both clear A-09's 4.5:1 for text, and both are pitched at the same
+       presence as --destructive (6.07:1 / 6.33:1) so the three semantic inks
+       read as one family rather than as three separate decisions.
+
+       --info is deliberately still absent. §3.3 reserves it and says not to
+       use it until it has a defined meaning; adding it "for completeness"
+       would be inventing a meaning in a stylesheet. */
+    --warning: 38 100% 26%;
+    --success: 152 80% 24%;
+
     --border: 30 15% 88%;
 
     /* A-09 requires >= 3:1 contrast for a UI COMPONENT boundary, and
@@ -133,6 +159,21 @@
     --destructive: 0 91% 71%;
     --destructive-foreground: 0 0% 98%;
 
+    /* 7.06:1 / 6.69:1 and 6.93:1 / 6.57:1 on --background / --card.
+       Both sit just BELOW --destructive's 7.20:1 rather than above it, which
+       is deliberate: amber and green on a near-black page are naturally more
+       luminous than red, and left unadjusted they out-shout a failed
+       integrity check. C-03 calls that check "the one place in the product
+       where alarm is proportionate", so nothing else may be louder than it.
+
+       The margin is thin enough that it is not eyeballable — `--success` was
+       first set at 44% lightness, which measured 7.239:1 against
+       --destructive's 7.196:1 and inverted the order by four thousandths.
+       That is why the ordering is asserted in `theme-tokens.test.ts` and not
+       merely written down here. */
+    --warning: 40 88% 43%;
+    --success: 152 58% 43%;
+
     --border: 0 0% 15%;
     --border-strong: 0 0% 42%;
     --input: var(--border-strong);
@@ -148,6 +189,33 @@
 
   body {
     @apply bg-background text-foreground;
+  }
+
+  /*
+   * Latency is the foundation the whole feel of an interface sits on, and
+   * the moment lag appears the sense of directness falls off a cliff. The
+   * cheapest latency in the product to delete is the one nobody put there
+   * deliberately: mobile browsers hold a tap for ~300ms waiting to find out
+   * whether a second one is coming, because a double-tap zooms.
+   *
+   * `touch-action: manipulation` says "this element has no double-tap
+   * gesture", and the wait disappears. Every button in the app gets ~300ms
+   * faster on a phone for one declaration.
+   *
+   * Scoped to controls rather than to `*` on purpose: pinch-to-zoom is
+   * untouched everywhere (A-10 requires 200% zoom to work), and double-tap
+   * zoom still works on the page's actual CONTENT — a figure in a statement
+   * is exactly the thing someone might double-tap to enlarge.
+   */
+  button,
+  [role='button'],
+  a[href],
+  input,
+  select,
+  textarea,
+  summary,
+  label {
+    touch-action: manipulation;
   }
 
   /*
@@ -187,5 +255,177 @@
     html {
       scroll-behavior: auto !important;
     }
+  }
+}
+
+/*
+ * ── Materials ───────────────────────────────────────────────────────────
+ *
+ * Until now every surface in the product was opaque, and the header
+ * consumed a fixed 56px strip that content stopped dead underneath. A
+ * translucent layer with content passing beneath it says something an opaque
+ * bar cannot: that the chrome is floating above one continuous document
+ * rather than sitting beside a second one.
+ *
+ * ── The rule translucency has to obey here, and what it cost ────────────
+ *
+ * A-09 is a hard floor, and it does not bend for atmosphere. Translucent
+ * chrome composites over whatever is scrolling underneath, so its effective
+ * contrast is the contrast against the WORST content that can pass below —
+ * a black cell in a table, a white card. Measured, at this alpha, over the
+ * worst case in each theme:
+ *
+ *   --foreground on the material        9.36:1 light / 7.87:1 dark   PASS
+ *   --muted-foreground on the material  2.57:1 light / 2.67:1 dark   FAIL
+ *
+ * So the rule is not "use the material where it looks good" but:
+ *
+ *   **Only --foreground-weight text may sit DIRECTLY on a material.
+ *   Muted text must sit on an opaque chip on top of it.**
+ *
+ * That is Apple's vibrancy guidance with a number attached, and it is why
+ * exactly one surface in this product uses `.material-chrome`. The app
+ * header qualifies: every muted string in it (the search field, the account
+ * button, the period select) already sits on its own opaque `bg-card` chip,
+ * and the only text directly on the material is the wordmark at
+ * --foreground. The mobile bottom tab bar does NOT qualify and stays
+ * opaque — its inactive labels are --muted-foreground painted straight onto
+ * the bar, and that measures 2.57:1. Raising them to --foreground to earn
+ * the material would delete the only signal that says which tab is
+ * selected, which is a worse interface for a better-looking one.
+ *
+ * The sheet does not qualify either, for a different reason: it already
+ * sits over a dimming scrim, and a light translucent surface stacked on
+ * another translucent surface is where legibility collapses.
+ */
+@layer components {
+  .material-chrome {
+    background-color: hsl(var(--background) / 0.72);
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(180%);
+  }
+
+  /*
+   * The scroll edge, replacing the 1px divider.
+   *
+   * A hard rule under a floating bar draws a line between two things that
+   * are not two things — it is one document, and the bar is above it. A
+   * short fade says the same thing about hierarchy without asserting a
+   * boundary that isn't there.
+   *
+   * There is deliberately no `-above` companion for a bottom-anchored bar.
+   * One was written, and then the only surface that could have used it — the
+   * mobile tab bar — turned out to fail the contrast measurement for a
+   * material and to keep its divider, which left a mirrored class with no
+   * call site. A design system's second variant should be written when
+   * something needs it, not in case something might.
+   *
+   * `pointer-events: none` matters: the fade sits over the content and must
+   * never eat a tap meant for the first row of a table.
+   */
+  .scroll-edge-below {
+    position: relative;
+  }
+
+  .scroll-edge-below::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 0.75rem;
+    pointer-events: none;
+    background-image: linear-gradient(
+      to bottom,
+      hsl(var(--background) / 0.55),
+      hsl(var(--background) / 0)
+    );
+  }
+
+  /*
+   * No `backdrop-filter` in the engine means the material would be a plain
+   * 72%-opacity wash with text scrolling legibly through it — which is the
+   * one outcome A-09 forbids. Fall back to the opaque bar the product
+   * already shipped, plus the divider that goes with it.
+   */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .material-chrome {
+      background-color: hsl(var(--background));
+      border-bottom: 1px solid hsl(var(--border));
+    }
+
+    .scroll-edge-below::after {
+      content: none;
+    }
+  }
+}
+
+/*
+ * ── A-09 / A-08's companions ────────────────────────────────────────────
+ *
+ * `prefers-reduced-motion` had a floor in this file long before today. The
+ * other two user signals did not, because until the material above existed
+ * there was nothing for them to act on. Introducing translucency is what
+ * makes `prefers-reduced-transparency` a real setting rather than a
+ * hypothetical one, so it arrives in the same change that creates the need.
+ */
+@media (prefers-reduced-transparency: reduce) {
+  .material-chrome {
+    background-color: hsl(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  /* With the surface solid, the fade has nothing to soften and the divider
+     it replaced is back to doing the job. */
+  .scroll-edge-below::after {
+    content: none;
+  }
+}
+
+/*
+ * `prefers-contrast: more` is a reader telling the product that the
+ * measured minimum is not enough for them, and the honest response is to
+ * move the values rather than to add an outline and call it done.
+ *
+ * Three changes, all measured against --background / --card:
+ *
+ *   --border           1.23:1 -> 5.69:1 light, 1.31:1 -> 5.90:1 dark.
+ *     A row separator is decoration at the default and the only structure
+ *     a low-vision reader has in a table of forty figures. This is the one
+ *     token whose correct value genuinely differs by reader.
+ *   --border-strong    3.61:1 -> 6.67:1 light, 3.72:1 -> 8.10:1 dark.
+ *   --muted-foreground 5.39:1 -> 8.00:1 light, 6.94:1 -> 11.08:1 dark,
+ *     clearing AAA (7:1) in both themes.
+ *
+ * --foreground, --destructive, --warning, --success and --brand-accent are
+ * all left alone: they already measure 6:1 or better, and shifting the
+ * accent would change the brand rather than the contrast.
+ */
+@media (prefers-contrast: more) {
+  :root {
+    --border: 30 10% 38%;
+    --border-strong: 30 10% 34%;
+    --muted-foreground: 0 0% 30%;
+  }
+
+  .dark {
+    --border: 0 0% 55%;
+    --border-strong: 0 0% 65%;
+    --muted-foreground: 0 0% 76%;
+  }
+
+  /* A material is a translucency effect, and a reader asking for more
+     contrast is asking for fewer of those. Same treatment as
+     reduced-transparency, arrived at from the other direction. */
+  .material-chrome {
+    background-color: hsl(var(--background));
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+
+  .scroll-edge-below::after {
+    content: none;
   }
 }

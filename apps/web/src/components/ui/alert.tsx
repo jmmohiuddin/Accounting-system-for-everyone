@@ -16,7 +16,12 @@ const alertVariants = cva(
         default: 'bg-background text-foreground',
         destructive:
           'border-destructive/50 text-destructive dark:border-destructive [&>svg]:text-destructive',
-        warning: 'border-amber-500/50 text-amber-700 dark:text-amber-400 [&>svg]:text-amber-600',
+        // Tokens, not the raw palette (G-01). This variant carried four
+        // hand-picked amber values across two themes because `--warning` did
+        // not exist; one token now covers all four, and it is the same token
+        // C-02 names for "Overdue". The shape mirrors `destructive` above
+        // exactly, so the two banners can no longer drift apart.
+        warning: 'border-warning/50 text-warning [&>svg]:text-warning',
       },
     },
     defaultVariants: {
@@ -37,7 +42,9 @@ const AlertTitle = React.forwardRef<HTMLParagraphElement, React.HTMLAttributes<H
   ({ className, ...props }, ref) => (
     <h5
       ref={ref}
-      className={cn('mb-1 font-medium leading-none tracking-tight', className)}
+      // Inherits its size, and therefore now inherits the right tracking
+      // with it — which is the whole point of putting tracking on the scale.
+      className={cn('mb-1 font-medium leading-none', className)}
       {...props}
     />
   ),

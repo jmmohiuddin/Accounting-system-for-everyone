@@ -89,7 +89,9 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('text-lg font-semibold leading-none tracking-tight', className)}
+    // `text-lg` carries its own tracking from the optical scale now; see
+    // card.tsx for why the blanket `tracking-tight` had to go.
+    className={cn('text-lg font-semibold leading-none', className)}
     {...props}
   />
 ));

@@ -193,7 +193,7 @@ export function ScheduleTable({
             {summary}
           </p>
         )}
-        <p className="text-xs tabular-nums text-muted-foreground">
+        <p className="text-xs tabular-nums lining-nums text-muted-foreground">
           {postedCount} of {rows.length} periods posted
         </p>
       </div>
@@ -299,8 +299,8 @@ export function ScheduleTable({
                         'px-3 py-2',
                         '[@container_(min-width:56rem)]:px-4',
                         column.type === 'money'
-                          ? 'text-right tabular-nums'
-                          : 'text-left tabular-nums',
+                          ? 'text-right tabular-nums lining-nums'
+                          : 'text-left tabular-nums lining-nums',
                         isPosted
                           ? 'font-medium text-foreground'
                           : 'font-normal text-muted-foreground',
@@ -337,7 +337,7 @@ export function ScheduleTable({
                   <td
                     key={column.id}
                     className={cn(
-                      'border-b-4 border-double border-foreground px-3 py-2 font-semibold tabular-nums text-foreground',
+                      'border-b-4 border-double border-foreground px-3 py-2 font-semibold tabular-nums lining-nums text-foreground',
                       '[@container_(min-width:56rem)]:px-4',
                       column.type === 'money' ? 'text-right' : 'text-left',
                     )}

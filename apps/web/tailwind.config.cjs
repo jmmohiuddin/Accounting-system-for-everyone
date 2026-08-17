@@ -32,6 +32,55 @@ module.exports = {
         ],
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
       },
+      // ── The optical scale ───────────────────────────────────────────────
+      //
+      // A single `letter-spacing` for every size is wrong somewhere, and it
+      // was wrong here: the stack shipped Tailwind's defaults, which set no
+      // tracking at all. Letters read progressively too far apart as type
+      // grows and too close together as it shrinks, so tracking has to be a
+      // function of size — negative as it grows, slightly positive at caption
+      // size. Every entry below carries its own tracking, so `text-2xl` in a
+      // page written by anyone gets the right value without that person
+      // having to know this rule exists.
+      //
+      // **`sm` is deliberately unchanged at 0.** `text-sm` is Body (§4.1) and
+      // therefore the type of nearly the whole product — every table row,
+      // every field, every label. It is also the size at which 106 columns of
+      // `tabular-nums` are set. Tracking those would widen every financial
+      // column in the app to buy an optical correction that 14px does not
+      // need. The curve bites where type is expressive and leaves the dense
+      // surfaces exactly where they were.
+      //
+      // Leading is corrected only where it was actually wrong. Tailwind's
+      // default curve LOOSENS from `xs` (1.33) to `lg` (1.56) before
+      // tightening again, which is backwards — leading should track size
+      // inversely throughout. `lg` and up are re-set; `xs`/`sm`/`base` keep
+      // their default leading so no table's row height moves.
+      fontSize: {
+        xs: ['0.75rem', { lineHeight: '1rem', letterSpacing: '0.01em' }],
+        sm: ['0.875rem', { lineHeight: '1.25rem', letterSpacing: '0em' }],
+        base: ['1rem', { lineHeight: '1.5rem', letterSpacing: '-0.003em' }],
+        lg: ['1.125rem', { lineHeight: '1.5rem', letterSpacing: '-0.008em' }],
+        xl: ['1.25rem', { lineHeight: '1.625rem', letterSpacing: '-0.013em' }],
+        '2xl': ['1.5rem', { lineHeight: '1.875rem', letterSpacing: '-0.018em' }],
+        '3xl': ['1.875rem', { lineHeight: '2.125rem', letterSpacing: '-0.022em' }],
+        '4xl': ['2.25rem', { lineHeight: '2.375rem', letterSpacing: '-0.025em' }],
+        '5xl': ['3rem', { lineHeight: '1', letterSpacing: '-0.028em' }],
+      },
+      // §5's four layout containers, as utilities rather than as a table in a
+      // document nobody can `grep`. Form (560px) was specified at v1.0 and
+      // had never been built, so every entry form in the product was as wide
+      // as whatever column it landed in — and §5 is explicit that a form is
+      // "never wider; long line lengths make forms feel like paperwork".
+      //
+      // In `rem`, not `px`, so a reader who has raised their base text size
+      // gets a container that grows with the type instead of one that
+      // squeezes it (A-10: zoom to 200% without loss of content).
+      maxWidth: {
+        form: '35rem', // 560px — single-column entry
+        reading: '45rem', // 720px — explanations, glossary, confirmations
+        report: '73.75rem', // 1180px — statements and tables
+      },
       colors: {
         border: 'hsl(var(--border))',
         // A-09-compliant control boundary — see index.css for the measured
@@ -63,6 +112,17 @@ module.exports = {
           DEFAULT: 'hsl(var(--muted))',
           foreground: 'hsl(var(--muted-foreground))',
         },
+        // §3.3's other two semantic states. Both are INK only — there is no
+        // `-surface` companion, because neither state has a job that needs
+        // near-white text sitting on a fill. `--destructive` needed the split
+        // because a Delete button exists; "Overdue" and "Reconciled" are a
+        // word and a colour, never a filled button.
+        //
+        // Deliberately NOT brand-coloured (§3.3: "a state is information, not
+        // identity"), and `--info` is deliberately absent — §3.3 reserves it
+        // and says not to use it until it has a defined meaning.
+        warning: 'hsl(var(--warning))',
+        success: 'hsl(var(--success))',
         accent: {
           DEFAULT: 'hsl(var(--accent))',
           foreground: 'hsl(var(--accent-foreground))',

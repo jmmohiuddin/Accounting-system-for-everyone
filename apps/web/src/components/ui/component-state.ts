@@ -50,6 +50,49 @@ export const microFeedback =
   'transition-colors [transition-duration:100ms] ease-out motion-reduce:transition-none';
 
 /**
+ * §10 micro-feedback, on the PRESS.
+ *
+ * The product had no press state at all: not one `active:` transform in the
+ * codebase, so every control in it went from hover straight to whatever
+ * happened next. On a phone, where there is no hover, that meant a button
+ * gave no acknowledgement whatsoever between the finger landing and the
+ * server answering.
+ *
+ * CSS `:active` fires on pointer-DOWN, which is the point. Feedback that
+ * waits for the release is feedback that arrives after the user has already
+ * decided the interface is slow, and this is the cheapest large improvement
+ * in perceived quality available anywhere in the product — no JavaScript, no
+ * library, no state.
+ *
+ * ── Why 0.97, and why it is not on everything ──────────────────────────
+ *
+ * 0.97 on a 44px control is about 1.3px of travel: felt, not watched. It
+ * reads as the control taking the press rather than as an animation playing.
+ * The press-in is 60ms and the release 100ms, because a press should feel
+ * caught instantly and let go gently.
+ *
+ * This is for controls shaped like a BUTTON — something with an edge, that
+ * you push. It is deliberately not applied to full-width rows (a command
+ * palette result, a sidebar link) or to table cells: scaling a row shifts
+ * its neighbours, and scaling a figure cell breaks the tabular grid that
+ * N-01 exists to protect, for the duration of the press. A surface you touch
+ * responds with its fill; an object you push responds with its size.
+ *
+ * ── Reduced motion (A-08) ──────────────────────────────────────────────
+ *
+ * A scale is exactly the kind of movement `prefers-reduced-motion` is about,
+ * so it is switched off — and replaced, not simply deleted. Reduced motion
+ * means a gentler equivalent, never no feedback: an opacity step is not
+ * vestibular and still says "I heard you". Deleting the press state for
+ * these readers would leave them with the product as it was this morning.
+ */
+export const pressResponse =
+  'transition-[transform,opacity,color,background-color,border-color] ' +
+  '[transition-duration:100ms] ease-out ' +
+  'active:scale-[0.97] active:[transition-duration:60ms] ' +
+  'motion-reduce:active:scale-100 motion-reduce:active:opacity-80';
+
+/**
  * §10 state change — expand, reveal, a row changing status. 180ms `ease-out`.
  */
 export const stateChange =

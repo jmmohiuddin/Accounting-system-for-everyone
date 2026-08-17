@@ -142,6 +142,14 @@ export function Popover({
   const [fallbackPosition, setFallbackPosition] = useState<{ top: number; left: number } | null>(
     null,
   );
+  /**
+   * Which side of the trigger the panel ended up on, so the panel can grow
+   * OUT of the trigger rather than out of its own middle — see
+   * `transformOrigin` below. Only the measured path can know this; the
+   * anchor-positioning path hands the flip to the engine and never reports
+   * it back, which is why the default has to be right on its own.
+   */
+  const [placement, setPlacement] = useState<'below' | 'above'>('below');
 
   const wrapperRef = useRef<HTMLSpanElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -248,8 +256,10 @@ export function Popover({
       let top = rect.bottom + GAP_PX;
       const overflowsBottom = viewportHeight > 0 && top + panelHeight > viewportHeight - EDGE_PX;
       const fitsAbove = rect.top - GAP_PX - panelHeight > EDGE_PX;
-      if (overflowsBottom && fitsAbove) top = rect.top - GAP_PX - panelHeight;
+      const flipped = overflowsBottom && fitsAbove;
+      if (flipped) top = rect.top - GAP_PX - panelHeight;
 
+      setPlacement(flipped ? 'above' : 'below');
       setFallbackPosition({ top, left });
     };
 
@@ -318,17 +328,39 @@ export function Popover({
 
   const triggerStyle = anchorSupported ? ({ anchorName } as unknown as CSSProperties) : undefined;
 
+  /**
+   * If something appears from somewhere, it should appear to come FROM
+   * there. The panel scales in from 95% (§10), and a scale grows from its
+   * transform origin — which defaults to the element's own centre, so the
+   * panel was expanding out of its middle and the spatial relationship
+   * between the word a reader tapped and the explanation they got was
+   * left to them to infer.
+   *
+   * Anchoring the origin to the corner nearest the trigger makes the panel
+   * emerge from the trigger, and — because the exit reverses the same
+   * transform — return into it. Enter and exit along one path.
+   *
+   * `top left` is the correct default rather than a guess: the panel hangs
+   * below the trigger and extends to the inline end in both the anchor-
+   * positioned and the measured path, so its top-left corner is the one
+   * touching the trigger in every case except a flip near the bottom of the
+   * viewport.
+   */
+  const transformOrigin = placement === 'above' ? 'bottom left' : 'top left';
+
   const panelStyle: CSSProperties = anchorSupported
     ? ({
         positionAnchor: anchorName,
         positionArea: 'block-end span-inline-end',
         positionTryFallbacks: 'flip-block, flip-inline',
         marginBlockStart: `${GAP_PX}px`,
+        transformOrigin,
       } as unknown as CSSProperties)
     : {
         top: fallbackPosition ? `${fallbackPosition.top}px` : undefined,
         left: fallbackPosition ? `${fallbackPosition.left}px` : undefined,
         margin: 0,
+        transformOrigin,
       };
 
   return (

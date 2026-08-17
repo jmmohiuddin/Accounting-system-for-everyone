@@ -46,9 +46,12 @@ const toastVariants = cva(
       variant: {
         default: 'border-border bg-background text-foreground',
         destructive: 'border-destructive bg-destructive-surface text-destructive-foreground',
-        // Semantic state color, not a brand color — same emerald used by
-        // Badge/Alert's `success` variant (Design System §2.3).
-        success: 'border-emerald-600/50 bg-background text-foreground dark:border-emerald-500/50',
+        // Semantic state colour, not a brand colour, and now the actual
+        // token rather than the two raw emeralds that stood in for it while
+        // `--success` did not exist. One value replaces a light/dark pair,
+        // so this can no longer drift from Badge and Alert by being edited
+        // in one file and not in the others (G-01).
+        success: 'border-success/50 bg-background text-foreground',
       },
     },
     defaultVariants: { variant: 'default' },
