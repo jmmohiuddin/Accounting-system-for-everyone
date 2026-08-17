@@ -273,7 +273,28 @@ Four independent audits (PRD, TRD, wireframes/UI-UX, test quality) ran before an
 
 `test/global-setup.ts` used **fixed** database names and dropped them at the start of every run, so two concurrent runs destroyed each other's databases. This produced 13, then 11, then 33 failures on _unchanged code_, with a different failing set each time. Several failures reported during this pass were phantom, including a "958 passed / 6 failed" baseline that was pure collision noise. Isolation is now per run rather than by convention. **Any measurement taken during that window should be re-taken rather than trusted.**
 
-### 10.4 Deliberately left alone
+### 10.4 The unverified-assertion pattern — four instances, and one still open
+
+Four separate defects this pass turned out to be the same defect, and naming it is worth more than any of the individual fixes.
+
+**TypeScript was told an answer instead of asked to check one**, in four places:
+
+| Where                                            | What it hid                                                                                                                |
+| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| `FakeClientRepo.create` — `as Client`            | A missing `paymentTermDays` produced `Invalid Date` on every invoice the fake created, reported as passing tests           |
+| `FakeVendorRepo.create` — `as Vendor`            | The same, for every derived bill due date                                                                                  |
+| `request<T>()` — `response.json() as Promise<T>` | An API response reshape compiled cleanly while every caller went on typechecking against a shape the server no longer sent |
+| (the earlier `as` cast in the same family)       | A required column added to a model with no compile error anywhere                                                          |
+
+The control group matters as much as the instances. The **two allocation-repository fakes are properly typed, with no cast** — and `tsc` flagged both the instant their type widened. Same category of change, opposite outcomes, and the difference is entirely whether the code asserts or declares.
+
+**One of the four is fixed only at the single site where it bit.** `apps/web/src/api/http.ts` ends `request<T>` with `response.json() as Promise<T>`, and **179 SDK functions across `apps/web/src/api/endpoints/` each declare their own return type by hand**. Every one of those is a place where a changed API response fails to compile _nowhere_ and starts lying instead.
+
+This was found the hard way: the credit-limit envelope reshaped a shipped endpoint, and the argument for accepting a breaking change was _"the only consumer is our own web client, so `tsc` enumerates every call site."_ After the reshape, **`tsc` reported nothing at all**. The property that made the change safe was contingent on one hand-maintained line being correct, and it had gone stale silently. Correcting that single line produced the four call-site errors that made the change reviewable.
+
+**Recommended fix, not yet done and deliberately out of this pass's scope:** the durable answer is not editing 179 call sites, it is making `request` verify rather than assert — `packages/shared` already owns the DTOs, so giving them runtime schemas the SDK can parse would make a response-shape change fail at the boundary rather than propagate as a lie. A contract test comparing each route's response schema against its SDK function's declared type is the cheaper interim. Doing neither leaves the API/SDK seam as the one place in this codebase where the compiler is confidently wrong.
+
+### 10.5 Deliberately left alone
 
 Recorded so a later reader does not "fix" them: the closing entries' loss inversion is branchless — it comes from signed-amount helpers, so no hand-written `if` can be backwards; the drawings sign is _derived_ from each account's `debitNormal` flag rather than assumed, because this chart binds `OWNER_DRAWINGS` to credit-normal Profit Share accounts; `readClosingPlan` excludes closing entries so a reopen recomputes the same net income instead of double-counting; and `SUPPRESSED_FROM_TIMELINE` is deliberately empty rather than deleted, because the rule it encodes outlived its only member.
 
