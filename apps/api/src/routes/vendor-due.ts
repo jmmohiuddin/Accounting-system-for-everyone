@@ -22,8 +22,12 @@ import {
  * Vendor Due endpoints (Architecture §14.2, founder decisions
  * 2026-07-23). Controller responsibilities only — every RULE (bill
  * numbering, due/aging/overdue, the atomic payment-plus-journal write)
- * lives in VendorDueService. Mirrors routes/client-due.ts, minus VAT and
- * with a mandatory founder-supplied dueDate on bill creation.
+ * lives in VendorDueService. Mirrors routes/client-due.ts, minus VAT.
+ *
+ * `dueDate` on bill creation was MANDATORY (founder decision 2026-07-23);
+ * FR-70 made it optional, derived from the vendor's `paymentTermDays` when
+ * absent and taken verbatim when present. See CreateBillInput.dueDate for
+ * why both halves are kept.
  */
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
@@ -47,7 +51,10 @@ const CreateBillBody = z.object({
   vendorId: UuidString,
   categoryAccountCode: z.string().min(1),
   billDate: DateOnly.optional(),
-  dueDate: DateOnly,
+  // Optional since FR-70 — omit it and the vendor's own payment terms
+  // decide. Supplying one still wins, because a bill often carries a date
+  // the vendor printed that is not their standard terms.
+  dueDate: DateOnly.optional(),
   vendorReferenceNumber: z.string().optional(),
   lines: z.array(z.object({ description: z.string().min(1), amount: DecimalString })).min(1),
 });
@@ -169,7 +176,7 @@ export default async function vendorDueRoutes(app: FastifyInstance) {
         vendorId: request.body.vendorId,
         categoryAccountCode: request.body.categoryAccountCode,
         billDate: request.body.billDate ? toUtcDate(request.body.billDate) : undefined,
-        dueDate: toUtcDate(request.body.dueDate),
+        dueDate: request.body.dueDate ? toUtcDate(request.body.dueDate) : undefined,
         vendorReferenceNumber: request.body.vendorReferenceNumber,
         lines: request.body.lines,
         createdByFounderId: request.user.founderId,

@@ -22,11 +22,27 @@ export interface CreateBillInput {
   createdByFounderId: string;
   /** Defaults to today. */
   billDate?: Date;
-  /** Mandatory, founder-supplied — never defaulted or computed (founder
-   * decision 2026-07-23: "Bills use a founder-supplied due date. Do not
-   * assume a default payment term." — unlike Invoice.dueDate, which is
-   * always issueDate + 15 days, BR-10). */
-  dueDate: Date;
+  /**
+   * ── SUPERSEDED, not deleted ─────────────────────────────────────────
+   *
+   * This was MANDATORY, founder-supplied, never defaulted or computed —
+   * founder decision 2026-07-23, verbatim: "Bills use a founder-supplied
+   * due date. Do not assume a default payment term." That was correct
+   * while there was nowhere to record a vendor's terms.
+   *
+   * FR-70 (2026-08-17) added `vendors.paymentTermDays` and changed the
+   * premise, so the field is now OPTIONAL:
+   *
+   *   supplied → taken verbatim, exactly as before
+   *   omitted  → billDate + the vendor's own `paymentTermDays`
+   *
+   * Optional-with-derivation rather than derived-only, deliberately. A
+   * bill frequently carries a due date the vendor printed on it that is
+   * not their standard terms; deriving always would refuse a fact the
+   * founder is looking at. Deriving never is the daily typing FR-70
+   * exists to remove. Both are wrong on their own.
+   */
+  dueDate?: Date;
   /** The vendor's own invoice/reference number, exactly as printed on
    * their bill — free text, never validated (founder decision
    * 2026-07-23). */

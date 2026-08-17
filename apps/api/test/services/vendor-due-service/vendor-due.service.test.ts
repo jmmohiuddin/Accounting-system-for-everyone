@@ -69,11 +69,26 @@ class FakeVendorRepo implements VendorRepository {
     const row = {
       ...data,
       contactInfo: data.contactInfo ?? null,
+      // The COLUMN's defaults, restated by hand. This fake casts
+      // `as Vendor`, so TypeScript cannot see a missing field — and a
+      // missing `paymentTermDays` is not a harmless undefined: it reaches
+      // `computeDueDate` and makes every derived bill due date an Invalid
+      // Date, which the fake would report as passing. Prisma supplies these
+      // from the column defaults on the real path (20260817160000).
+      paymentTermDays: 15,
+      creditLimit: null,
       archivedAt: null,
       createdAt: new Date(),
     } as Vendor;
     this.rows.set(row.id, row);
     return row;
+  }
+
+  /** Test-only: put a vendor on different terms, so a test can say "this
+   * supplier is Net 30" without a write path that does not exist yet. */
+  setTerms(id: string, paymentTermDays: number) {
+    const row = this.rows.get(id);
+    if (row) this.rows.set(id, { ...row, paymentTermDays });
   }
   async findMany(filter: Parameters<VendorRepository['findMany']>[0] = {}) {
     return [...this.rows.values()].filter((v) => filter.includeArchived || !v.archivedAt);
@@ -788,6 +803,99 @@ describe('VendorDueServiceImpl', () => {
       expect(report.companyTotalDue.toFixed(2)).toBe('1000.00');
       expect(report.vendors).toHaveLength(1);
       expect(report.vendors[0]!.totalDue.toFixed(2)).toBe('1000.00');
+    });
+
+    /**
+     * FR-70 — a bill's due date, which SUPERSEDES founder decision
+     * 2026-07-23 ("Bills use a founder-supplied due date. Do not assume a
+     * default payment term.").
+     *
+     * Both halves are tested because both are the decision. Deriving always
+     * would refuse a due date the vendor printed on the bill in the
+     * founder's hand; deriving never is the daily typing FR-70 removes.
+     */
+    describe('due date (FR-70, superseding the 2026-07-23 rule)', () => {
+      const BILL_DATE = new Date('2026-06-01T00:00:00.000Z');
+
+      it('takes a supplied due date verbatim, exactly as before', async () => {
+        // The old rule's behaviour, preserved. A vendor's printed date of
+        // 20 June is neither 15 nor 30 days out — it is simply what the
+        // bill says, and it survives untouched.
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        const bill = await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: BILL_DATE,
+          dueDate: new Date('2026-06-20T00:00:00.000Z'),
+          lines: [{ description: 'Supplies', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        expect(bill.bill.dueDate.toISOString()).toBe('2026-06-20T00:00:00.000Z');
+      });
+
+      it("derives from the vendor's terms when none is supplied", async () => {
+        // Net 30 vendor billed 1 June → due 1 July. Hand-computed: June has
+        // 30 days, so thirty days after the 1st is the 1st of July.
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        vendors.setTerms(vendor.id, 30);
+
+        const bill = await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: BILL_DATE,
+          lines: [{ description: 'Supplies', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        expect(bill.bill.dueDate.toISOString()).toBe('2026-07-01T00:00:00.000Z');
+      });
+
+      it('falls back to the column default for a vendor nobody has configured', async () => {
+        // 1 June + 15 = 16 June.
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        const bill = await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: BILL_DATE,
+          lines: [{ description: 'Supplies', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        expect(bill.bill.dueDate.toISOString()).toBe('2026-06-16T00:00:00.000Z');
+      });
+
+      it('still refuses a supplied due date before the bill date', async () => {
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        await expect(
+          service.createBill({
+            vendorId: vendor.id,
+            categoryAccountCode: '6400',
+            billDate: BILL_DATE,
+            dueDate: new Date('2026-05-01T00:00:00.000Z'),
+            lines: [{ description: 'Supplies', amount: '100.00' }],
+            createdByFounderId: 'founder-1',
+          }),
+        ).rejects.toThrow(ValidationError);
+      });
+
+      it('cannot produce a derived date before the bill date, at any terms', async () => {
+        // A derived date is billDate + a term the database constrains to be
+        // >= 0, so the check above is unreachable from this path. Zero terms
+        // is the boundary: due on receipt, the same day, never earlier.
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        vendors.setTerms(vendor.id, 0);
+
+        const bill = await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: BILL_DATE,
+          lines: [{ description: 'Supplies', amount: '100.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        expect(bill.bill.dueDate.toISOString()).toBe(BILL_DATE.toISOString());
+      });
     });
 
     /**

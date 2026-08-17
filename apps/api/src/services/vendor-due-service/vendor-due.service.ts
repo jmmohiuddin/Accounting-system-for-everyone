@@ -28,6 +28,10 @@ import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import { formatTaka } from '../shared/error-copy.js';
 import { buildBillRecordLines, buildPaymentSettlementLines } from './accrual-posting.js';
 import { buildAgingBuckets, computeSubtotal } from './due-calculation.js';
+// From the SHARED due module, not from Client Due: the due-date arithmetic
+// is identical for an invoice and a bill, and it lives in one place so the
+// two can never drift (FR-70).
+import { computeDueDate } from '../due-tracking/due-calculation.js';
 import { computeBillSettlement } from './settlement.js';
 import type {
   BillDue,
@@ -132,7 +136,17 @@ export class VendorDueServiceImpl implements VendorDueService {
     }
 
     const billDate = input.billDate ?? new Date();
-    if (input.dueDate.getTime() < billDate.getTime()) {
+    // FR-70 — the vendor's agreed terms when no due date is supplied, and
+    // the supplied one verbatim when there is. See `CreateBillInput.dueDate`
+    // for why both halves are kept. `vendor` is already loaded above, so
+    // deriving costs no extra read, and `paymentTermDays` is NOT NULL with
+    // a default of 15, so a vendor nobody has configured still gets a real
+    // date rather than an absent one.
+    const dueDate = input.dueDate ?? computeDueDate(billDate, vendor.paymentTermDays);
+    if (dueDate.getTime() < billDate.getTime()) {
+      // Reachable only from a SUPPLIED date: a derived one is billDate plus
+      // a term the database constrains to be non-negative, so it can never
+      // land before the bill.
       throw new ValidationError('Due date cannot be before the bill date');
     }
 
@@ -175,7 +189,7 @@ export class VendorDueServiceImpl implements VendorDueService {
         categoryAccountId: categoryAccount.id,
         createdByFounderId: input.createdByFounderId,
         billDate,
-        dueDate: input.dueDate,
+        dueDate,
         subtotal,
         vendorReferenceNumber: input.vendorReferenceNumber,
         journalEntryId: entry.id,

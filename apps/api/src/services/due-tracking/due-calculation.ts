@@ -77,3 +77,44 @@ export function buildAgingBuckets<T extends AgingEntry>(entries: T[], asOf: Date
 
   return labels.map((label) => ({ label, amount: totals.get(label)! }));
 }
+
+/**
+ * ── BR-10 CHANGED MEANING (FR-70, 2026-08-17). READ THIS. ──────────────
+ *
+ * BR-10 used to be "an invoice is due 15 days after it is issued", full
+ * stop, and this constant WAS that rule. It is not any more.
+ *
+ * BR-10 is now "an invoice is due after the party's agreed payment terms",
+ * and the terms live on the party — `clients.payment_term_days`,
+ * `vendors.payment_term_days` (migration 20260817160000). This constant is
+ * no longer a rule at all: it is the FALLBACK for a caller that has no
+ * party to ask, and its value is 15 only because that is the column's
+ * default, which is in turn 15 so that new invoices go on behaving exactly
+ * as existing ones do.
+ *
+ * The renaming is deliberate and is the point. `INVOICE_TERM_DAYS` read as
+ * "the term for an invoice"; a constant by that name sitting next to a
+ * per-party column is how someone concludes the column is advisory. If you
+ * are reaching for this value while holding a client or a vendor, you want
+ * THEIR `paymentTermDays`, not this.
+ */
+export const DEFAULT_INVOICE_TERM_DAYS = 15;
+
+/**
+ * The due date for a document issued on `issueDate` under `termDays`.
+ *
+ * `termDays` is required rather than defaulted, so that every call site has
+ * to say where its terms came from. A default here would let a caller that
+ * simply forgot to load the party silently produce Net 15 invoices for a
+ * customer on Net 30, and the resulting invoice is indistinguishable from a
+ * correct one — it is a plausible date, on a real invoice, sent to a real
+ * customer.
+ *
+ * A term of 0 is legitimate ("due on receipt") and yields the issue date.
+ * The arithmetic is unchanged from the fixed-15 version, deliberately: the
+ * same `getTime()` addition, so an invoice at 15 days produces the exact
+ * date it always did.
+ */
+export function computeDueDate(issueDate: Date, termDays: number): Date {
+  return new Date(issueDate.getTime() + termDays * MS_PER_DAY);
+}
