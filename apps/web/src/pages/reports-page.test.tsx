@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { FounderSummaryDto } from '@nfos/shared';
 import { ReportsPage } from './reports-page.js';
-import { ACCOUNTING_ONLY_STATEMENT_ROUTES } from '@/components/statements';
+import { ACCOUNTING_ONLY_ROUTES } from '@/components/statements';
 import { ModeProvider, isAccountingOnlyRoute, term, type Mode } from '@/mode';
 
 const { listFoundersMock } = vi.hoisted(() => ({ listFoundersMock: vi.fn() }));
@@ -85,10 +85,10 @@ describe('ReportsPage', () => {
     expect(container.textContent).not.toMatch(/trial balance/i);
   });
 
-  it('the Simple-mode card list is gated by ACCOUNTING_ONLY_STATEMENT_ROUTES, not by a local guess', () => {
+  it('the Simple-mode card list is gated by ACCOUNTING_ONLY_ROUTES, not by a local guess', () => {
     // If the list ever grows, this page hides the new route too — the two
     // cannot drift, which is the whole point of consulting the constant.
-    expect(ACCOUNTING_ONLY_STATEMENT_ROUTES).toContain('/reports/trial-balance');
+    expect(ACCOUNTING_ONLY_ROUTES).toContain('/reports/trial-balance');
     expect(isAccountingOnlyRoute('/reports/trial-balance')).toBe(true);
     expect(isAccountingOnlyRoute('/reports/balance-sheet')).toBe(false);
   });

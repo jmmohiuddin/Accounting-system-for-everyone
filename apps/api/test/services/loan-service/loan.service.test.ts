@@ -208,6 +208,10 @@ describe('LoanServiceImpl', () => {
         if (role === 'INTEREST_PAYABLE') return INTEREST_PAYABLE;
         throw new NotFoundError(`No account is bound to the role ${role}`);
       }),
+      // Same shape as `resolve`, but null for an unbound role rather than a
+      // throw — see `AccountResolver.tryResolve`. New service tests should use
+      // `test/helpers/account-resolver-fake.ts` rather than hand-rolling this.
+      tryResolve: vi.fn(async (role: AccountRole) => resolver.resolve(role).catch(() => null)),
       resolveForOwner: vi.fn(),
       resolveMany: vi.fn(async (roles: AccountRole[]) => {
         const map = new Map();

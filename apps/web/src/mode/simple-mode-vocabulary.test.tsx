@@ -4,12 +4,14 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssetDto } from '@nfos/shared';
 // Vite's `?raw` — the route tree as text. See the coverage block below for
 // why the source and not the component.
 import routesSource from '../app-routes.tsx?raw';
 import { AppShell } from '@/components/app-shell.js';
 import { CreateAssetDialog } from '@/components/assets/create-asset-dialog.js';
 import { DisposeAssetDialog } from '@/components/assets/dispose-asset-dialog.js';
+import { ReviseDepreciationDialog } from '@/components/assets/revise-depreciation-dialog.js';
 import { CreateBudgetDialog } from '@/components/budgets/create-budget-dialog.js';
 import { EditBudgetDialog } from '@/components/budgets/edit-budget-dialog.js';
 import { CreateClientDialog } from '@/components/clients/create-client-dialog.js';
@@ -71,6 +73,9 @@ import { PaymentCalendarPage } from '@/pages/payment-calendar-page.js';
 import { VendorStatementPage } from '@/pages/vendor-statement-page.js';
 import { VerificationReportPage } from '@/pages/verification-report-page.js';
 import { BasisComparisonPage } from '@/pages/basis-comparison-page.js';
+import { AssetDepreciationPage } from '@/pages/asset-depreciation-page.js';
+import { AssetScheduleReportPage } from '@/pages/asset-schedule-report-page.js';
+import { CashFlowPage } from '@/pages/cash-flow-page.js';
 import { BusinessSettingsPage } from '@/pages/business-settings-page.js';
 import { TagsPage } from '@/pages/tags-page.js';
 import { TimelinePage } from '@/pages/timeline-page.js';
@@ -299,17 +304,222 @@ function loadedCollection(): unknown {
   });
 }
 
+/**
+ * ── REAL FIXTURES, and why two endpoints have them ─────────────────────
+ *
+ * The generic fixture answers every request with the same row-shaped bag.
+ * That is enough to prove a screen RENDERS, and for most screens it is
+ * enough to prove what it renders too, because the words come from the
+ * component.
+ *
+ * These two are different: their most important sentences come from the
+ * SERVER. `term.explanation` is generated next to the arithmetic it
+ * explains (TR-DEP-02), and a SKIPPED row's period label is built from a
+ * status the generic bag never produces. A walk against the generic
+ * fixture renders both screens successfully and reads none of that — a
+ * pass that never touched the strings most likely to leak.
+ *
+ * So these payloads are the REAL DTO shapes carrying the REAL server
+ * strings, copied verbatim from `term-explanation.ts`. If a sentence here
+ * drifts from the server's, this guard is checking fiction.
+ *
+ * ── What each one currently proves, stated exactly ─────────────────────
+ *
+ * `/reports/asset-schedule` renders in BOTH modes, so its fixture is read
+ * by V-01 in full: category names, asset numbers, method labels, totals.
+ * Verified by planting a Tier 1 term in it and watching this suite fail.
+ *
+ * `/assets/:id/depreciation` is Accounting-only today — the page returns
+ * an `AccountingOnlyPanel` in Simple mode because `ScheduleTable`
+ * hard-codes "Posted", and "posting" is Tier 1. So V-01 reads the panel,
+ * not the schedule, and this fixture currently guards the RENDER path
+ * rather than the vocabulary. It is written in full anyway, because the
+ * page's own comment says it becomes a Simple-mode screen the moment
+ * those two status words are mode-aware — and on that day the prose below
+ * is exactly what V-01 must be pointed at, including the `NONE` sentence
+ * and the SKIPPED label, both of which say "post" today.
+ */
+const ASSET_FIXTURE = {
+  id: 'asset-1',
+  assetNumber: 'FA-0001',
+  name: 'Delivery van',
+  description: null,
+  assetClass: 'TANGIBLE',
+  categoryId: 'cat-1',
+  categoryName: 'Vehicles',
+  status: 'ACTIVE',
+  inUse: true,
+  purchaseDate: '2026-01-01',
+  inServiceDate: '2026-01-01',
+  cost: '60000.00',
+  salvageValue: '0.00',
+  usefulLifeMonths: 60,
+  legalLifeMonths: null,
+  depreciationMethod: 'STRAIGHT_LINE',
+  totalExpectedUnits: null,
+  assetAccountId: 'acc-1',
+  accumulatedAccountId: 'acc-2',
+  expenseAccountId: 'acc-3',
+  notes: null,
+  acquisitionJournalEntryId: 'entry-1',
+  createdByFounderId: 'founder-1',
+  disposalJournalEntryId: null,
+  disposalProceeds: null,
+  disposalDate: null,
+  disposedAt: null,
+  disposedByFounderId: null,
+  archivedAt: null,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+function scheduleRow(overrides: Record<string, unknown>): unknown {
+  return {
+    id: 'row-1',
+    periodNumber: 1,
+    periodStart: '2026-01-01',
+    periodEnd: '2026-01-31',
+    openingBookValue: '60000.00',
+    depreciationAmount: '1000.00',
+    accumulatedDepreciation: '1000.00',
+    closingBookValue: '59000.00',
+    unitsThisPeriod: null,
+    governingLife: 'USEFUL',
+    status: 'SCHEDULED',
+    journalEntryId: null,
+    postedAt: null,
+    ...overrides,
+  };
+}
+
+/** The EMPTY case is a real one, not an absence: an asset on method NONE
+ * has no schedule at all, and the sentence below is the server's own
+ * answer for it. The LOADED case carries one posted row, one still to
+ * come, and one SKIPPED — the third being the state the generic fixture
+ * can never reach and the one whose label leaked. */
+function assetSchedulePayload(state: 'empty' | 'loaded'): unknown {
+  if (state === 'empty') {
+    return {
+      asset: { ...ASSET_FIXTURE, depreciationMethod: 'NONE' },
+      schedule: [],
+      term: {
+        months: 0,
+        governedBy: 'USEFUL',
+        usefulLifeMonths: 60,
+        legalLifeMonths: null,
+        explanation:
+          'This asset does not depreciate. No schedule is generated and nothing will ever post against it.',
+      },
+    };
+  }
+  return {
+    asset: ASSET_FIXTURE,
+    schedule: [
+      scheduleRow({
+        id: 'row-1',
+        status: 'POSTED',
+        journalEntryId: 'entry-2',
+        postedAt: '2026-02-01T00:00:00.000Z',
+      }),
+      scheduleRow({ id: 'row-2', periodNumber: 2, periodEnd: '2026-02-28' }),
+      scheduleRow({
+        id: 'row-3',
+        periodNumber: 3,
+        periodEnd: '2026-03-31',
+        status: 'SKIPPED',
+        depreciationAmount: '0.00',
+      }),
+    ],
+    term: {
+      months: 60,
+      governedBy: 'USEFUL',
+      usefulLifeMonths: 60,
+      legalLifeMonths: null,
+      explanation: 'Depreciated over 60 months (5 years), its expected useful life.',
+    },
+  };
+}
+
+function assetScheduleFigures(): Record<string, string> {
+  return {
+    cost: '60000.00',
+    additions: '60000.00',
+    disposals: '0.00',
+    depreciationForPeriod: '1000.00',
+    accumulatedDepreciation: '1000.00',
+    netBookValue: '59000.00',
+  };
+}
+
+function assetScheduleReportPayload(state: 'empty' | 'loaded'): unknown {
+  const base = {
+    asOf: '2026-05-17',
+    assetClass: 'TANGIBLE',
+    title: 'Fixed Asset Schedule',
+  };
+  if (state === 'empty') {
+    return {
+      ...base,
+      categories: [],
+      totals: Object.fromEntries(Object.keys(assetScheduleFigures()).map((k) => [k, '0.00'])),
+    };
+  }
+  return {
+    ...base,
+    categories: [
+      {
+        categoryId: 'cat-1',
+        categoryName: 'Vehicles',
+        ...assetScheduleFigures(),
+        assets: [
+          {
+            assetId: 'asset-1',
+            assetNumber: 'FA-0001',
+            name: 'Delivery van',
+            method: 'STRAIGHT_LINE',
+            ...assetScheduleFigures(),
+          },
+        ],
+      },
+    ],
+    totals: assetScheduleFigures(),
+  };
+}
+
+/** Matched on the URL the api client actually builds, so a renamed
+ * endpoint stops matching and falls back to the generic bag — which fails
+ * loudly rather than passing on a fixture for a route that no longer
+ * exists. */
+function realFixtureFor(url: string, state: 'empty' | 'loaded'): unknown | undefined {
+  if (/\/assets\/[^/]+\/depreciation(\?|$)/.test(url)) return assetSchedulePayload(state);
+  if (url.includes('/reports/asset-schedule')) return assetScheduleReportPayload(state);
+  // The ASSET must be served too, and this is not padding. `/assets/:id`
+  // reads the asset and its schedule from two endpoints and cross-checks
+  // them — it renders the term sentence only when the asset's own method
+  // is not NONE. Leaving the asset generic while the schedule is real
+  // pairs a method-less asset with a NONE explanation, a combination the
+  // product cannot produce, and the screen then fails V-01 on a sentence
+  // it would never actually show. A fixture that manufactures its own
+  // violation is worse than no fixture, so the two agree here by
+  // construction.
+  if (/\/assets\/[^/?]+(\?|$)/.test(url)) {
+    return state === 'empty' ? { ...ASSET_FIXTURE, depreciationMethod: 'NONE' } : ASSET_FIXTURE;
+  }
+  return undefined;
+}
+
 function stubFetch(state: DataState) {
   vi.stubGlobal(
     'fetch',
-    vi.fn(() => {
+    vi.fn((input: unknown) => {
       // A request that never settles is the honest way to hold a screen in
       // its loading state — this is the first paint the old file asserted,
       // kept as its own named state rather than as a side effect of the
       // error stub.
       if (state === 'loading') return new Promise<Response>(() => {});
       if (state === 'error') return Promise.reject(new Error('offline'));
-      const body = state === 'empty' ? emptyCollection() : loadedCollection();
+      const body =
+        realFixtureFor(String(input), state) ??
+        (state === 'empty' ? emptyCollection() : loadedCollection());
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -449,6 +659,32 @@ const SIMPLE_SCREENS: Screen[] = [
     name: 'Two ways of counting',
     element: () => <BasisComparisonPage />,
   },
+  // M12 and FR-116/FR-123. Both guarded rather than exempt: `/assets` is in
+  // the Simple nav as "Equipment", the depreciation view is one link past an
+  // asset, and the schedule carries its own nav entry — so a Simple-mode
+  // user reaches both, and exempting either would be a false statement.
+  {
+    route: 'assets/:id/depreciation',
+    path: '/assets/a-1/depreciation',
+    name: 'How this loses value',
+    element: () => <AssetDepreciationPage />,
+  },
+  {
+    route: 'reports/asset-schedule',
+    name: 'What your equipment is worth',
+    element: () => <AssetScheduleReportPage />,
+  },
+  // FR-154, and guarded for the same reason the basis comparison above is.
+  // The screen is not mode-gated, because the direct presentation answers
+  // the question a founder actually arrives with. Only the indirect
+  // presentation is accountant-facing, and the page hides that switch in
+  // Simple mode itself — so everything this guard can reach here has to
+  // survive V-01 on its own.
+  {
+    route: 'reports/cash-flow',
+    name: 'Where your cash went',
+    element: () => <CashFlowPage />,
+  },
   {
     route: 'settings/business',
     name: 'Business settings',
@@ -528,6 +764,8 @@ const EXEMPT_ROUTES: Record<string, string> = {
     'Refuses IN PLACE with its own AccountingOnlyPanel, like /close and /prepaid. Every document title, absence reason and completeness sentence in the pack is generated SERVER-side in accounting vocabulary, and they are the names of FILES a founder sends to a real accountant — paraphrasing them client-side would misname the files. accountant-pack-page.test.tsx asserts findTier1Violations returns [] on the refusal itself.',
   'reports/general-ledger':
     'Refused at the route boundary in Simple mode, exactly like /reports/trial-balance — see accounting-only-route.test.tsx, which asserts the refusal itself carries no Tier 1 term. "General ledger", "debit" and "credit" are all Tier 1 (§13.3), and a general ledger without its two columns is not a general ledger.',
+  imports:
+    'FR-200. Refused at the route boundary in Simple mode, like the two above — accounting-only-route.test.tsx covers it automatically, because it iterates ACCOUNTING_ONLY_ROUTES rather than a local list, and asserts the refusal itself carries no Tier 1 term. The column-mapping step asks the user to match their own spreadsheet\'s headings to ours, and for opening balances and historical transactions those headings are Debit and Credit — the words in their file. A debit to an expense is not "money in", so a paraphrase would match neither the file being imported nor the accounting it produces (§2.1: hide the surface rather than rename it into something it is no longer). Recorded cost: clients, vendors and the chart itself need no accounting vocabulary to import and are gated too. Splitting the screen by kind — list-shaped in both modes, ledger-shaped gated — is the better answer and is a deliberate later decision, not an oversight.',
 
   // ── Period-close work (M14/M15) ──────────────────────────────────────
   //
@@ -577,12 +815,11 @@ const KNOWN_LEAKS: Record<string, { terms: Tier1Term[]; owner: string }> = {
     // licence for the word.
     owner: 'WS3 (the Record flow)',
   },
-  'assets/:id': {
-    terms: ['ledger'],
-    // `pages/asset-detail-page.tsx` renders a section headed "Ledger" in
-    // both modes. Found by extending coverage past the sidebar.
-    owner: 'the Assets (M12) owner',
-  },
+  // `assets/:id` was here for `ledger` — "renders a section headed 'Ledger'
+  // in both modes", addressed to the Assets (M12) owner. FIXED rather than
+  // re-exempted: that heading and its two link labels are mode-aware as of
+  // M12, so the word never reaches a Simple-mode reader and there is
+  // nothing left to allow.
 };
 
 /**
@@ -665,6 +902,16 @@ const GENERIC_FIXTURE_UNSUPPORTED = new Set([
   'empty:subscriptions/:id',
   'loaded:subscriptions/:id',
   'loaded:budgets',
+  // BOTH states now, matching every other detail page above. `empty:` used
+  // to pass, and passed for the wrong reason: the old fixture served the
+  // asset endpoint nothing, so `{asset && …}` rendered an empty page and
+  // the walk checked nothing. Giving `/assets/:id` a real fixture in both
+  // states — a genuine improvement — made the screen render for real, and
+  // it then hits the same limitation as its siblings: `EntityTagPicker`
+  // reads `attachment.tag.archivedAt`, and one flat generic row has no
+  // nested `tag`. The screen is still walked in its loading and error
+  // states, which is where §13.3 says leaks actually live.
+  'empty:assets/:id',
   'loaded:assets/:id',
   // The statements: a section tree, not a list of rows.
   'empty:reports/balance-sheet',
@@ -679,6 +926,13 @@ const GENERIC_FIXTURE_UNSUPPORTED = new Set([
   'loaded:reports/profit-and-loss',
   'empty:reports/vat-summary',
   'loaded:reports/vat-summary',
+  // FR-154, and the same reason as the three statements above: the payload
+  // is TWO section trees, `direct` and `indirect`, either of which the page
+  // may be showing. The generic fixture supplies neither, so the screen
+  // renders nothing this guard could read. Its V-01 check lives in
+  // `pages/cash-flow-page.test.tsx` against a real payload instead.
+  'empty:reports/cash-flow',
+  'loaded:reports/cash-flow',
   // Aging is a MATRIX — buckets across, parties down — not a list of rows,
   // and the generic fixture has no shape for it.
   'empty:receivables/aging',
@@ -1003,6 +1257,35 @@ const SIMPLE_OVERLAYS: Overlay[] = [
         assetId="a-1"
         assetName="Delivery van"
         cost="450000.00"
+        open
+        onOpenChange={noop}
+      />
+    ),
+  },
+  {
+    // Reachable in Simple mode: `/assets` is in the Simple nav as
+    // "Equipment", and this dialog is opened from the depreciation screen
+    // one link past an asset's detail page. So it is walked, not exempted.
+    module: '/src/components/assets/revise-depreciation-dialog.tsx',
+    name: 'Change how equipment loses value',
+    element: () => (
+      <ReviseDepreciationDialog
+        asset={
+          {
+            ...loadedRow(),
+            // The generic row cannot supply these, and this dialog reads
+            // every one of them to decide which fields to show — the
+            // intangible-only legal life, and the units field that only
+            // UNITS_OF_PRODUCTION has. Spelled out so the walk sees the
+            // TANGIBLE/straight-line form a Simple-mode user actually gets.
+            assetClass: 'TANGIBLE',
+            salvageValue: '5000.00',
+            usefulLifeMonths: 36,
+            legalLifeMonths: null,
+            depreciationMethod: 'STRAIGHT_LINE',
+            totalExpectedUnits: null,
+          } as unknown as AssetDto
+        }
         open
         onOpenChange={noop}
       />

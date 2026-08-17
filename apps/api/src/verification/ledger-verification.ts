@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
+import { checkDepreciationWithinCeiling } from '../services/depreciation-service/inv-13.js';
 import { computeMoneyAccountBalance, computeSystemWideTotals } from './balance-utils.js';
 import type { CheckResult, CheckStatus, VerificationReport } from './types.js';
 import { summarize } from './types.js';
 
 /**
- * The Ledger Verification Engine — thirteen independent checks, each its own
+ * The Ledger Verification Engine — sixteen independent checks, each its own
  * function, each returning one CheckResult:
  *
  *   1. journal-entries-balanced          — every entry's debits == credits (BR-01)
@@ -37,6 +38,19 @@ import { summarize } from './types.js';
  *  14. report-basis-correctly-applied     — a cash-basis report can be produced
  *                                          from this ledger without double-
  *                                          counting or losing money (INV-18)
+ *  15. cash-flow-ties-to-cash            — the Cash Flow Statement's ending
+ *                                          cash equals cash on the Balance
+ *                                          Sheet equals the sum of the money
+ *                                          locations. INV-10's THIRD leg
+ *                                          (TR-RPT-02)
+ *  16. depreciation-within-ceiling       — no asset has been depreciated past
+ *                                          cost less salvage (INV-13). Reads
+ *                                          the LEDGER side per asset, from
+ *                                          the sourceType/sourceId stamp, and
+ *                                          the REGISTER side from the Asset
+ *                                          row. Nothing ties the two, so a
+ *                                          hand-posted entry or a double-
+ *                                          posted reversal fails it
  *
  * The count above is load-bearing, not decoration: it said "eight" while
  * only seven ran for the whole of Phase 1A, and the missing one was the
@@ -1481,6 +1495,202 @@ async function checkReportBasisCorrectlyApplied(prisma: QueryClient): Promise<Ch
   });
 }
 
+/**
+ * ── 15. INV-10's THIRD leg — TR-RPT-02 ──────────────────────────────────
+ *
+ * The requirement, in full: "Ending cash on the Cash Flow Statement, cash on
+ * the Balance Sheet, and the sum of money-location balances must all be
+ * equal."
+ *
+ * Two of those three have been asserted against each other since the
+ * statements landed — check 5 above compares the General Ledger's cash
+ * against the money locations, and `balance-sheet.ts` carries the same
+ * comparison in its own footer. The THIRD was never asked, for the honest
+ * reason that no Cash Flow Statement existed. INV-10 has been a two-way
+ * tie-out wearing a three-way requirement's name; this closes it.
+ *
+ * ── The third derivation, and why it is a third one ────────────────────
+ *
+ * A cash flow statement's ending cash is its beginning cash plus the
+ * sections. Run since inception, beginning cash is zero, so ending cash IS
+ * the sum of the sections — and the sections are built from the OTHER SIDE
+ * of every entry that touched cash: for each such entry, each non-cash leg's
+ * `credit − debit`, classified by that leg's account.
+ *
+ * So this walks the counter-accounts, where check 5 walks the cash accounts
+ * and the money-location column. Three columns, three traversals, one
+ * figure. They agree only because every entry balances (BR-01) — which is
+ * exactly the assumption this engine exists not to take on trust, and the
+ * reason the check is not a restatement of check 1: an unbalanced cash entry
+ * is reported by check 1 as a broken entry, and here as the Cash Flow
+ * Statement and the Balance Sheet publishing different amounts of cash. A
+ * reader needs to be told the second thing.
+ *
+ * ── A4: written out again rather than imported ─────────────────────────
+ *
+ * The role list and the apportionment rule are restated in SQL below rather
+ * than imported from `report-service/cash-flow/*`. If this check called the
+ * report service it would agree with any bug in it — including the one that
+ * matters most, a cash account left out of `CASH_ROLES`, which would make
+ * the report and the check wrong in the same direction and the tie-out pass.
+ * The duplication is the mechanism, not an oversight.
+ *
+ * ── Why unclassified movement is a WARNING and not a failure ───────────
+ *
+ * An account with no `cash_flow_class` does not make the totals disagree —
+ * the statement carries an explicit unclassified section precisely so that
+ * nothing is ever dropped, and the arithmetic above holds regardless. What
+ * it does mean is that the statement cannot say WHICH ACTIVITY that money
+ * belonged to, which is a real reduction in what the report can tell a
+ * reader and not a corruption of the ledger. Two accounts in the seeded
+ * chart are deliberately unclassified and can legitimately face cash — the
+ * opening-balance suspense account most obviously — so failing on this
+ * would fire on any book that recorded an opening balance, and a check that
+ * fails on correct data trains its reader to ignore it.
+ */
+async function checkCashFlowTiesToCash(prisma: QueryClient): Promise<CheckResult> {
+  return timed(async () => {
+    const id = 'cash-flow-ties-to-cash';
+    const name =
+      "The Cash Flow Statement's ending cash, the Balance Sheet's cash and the money locations " +
+      'all agree (INV-10, TR-RPT-02)';
+
+    const [totals] = await prisma.$queryRaw<
+      {
+        ledger_cash: Prisma.Decimal;
+        located_cash: Prisma.Decimal;
+        flow_cash: Prisma.Decimal;
+      }[]
+    >`
+      WITH cash_entries AS (
+        SELECT DISTINCT jl.journal_entry_id
+          FROM journal_lines jl
+          JOIN accounts a ON a.id = jl.account_id
+         WHERE a.system_role::text IN ('CASH', 'BANK', 'MOBILE_WALLET')
+      ),
+      positions AS (
+        SELECT
+          COALESCE(SUM(CASE WHEN a.system_role::text IN ('CASH', 'BANK', 'MOBILE_WALLET')
+                            THEN jl.debit - jl.credit END), 0)::numeric(18,2) AS ledger_cash,
+          COALESCE(SUM(CASE WHEN jl.money_account_id IS NOT NULL
+                            THEN jl.debit - jl.credit END), 0)::numeric(18,2) AS located_cash
+          FROM journal_lines jl
+          JOIN accounts a ON a.id = jl.account_id
+      ),
+      flows AS (
+        SELECT COALESCE(SUM(jl.credit - jl.debit), 0)::numeric(18,2) AS flow_cash
+          FROM journal_lines jl
+          JOIN accounts a ON a.id = jl.account_id
+          JOIN cash_entries ce ON ce.journal_entry_id = jl.journal_entry_id
+         WHERE a.system_role IS NULL
+            OR a.system_role::text NOT IN ('CASH', 'BANK', 'MOBILE_WALLET')
+      )
+      SELECT positions.ledger_cash, positions.located_cash, flows.flow_cash
+        FROM positions, flows
+    `;
+
+    const ledgerCash = totals?.ledger_cash ?? new Prisma.Decimal(0);
+    const locatedCash = totals?.located_cash ?? new Prisma.Decimal(0);
+    const flowCash = totals?.flow_cash ?? new Prisma.Decimal(0);
+
+    // Every account that faced cash and carries no activity classification.
+    // The cash accounts themselves are excluded: they are the statement's
+    // SUBJECT, which is why the backfill migration left all three of them
+    // unclassified on purpose.
+    const unclassified = await prisma.$queryRaw<
+      { code: string; account_name: string; amount: Prisma.Decimal }[]
+    >`
+      WITH cash_entries AS (
+        SELECT DISTINCT jl.journal_entry_id
+          FROM journal_lines jl
+          JOIN accounts a ON a.id = jl.account_id
+         WHERE a.system_role::text IN ('CASH', 'BANK', 'MOBILE_WALLET')
+      )
+      SELECT a.code,
+             a.name AS account_name,
+             COALESCE(SUM(jl.credit - jl.debit), 0)::numeric(18,2) AS amount
+        FROM journal_lines jl
+        JOIN accounts a ON a.id = jl.account_id
+        JOIN cash_entries ce ON ce.journal_entry_id = jl.journal_entry_id
+       WHERE a.cash_flow_class IS NULL
+         AND (a.system_role IS NULL
+              OR a.system_role::text NOT IN ('CASH', 'BANK', 'MOBILE_WALLET'))
+       GROUP BY a.code, a.name
+      HAVING COALESCE(SUM(jl.credit - jl.debit), 0) <> 0
+       ORDER BY a.code
+    `;
+
+    const details = {
+      cashFlowStatementEndingCash: flowCash.toFixed(2),
+      balanceSheetCash: ledgerCash.toFixed(2),
+      moneyLocationTotal: locatedCash.toFixed(2),
+      unclassified: unclassified.map((row) => ({
+        code: row.code,
+        name: row.account_name,
+        amount: row.amount.toFixed(2),
+      })),
+    };
+
+    if (!flowCash.equals(ledgerCash) || !ledgerCash.equals(locatedCash)) {
+      return {
+        id,
+        name,
+        status: 'FAIL' as CheckStatus,
+        message:
+          'The three views of cash do not agree. A Cash Flow Statement run over the whole ledger ' +
+          `would end on ${flowCash.toFixed(2)}, the Balance Sheet's cash accounts hold ` +
+          `${ledgerCash.toFixed(2)}, and the money locations add up to ` +
+          `${locatedCash.toFixed(2)}. Two statements published side by side would show different ` +
+          'amounts of the same money. Do not rely on either until this is resolved.',
+        details,
+      };
+    }
+
+    if (unclassified.length > 0) {
+      // ── Why this message carries no figures and no account numbers ────
+      //
+      // A WARNING is the one status the Verification Report shows a user
+      // VERBATIM: `verification-report-service` answers PASS and FAIL from
+      // its plain-language table and deliberately answers a WARNING with the
+      // engine's own message, because the reassuring prose would not be
+      // true. This check is also the one most likely to warn in ordinary
+      // use — an opening balance faces an account that is a plug rather than
+      // an activity — so the sentence is written to GAC-06 here, at source,
+      // rather than left to a table entry that would never be reached.
+      //
+      // Accounts are named, never numbered; the amounts stay in `details`,
+      // where the engineer-facing report and the CLI can still read them.
+      const named = unclassified
+        .slice(0, 10)
+        .map((row) => row.account_name)
+        .join(', ');
+      return {
+        id,
+        name,
+        status: 'WARNING' as CheckStatus,
+        message:
+          'All three ways of working out what you hold agree, so no money is missing. But some ' +
+          'money moved against accounts that have never been told which kind of activity they ' +
+          `belong to — ${named} — so it is shown apart from the three sections of the Cash Flow ` +
+          'Statement instead of inside one of them. Telling each of those accounts which ' +
+          'activity it belongs to moves the money into place.',
+        details,
+      };
+    }
+
+    return {
+      id,
+      name,
+      status: 'PASS' as CheckStatus,
+      message:
+        `All three agree at ${flowCash.toFixed(2)}: the ending cash a Cash Flow Statement over ` +
+        "the whole ledger would report, the Balance Sheet's cash accounts, and the sum of every " +
+        'money location. Each was derived a different way.',
+      details,
+    };
+  });
+}
+
 export async function runLedgerVerification(prisma: QueryClient): Promise<VerificationReport> {
   const start = performance.now();
   const checks: CheckResult[] = await Promise.all([
@@ -1498,6 +1708,8 @@ export async function runLedgerVerification(prisma: QueryClient): Promise<Verifi
     checkTemporaryAccountsZeroAfterClose(prisma),
     checkRetainedEarningsRollForward(prisma),
     checkReportBasisCorrectlyApplied(prisma),
+    checkCashFlowTiesToCash(prisma),
+    checkDepreciationWithinCeiling(prisma),
   ]);
   return summarize(checks, performance.now() - start);
 }

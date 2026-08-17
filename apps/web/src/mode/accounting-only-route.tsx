@@ -1,7 +1,7 @@
 import { Lock } from 'lucide-react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button.js';
-import { ACCOUNTING_ONLY_STATEMENT_ROUTES } from '@/components/statements/statement-mode.js';
+import { ACCOUNTING_ONLY_ROUTES } from '@/components/statements/statement-mode.js';
 import { useMode } from './mode-context.js';
 
 /**
@@ -23,7 +23,7 @@ import { useMode } from './mode-context.js';
  *
  * ── Which routes, and who decides ──────────────────────────────────────
  *
- * The list is `ACCOUNTING_ONLY_STATEMENT_ROUTES`, owned by the statements
+ * The list is `ACCOUNTING_ONLY_ROUTES`, owned by the statements
  * module, and this file imports it rather than restating it. The statements
  * are the ones who know that "a trial balance without its two columns is
  * not a trial balance"; the mode system's job is only to act on it. A
@@ -38,7 +38,7 @@ import { useMode } from './mode-context.js';
  *    answers "where should you be" when the question is "what is this".
  * 2. **Render the page in Simple vocabulary.** Rejected by the spec itself:
  *    §2.1 hides ledger surfaces rather than paraphrasing them, and the
- *    doc comment on `ACCOUNTING_ONLY_STATEMENT_ROUTES` says outright that
+ *    doc comment on `ACCOUNTING_ONLY_ROUTES` says outright that
  *    the screen "renders in Accounting vocabulary unconditionally". PRD §21
  *    lists Trial balance as an Accounting-mode page. A paraphrased trial
  *    balance would be a different, worse report wearing the same name.
@@ -60,7 +60,7 @@ import { useMode } from './mode-context.js';
 
 /** Does this path have to be refused in Simple mode? */
 export function isAccountingOnlyRoute(pathname: string): boolean {
-  return ACCOUNTING_ONLY_STATEMENT_ROUTES.some(
+  return ACCOUNTING_ONLY_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
   );
 }

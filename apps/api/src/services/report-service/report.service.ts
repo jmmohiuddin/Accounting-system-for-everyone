@@ -15,6 +15,8 @@ import type { JournalLineRepository } from '../../repositories/journal-line-repo
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
 import { buildBalanceSheet } from './balance-sheet.js';
+import { buildCashFlowStatement } from './cash-flow.js';
+import type { CashFlowStatementReport } from './cash-flow/types.js';
 import { buildBasisComparison } from './basis/basis-comparison.js';
 import { cashBasisRepository as defaultCashBasisRepository } from './basis/cash-basis-reader.js';
 import type { CashBasisRepository } from './basis/types.js';
@@ -136,6 +138,19 @@ export class ReportServiceImpl implements ReportService {
       this.cashBasis,
     );
     this.events.publish(createEvent('report.generated', { reportType: 'income-statement' }));
+    return report;
+  }
+
+  /**
+   * FR-154 — the Cash Flow Statement, both presentations at once.
+   *
+   * Published as its own report type in the audit trail: a founder who ran
+   * a Cash Flow Statement went looking for the gap between profit and the
+   * bank balance, and recording it as any other statement would lose that.
+   */
+  async getCashFlowStatement(input: PeriodStatementInput): Promise<CashFlowStatementReport> {
+    const report = await buildCashFlowStatement(this.statementDeps, input, new Date());
+    this.events.publish(createEvent('report.generated', { reportType: 'cash-flow-statement' }));
     return report;
   }
 

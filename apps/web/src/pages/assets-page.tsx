@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Boxes, Plus } from 'lucide-react';
-import type { AssetCategory, AssetStatus } from '@nfos/shared';
-import { useAssets, useTags } from '@/query';
+import type { AssetClass, AssetStatus } from '@nfos/shared';
+import { useAssetCategories, useAssets, useTags } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
@@ -21,29 +21,24 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateAssetDialog } from '@/components/assets/create-asset-dialog.js';
 
-const CATEGORY_LABELS: Record<AssetCategory, string> = {
-  EQUIPMENT: 'Equipment',
-  FURNITURE: 'Furniture',
-  ELECTRONICS: 'Electronics',
-  VEHICLE: 'Vehicle',
-  OTHER: 'Other',
-};
-
-const STATUS_LABELS: Record<AssetStatus, string> = {
-  IN_USE: 'In Use',
-  IDLE: 'Idle',
-  SOLD: 'Sold',
+export const STATUS_LABELS: Record<AssetStatus, string> = {
+  ACTIVE: 'Active',
+  FULLY_DEPRECIATED: 'Fully written off',
   DISPOSED: 'Disposed',
 };
 
-const STATUS_BADGE_VARIANT: Record<
+export const STATUS_BADGE_VARIANT: Record<
   AssetStatus,
   'outline' | 'secondary' | 'success' | 'destructive'
 > = {
-  IN_USE: 'outline',
-  IDLE: 'secondary',
-  SOLD: 'success',
+  ACTIVE: 'outline',
+  FULLY_DEPRECIATED: 'secondary',
   DISPOSED: 'destructive',
+};
+
+const CLASS_LABELS: Record<AssetClass, string> = {
+  TANGIBLE: 'Things you can touch',
+  INTANGIBLE: 'Patents, software, licences',
 };
 
 function AssetsSkeleton() {
@@ -57,27 +52,40 @@ function AssetsSkeleton() {
 }
 
 /**
- * Company Asset Register (Architecture §13, founder decisions
- * 2026-07-27). V1 scope: acquisition, disposal, status, classification,
- * tags, search. Depreciation is explicitly deferred — every asset is
- * held at cost. Searchable by tag (§13.5) via the server-side `tagId`
- * filter, same as category/status.
+ * Company Asset Register (Architecture §13, founder decisions 2026-07-27),
+ * with depreciation (M12) and the intangible register (M13).
+ *
+ * **Depreciation is no longer deferred**, so this page no longer says
+ * assets are held at cost — the previous copy stated that outright, and
+ * leaving it would have been the page telling a founder something the
+ * ledger had stopped doing.
+ *
+ * What the table cannot show, and deliberately does not guess at: NET BOOK
+ * VALUE. That figure is `cost − accumulated depreciation`, accumulated
+ * depreciation is read per asset FROM THE LEDGER, and a list of forty
+ * assets would be forty ledger aggregations. The cost is shown, and the
+ * asset's own page shows the book value with the schedule behind it. A
+ * column filled with a plausible-looking cost labelled "value" would be
+ * worse than a column that is not there.
  */
 export function AssetsPage() {
-  const [category, setCategory] = useState<AssetCategory | ''>('');
+  const [assetClass, setAssetClass] = useState<AssetClass | ''>('');
+  const [categoryId, setCategoryId] = useState('');
   const [status, setStatus] = useState<AssetStatus | ''>('');
   const [tagId, setTagId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
   const { data, isLoading, isError, error } = useAssets({
-    category: category || undefined,
+    assetClass: assetClass || undefined,
+    categoryId: categoryId || undefined,
     status: status || undefined,
     tagId: tagId || undefined,
   });
+  const categories = useAssetCategories();
   const tags = useTags(false);
 
   const hasAnyAssets = (data?.length ?? 0) > 0;
-  const hasActiveFilters = Boolean(category || status || tagId);
+  const hasActiveFilters = Boolean(assetClass || categoryId || status || tagId);
 
   return (
     <div className="space-y-6 p-6">
@@ -85,29 +93,58 @@ export function AssetsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Assets</h1>
           <p className="text-sm text-muted-foreground">
-            Every asset is held at cost — depreciation is not tracked in this version.
+            Everything the business owns and keeps, and how much of it has been written off so far.
           </p>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>
-          <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          Acquire Asset
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline">
+            <Link to="/reports/asset-schedule">Asset schedule</Link>
+          </Button>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            Acquire Asset
+          </Button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="asset-class-filter">Kind</Label>
+          <Select
+            id="asset-class-filter"
+            value={assetClass}
+            onChange={(e) => {
+              setAssetClass(e.target.value as AssetClass | '');
+              // The category list is filtered by kind, so a category that
+              // no longer applies must not stay silently selected —
+              // together they would return nothing and look like an empty
+              // register.
+              setCategoryId('');
+            }}
+          >
+            <option value="">Everything</option>
+            {(Object.keys(CLASS_LABELS) as AssetClass[]).map((c) => (
+              <option key={c} value={c}>
+                {CLASS_LABELS[c]}
+              </option>
+            ))}
+          </Select>
+        </div>
         <div className="space-y-1.5">
           <Label htmlFor="asset-category-filter">Category</Label>
           <Select
             id="asset-category-filter"
-            value={category}
-            onChange={(e) => setCategory(e.target.value as AssetCategory | '')}
+            value={categoryId}
+            onChange={(e) => setCategoryId(e.target.value)}
           >
             <option value="">All categories</option>
-            {(Object.keys(CATEGORY_LABELS) as AssetCategory[]).map((c) => (
-              <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
-              </option>
-            ))}
+            {(categories.data ?? [])
+              .filter((c) => !assetClass || c.assetClass === assetClass)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
           </Select>
         </div>
         <div className="space-y-1.5">
@@ -160,6 +197,7 @@ export function AssetsPage() {
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead>Number</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Category</TableHead>
                 <TableHead>Purchased</TableHead>
@@ -170,14 +208,18 @@ export function AssetsPage() {
             <TableBody>
               {data.map((asset) => (
                 <TableRow key={asset.id}>
+                  <TableCell className="font-mono text-xs text-muted-foreground">
+                    {asset.assetNumber}
+                  </TableCell>
                   <TableCell>
                     <Link to={`/assets/${asset.id}`} className="font-medium hover:underline">
                       {asset.name}
                     </Link>
+                    {!asset.inUse && asset.status !== 'DISPOSED' && (
+                      <span className="ml-2 text-xs text-muted-foreground">(not in use)</span>
+                    )}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {CATEGORY_LABELS[asset.category]}
-                  </TableCell>
+                  <TableCell className="text-muted-foreground">{asset.categoryName}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {new Date(asset.purchaseDate).toLocaleDateString()}
                   </TableCell>

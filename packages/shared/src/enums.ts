@@ -122,9 +122,36 @@ export type ReconciliationResolution =
   | 'INVESTIGATED'
   | 'IGNORED';
 
-export type AssetCategory = 'EQUIPMENT' | 'FURNITURE' | 'ELECTRONICS' | 'VEHICLE' | 'OTHER';
+/** `AssetCategory` WAS an enum here, with five tangible members. It is now
+ * a TABLE — FR-112 requires editable per-category default useful lives and
+ * an enum member cannot carry one — so what replaced it is the
+ * `AssetCategoryDto` interface in `dto/asset-register.ts`. */
 
-export type AssetStatus = 'IN_USE' | 'IDLE' | 'SOLD' | 'DISPOSED';
+/** Tangible assets depreciate; intangibles amortize (FR-120). The two
+ * differ in which three accounts they post through and in almost nothing
+ * else, which is why this is a discriminator on one type rather than two
+ * parallel ones. */
+export type AssetClass = 'TANGIBLE' | 'INTANGIBLE';
+
+/** TRD §5.5 — exactly three methods, plus NONE, which is not "unset" but
+ * the deliberate statement that this asset does not depreciate. */
+export type DepreciationMethod =
+  'STRAIGHT_LINE' | 'DOUBLE_DECLINING' | 'UNITS_OF_PRODUCTION' | 'NONE';
+
+/** TR-DEP-02 / FR-121: which of an intangible's two lives set the
+ * amortization term. `EQUAL` is its own value because when the two match,
+ * naming one of them would state a fact the system does not have. */
+export type GoverningLife = 'USEFUL' | 'LEGAL' | 'EQUAL';
+
+/** WAS `IN_USE | IDLE | SOLD | DISPOSED`, which conflated an OPERATIONAL
+ * fact with an ACCOUNTING one and so had no way to say "fully depreciated
+ * but still on the shelf". This is the accounting lifecycle; the
+ * operational half moved to `AssetDto.inUse`. */
+export type AssetStatus = 'ACTIVE' | 'FULLY_DEPRECIATED' | 'DISPOSED';
+
+/** The posting state of one schedule row — depreciation, amortization,
+ * prepaid release, loan interest. Mirrors Prisma's `AdjustmentStatus`. */
+export type SchedulePostingStatus = 'SCHEDULED' | 'POSTED' | 'SKIPPED';
 
 export type RecurringCycle = 'MONTHLY' | 'QUARTERLY' | 'YEARLY';
 

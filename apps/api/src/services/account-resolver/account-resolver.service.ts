@@ -61,6 +61,16 @@ export class AccountResolverImpl implements AccountResolver {
     return account;
   }
 
+  async tryResolve(role: AccountRole): Promise<Account | null> {
+    if (PER_OWNER_ROLES.has(role)) {
+      // Still a caller mistake rather than an absence, so it still throws.
+      // `tryResolve` softens "no account carries this role", never "you
+      // asked for a per-owner role without naming the owner".
+      return this.resolve(role);
+    }
+    return this.accounts.findBySystemRole(role);
+  }
+
   async resolveForOwner(role: AccountRole, founderId: string): Promise<Account> {
     const account = await this.accounts.findBySystemRole(role, founderId);
     if (!account) throw new AccountRoleNotBoundError([role], founderId);
@@ -149,6 +159,58 @@ export const REQUIRED_ACCOUNT_ROLES: AccountRole[] = [
   // fail at startup rather than halfway through a loan's life.
   'INTEREST_EXPENSE',
   'INTEREST_PAYABLE',
+  // Depreciation (M12, depreciation-service) and intangibles (M13). All
+  // five moved UP from DELIBERATELY_UNBOUND_ROLES in the commit that gave
+  // them a caller, which is the discipline that list's own doc comment
+  // asks for, stated there as a forward promise.
+  //
+  // Structural for the same reason the Loan register's three are: the
+  // three accounts an asset posts through are RESOLVED AT ACQUISITION and
+  // pinned onto the Asset row, so a chart missing one must fail at startup
+  // rather than halfway through a twenty-year amortization.
+  //
+  // ACCUMULATED_DEPRECIATION is the one worth pausing on. It was unbound
+  // on purpose, with `accumulated-depreciation.ts` short-circuiting to zero
+  // so that disposal kept working on a chart that had never needed the
+  // account. That short-circuit is still there and still correct — a chart
+  // genuinely without the account has genuinely accumulated nothing — but
+  // it is no longer the state a running system is in, because this list
+  // now guarantees the account exists at boot.
+  'ACCUMULATED_DEPRECIATION',
+  'DEPRECIATION_EXPENSE',
+  'INTANGIBLE_ASSET',
+  'ACCUMULATED_AMORTIZATION',
+  'AMORTIZATION_EXPENSE',
+  // Inventory (M10, inventory-service) and cost of goods sold (M11). All
+  // five moved UP from DELIBERATELY_UNBOUND_ROLES in the commit that gave
+  // them a caller, honouring the same forward promise the five above did.
+  //
+  // Structural, each for its own reason rather than by association:
+  //
+  //   INVENTORY and COST_OF_GOODS_SOLD are RESOLVED AT PRODUCT CREATION
+  //   and pinned onto the Product row, exactly as an Asset pins its three
+  //   at acquisition. A chart missing either must fail at boot rather than
+  //   on the first sale of the day.
+  //
+  //   PURCHASES and FREIGHT_IN are where every purchase and every delivery
+  //   charge lands in PERIODIC mode. A business set to periodic cannot
+  //   record one purchase without them, and the setting is a switch that
+  //   can be flipped at any time — so "nobody is periodic today" is not a
+  //   reason to let the accounts be missing.
+  //
+  //   INVENTORY_SHRINKAGE is where a stock count's shortage lands. It is
+  //   the one of the five a business could in principle never touch (a
+  //   count that finds exactly what the books say needs no entry), and it
+  //   is still REQUIRED: the moment it IS needed, the founder is standing
+  //   in front of a shelf holding a count they cannot record.
+  //
+  // PURCHASE_RETURNS and PURCHASE_DISCOUNTS are deliberately NOT here —
+  // see their entries below.
+  'INVENTORY',
+  'COST_OF_GOODS_SOLD',
+  'PURCHASES',
+  'FREIGHT_IN',
+  'INVENTORY_SHRINKAGE',
 ];
 
 /**
@@ -181,19 +243,16 @@ export const DELIBERATELY_UNBOUND_ROLES: Partial<Record<AccountRole, string>> = 
   OWNER_CAPITAL: 'Per-owner; resolved by resolveForOwner, never business-wide.',
   OWNER_DRAWINGS: 'Per-owner; resolved by resolveForOwner, never business-wide.',
 
-  // Phase 2 engines. Forward-design: the day an engine resolves one of
-  // these, the role moves up into REQUIRED_ACCOUNT_ROLES in that commit.
-  INVENTORY: 'Inventory engine is Phase 2 (M10). No caller.',
-  COST_OF_GOODS_SOLD: 'COGS engine is Phase 2 (M11).',
-  PURCHASES: 'Periodic COGS worksheet, Phase 2 (M11).',
-  FREIGHT_IN: 'Periodic COGS worksheet, Phase 2 (M11).',
-  INVENTORY_SHRINKAGE: 'Stock count, Phase 2 (M10).',
-  ACCUMULATED_DEPRECIATION:
-    'Depreciation is Phase 2 (M12). Asset disposal reads this balance per asset and short-circuits to zero while it is unbound — see accumulated-depreciation.ts.',
-  DEPRECIATION_EXPENSE: 'Depreciation is Phase 2 (M12).',
-  INTANGIBLE_ASSET: 'Intangibles are Phase 2 (M13).',
-  ACCUMULATED_AMORTIZATION: 'Intangibles are Phase 2 (M13).',
-  AMORTIZATION_EXPENSE: 'Intangibles are Phase 2 (M13).',
+  // INVENTORY, COST_OF_GOODS_SOLD, PURCHASES, FREIGHT_IN and
+  // INVENTORY_SHRINKAGE all lived here with "Phase 2 (M10/M11)" reasons.
+  // M10 and M11 shipped, so they moved up into REQUIRED_ACCOUNT_ROLES
+  // rather than having their reasons reworded — see there.
+  //
+  // ACCUMULATED_DEPRECIATION, DEPRECIATION_EXPENSE, INTANGIBLE_ASSET,
+  // ACCUMULATED_AMORTIZATION and AMORTIZATION_EXPENSE all lived here with
+  // "Phase 2 (M12/M13)" reasons. M12 and M13 shipped, so they moved up into
+  // REQUIRED_ACCOUNT_ROLES rather than having their reasons reworded — see
+  // there.
 
   // Bound and used, but reached through a path that does not resolve them
   // at startup — so an unbound one fails the action, not the boot.
@@ -202,8 +261,17 @@ export const DELIBERATELY_UNBOUND_ROLES: Partial<Record<AccountRole, string>> = 
   ACCRUED_REVENUE: 'Resolved by the adjustment engine when an accrual is recorded.',
   ACCRUED_LIABILITY: 'Resolved by the adjustment engine when an accrual is recorded.',
   OPENING_BALANCE_SUSPENSE: 'Resolved by the opening-balance wizard only, on migration.',
-  PURCHASE_RETURNS: 'Resolved by the vendor credit note (FR-87) at the point of issue.',
-  PURCHASE_DISCOUNTS: 'Resolved by the vendor credit note (FR-87) at the point of issue.',
+  // Two callers now, both lazy, which is why these two stayed put while
+  // the other five inventory roles moved up. The vendor credit note
+  // resolves them at the point of issue; the periodic COGS worksheet
+  // (M11) reads them only when they carry a balance, and a chart without
+  // them reports the term as 0.00 rather than throwing — which is the
+  // truthful answer, because a business with no account for purchase
+  // returns has recorded no purchase returns.
+  PURCHASE_RETURNS:
+    'Resolved by the vendor credit note (FR-87) and the periodic worksheet, on use.',
+  PURCHASE_DISCOUNTS:
+    'Resolved by the vendor credit note (FR-87) and the periodic worksheet, on use.',
   INTEREST_INCOME: 'Resolved by the Money Deposit register when that reason is chosen.',
   TAX_RECEIVABLE: 'Input VAT is Phase 3 (M22). Nothing computes it.',
   DUE_FROM_OWNERS: 'No engine posts to it in this build.',

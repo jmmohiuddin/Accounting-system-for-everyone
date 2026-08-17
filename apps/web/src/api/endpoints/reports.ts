@@ -3,6 +3,7 @@ import type {
   AccountType,
   BalanceSheetDto,
   BasisComparisonDto,
+  CashFlowStatementDto,
   GeneralLedgerDto,
   FinancialStatementsDto,
   FounderEquityStatementDto,
@@ -61,6 +62,21 @@ export function getBalanceSheet(params: {
 
 export function getIncomeStatement(params: StatementPeriodParams): Promise<IncomeStatementDto> {
   return request<IncomeStatementDto>('/reports/income-statement', { query: { ...params } });
+}
+
+/**
+ * FR-154 — the Cash Flow Statement, in both presentations.
+ *
+ * One request returns both. The requirement is that they come from the same
+ * classified data and agree on the net change in cash, and two requests
+ * would fetch two moments as well as two presentations — so which one the
+ * reader SEES is a choice the page makes, at no cost.
+ *
+ * `basis=CASH` is accepted by the parameter and refused by the server with a
+ * sentence explaining why: every figure here is already money that moved.
+ */
+export function getCashFlow(params: StatementPeriodParams): Promise<CashFlowStatementDto> {
+  return request<CashFlowStatementDto>('/reports/cash-flow', { query: { ...params } });
 }
 
 /**

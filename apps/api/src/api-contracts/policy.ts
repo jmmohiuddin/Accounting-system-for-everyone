@@ -21,6 +21,10 @@ export function toPolicySettingDto(setting: PolicySetting): PolicySettingDto {
     effect: setting.effect,
     value: setting.value,
     defaultValue: setting.defaultValue,
+    // Spread conditionally rather than always: a non-CHOICE setting carries
+    // no `options` key at all, so a screen's `setting.options` check is the
+    // same question as "is this a chooser", asked once.
+    ...(setting.options ? { options: setting.options.map((option) => ({ ...option })) } : {}),
     customised: setting.customised,
     updatedAt: setting.updatedAt ? toIsoString(setting.updatedAt) : null,
   };

@@ -1,37 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import { Prisma } from '@prisma/client';
-import { salesTaxRate } from '../../../src/config/tax-policy.js';
-import {
-  computeSubtotal,
-  computeVatAmount,
-} from '../../../src/services/client-due-service/due-calculation.js';
+import { bangladeshVat } from '../../../src/services/tax-service/bangladesh-vat.js';
+import { computeSubtotal } from '../../../src/services/client-due-service/due-calculation.js';
 import { buildInvoiceIssueLines } from '../../../src/services/client-due-service/accrual-posting.js';
 import type { JournalLineInput } from '../../../src/services/journal-posting/types.js';
 
 /**
- * THE PROOF THAT NO POSTED AMOUNT CHANGED (FR-210, partially closed).
+ * THE PROOF THAT NO POSTED AMOUNT CHANGED — now across BOTH refactors, with
+ * FR-210 fully closed.
  *
- * The calculation module no longer knows a tax rate; it is handed one, and
- * the value lives in `src/config/tax-policy.ts`. That was a refactor of
- * WHERE THE NUMBER COMES FROM, never of the number, and the constraint on
- * the change was that no invoice this system posts may differ by a cent.
+ * The rate has moved twice. It began as `VAT_RATE` inside
+ * `due-calculation.ts`, applied mid-arithmetic. It then became an argument
+ * supplied from `config/tax-policy.ts` — better, and still inside the
+ * accounting core, which is what this file used to say was left. M22
+ * finished the job: `services/tax-service/**` computes the tax amount, the
+ * route hands it to `createInvoice`, and both `tax-policy.ts` and
+ * `computeVatAmount` are deleted.
  *
- * Scope note, so nothing here is read as more than it is: the rate moved
- * only one layer up and still originates inside the accounting core
- * (`client-due.service.ts` imports it). FR-210 is fully satisfied only once
- * the M22 tax module supplies the tax AMOUNT as an input (FR-211, FR-213).
- * `src/config/tax-policy.ts` states that remaining step.
+ * Through all of it the constraint was the same and is the only one worth
+ * testing: **no invoice this system posts may differ by a paisa.**
  *
- * This file proves it the only way worth trusting: it reimplements the OLD
- * rule inline — the literal `new Prisma.Decimal('0.05')` that used to be
- * exported from `due-calculation.ts` as `VAT_RATE`, applied exactly as it
- * used to be — runs both paths over the same invoices, and requires the
- * resulting JOURNAL LINE ARRAYS to be equal. Not just the VAT figure: the
- * whole posted entry, account by account, side by side, amount by amount.
+ * This file proves that the only way worth trusting. `oldComputeVatAmount`
+ * below reimplements the ORIGINAL baked-in rule — the literal
+ * `new Prisma.Decimal('0.05')` exactly as `due-calculation.ts` once spelled
+ * it — and every case runs both that and the CURRENT production path over
+ * the same invoices, requiring the resulting JOURNAL LINE ARRAYS to be
+ * equal. Not just the VAT figure: the whole posted entry, account by
+ * account, side by side, amount by amount.
  *
- * If someone later changes the configured rate, these tests fail loudly and
- * correctly — because that WOULD change what invoices post, which is a
- * business decision, not a refactor.
+ * The frozen "before" side is deliberately NOT updated to call the module.
+ * Its whole value is being an independent restatement of the rule; a
+ * "before" that delegated to the "after" would compare the module with
+ * itself and pass no matter what either did.
+ *
+ * If someone later changes the rate, these tests fail loudly and correctly —
+ * because that WOULD change what invoices post, which is a business
+ * decision, not a refactor.
  */
 
 function d(value: string): Prisma.Decimal {
@@ -50,6 +54,30 @@ const OLD_VAT_RATE = new Prisma.Decimal('0.05');
 function oldComputeVatAmount(subtotal: Prisma.Decimal, vatExempt: boolean): Prisma.Decimal {
   if (vatExempt) return new Prisma.Decimal(0);
   return subtotal.times(OLD_VAT_RATE).toDecimalPlaces(2);
+}
+
+/** Any date: one rate is on record, so the module answers 5% for all of
+ * them. Named rather than inlined so the reason is stated once. */
+const ANY_DATE = new Date(Date.UTC(2026, 0, 15));
+
+/** The CURRENT production path — the tax module — reduced to the same
+ * two-argument shape as the frozen `oldComputeVatAmount` above, so the two
+ * can be compared directly. This is the "after" side of every comparison
+ * in this file. */
+function moduleVat(subtotal: Prisma.Decimal, vatExempt: boolean): Prisma.Decimal {
+  return bangladeshVat.computeSalesTax({
+    taxableAmount: subtotal,
+    exempt: vatExempt,
+    onDate: ANY_DATE,
+  }).amount;
+}
+
+/** Tax at an ARBITRARY rate, as a local fixture. The Bangladesh module
+ * knows only its own rate, and the two tests below are not about it — they
+ * are about `buildInvoiceIssueLines` being rate-agnostic, which is checked
+ * by feeding it an amount no jurisdiction here produces. */
+function taxAt(subtotal: Prisma.Decimal, rate: Prisma.Decimal): Prisma.Decimal {
+  return subtotal.times(rate).toDecimalPlaces(2);
 }
 
 const AR = 'account-accounts-receivable';
@@ -80,7 +108,7 @@ describe('FR-210 refactor posts byte-identical lines to the rate it replaced', (
       const subtotal = computeSubtotal(lines.map((amount) => ({ amount })));
 
       const before = oldComputeVatAmount(subtotal, vatExempt);
-      const after = computeVatAmount(subtotal, vatExempt, salesTaxRate());
+      const after = moduleVat(subtotal, vatExempt);
 
       // toFixed(4), not toFixed(2): comparing at greater precision than the
       // figure is stored at means a difference too small to show up on an
@@ -96,7 +124,7 @@ describe('FR-210 refactor posts byte-identical lines to the rate it replaced', (
       }));
 
       const beforeVat = oldComputeVatAmount(subtotal, vatExempt);
-      const afterVat = computeVatAmount(subtotal, vatExempt, salesTaxRate());
+      const afterVat = moduleVat(subtotal, vatExempt);
 
       const accounts = {
         receivableAccountId: AR,
@@ -132,11 +160,10 @@ describe('FR-210 refactor posts byte-identical lines to the rate it replaced', (
     ];
     const subtotal = d('1000.00');
 
-    const posted = buildInvoiceIssueLines(
-      revenueLines,
-      computeVatAmount(subtotal, false, salesTaxRate()),
-      { receivableAccountId: AR, taxPayableAccountId: VAT },
-    );
+    const posted = buildInvoiceIssueLines(revenueLines, moduleVat(subtotal, false), {
+      receivableAccountId: AR,
+      taxPayableAccountId: VAT,
+    });
 
     expect(posted).toEqual([
       { accountId: AR, debit: d('1050.00') },
@@ -170,7 +197,7 @@ describe('the calculation module now has no opinion about the rate', () => {
     //   debits 1150.00 = credits 1150.00
     const posted = buildInvoiceIssueLines(
       [{ amount: d('1000.00'), revenueAccountId: REVENUE }],
-      computeVatAmount(d('1000.00'), false, d('0.15')),
+      taxAt(d('1000.00'), d('0.15')),
       { receivableAccountId: AR, taxPayableAccountId: VAT },
     );
 
@@ -193,8 +220,8 @@ describe('the calculation module now has no opinion about the rate', () => {
     //     Cr Consulting Revenue    500.00
     //     Cr VAT Payable           125.00
     //   debits 1625.00 = credits 1625.00
-    const taxA = computeVatAmount(d('1000.00'), false, d('0.05'));
-    const taxB = computeVatAmount(d('500.00'), false, d('0.15'));
+    const taxA = taxAt(d('1000.00'), d('0.05'));
+    const taxB = taxAt(d('500.00'), d('0.15'));
     expect(taxA.toFixed(2)).toBe('50.00');
     expect(taxB.toFixed(2)).toBe('75.00');
 

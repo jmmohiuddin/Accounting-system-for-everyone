@@ -1,7 +1,10 @@
 import {
   AccountType,
-  AssetCategory,
+  AdjustmentStatus,
+  AssetClass,
   AssetStatus,
+  DepreciationMethod,
+  GoverningLife,
   DealStatus,
   EquitySubtype,
   JournalEntryType,
@@ -171,6 +174,10 @@ const StatementHeaderDtoSchema = z.object({
     'BALANCE_SHEET',
     'INCOME_STATEMENT',
     'STATEMENT_OF_RETAINED_EARNINGS',
+    // FR-154. This list is a wire FILTER, not documentation (see this file's
+    // header): a statement kind missing from it does not get relabelled, it
+    // fails serialisation and takes the whole response down with it.
+    'CASH_FLOW_STATEMENT',
   ]),
   title: z.string(),
   basis: z.enum(['ACCRUAL', 'CASH']),
@@ -394,6 +401,74 @@ export const BalanceSheetDtoSchema = z.object({
   totalLiabilitiesAndEquity: StatementFigureDtoSchema,
   equation: StatementTieOutDtoSchema,
   cashTieOut: StatementTieOutDtoSchema,
+});
+
+// ── Cash Flow Statement (FR-154) ─────────────────────────────────────────
+
+const CashFlowActivityDtoSchema = z.enum([
+  'OPERATING',
+  'INVESTING',
+  'FINANCING',
+  // Not a fourth kind of activity — there is no such thing. It is the
+  // section for cash that moved against an account the chart has not
+  // classified, and it exists so the sections always add up to the change
+  // in the bank balance (TR-RPT-02).
+  'UNCLASSIFIED',
+]);
+
+const CashFlowSectionDtoSchema = z.object({
+  activity: CashFlowActivityDtoSchema,
+  title: z.string(),
+  lines: z.array(
+    z.object({
+      accountId: UuidString.nullable(),
+      accountCode: z.string().nullable(),
+      label: z.string(),
+      figure: StatementFigureDtoSchema,
+    }),
+  ),
+  total: StatementFigureDtoSchema,
+  note: z.string().nullable(),
+});
+
+export const CashFlowStatementDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
+  beginningCash: StatementFigureDtoSchema,
+  endingCash: StatementFigureDtoSchema,
+  direct: z.object({
+    presentationNote: z.string(),
+    operating: CashFlowSectionDtoSchema,
+    investing: CashFlowSectionDtoSchema,
+    financing: CashFlowSectionDtoSchema,
+    unclassified: CashFlowSectionDtoSchema,
+    netChangeInCash: StatementFigureDtoSchema,
+  }),
+  indirect: z.object({
+    presentationNote: z.string(),
+    netIncome: StatementFigureDtoSchema,
+    nonCashAdjustments: CashFlowSectionDtoSchema,
+    reclassifiedItems: CashFlowSectionDtoSchema,
+    workingCapitalChanges: CashFlowSectionDtoSchema,
+    operatingTotal: StatementFigureDtoSchema,
+    investing: CashFlowSectionDtoSchema,
+    financing: CashFlowSectionDtoSchema,
+    unclassified: CashFlowSectionDtoSchema,
+    netChangeInCash: StatementFigureDtoSchema,
+  }),
+  comparison: z.array(
+    z.object({
+      activity: z.union([CashFlowActivityDtoSchema, z.literal('TOTAL')]),
+      label: z.string(),
+      direct: StatementFigureDtoSchema,
+      indirect: StatementFigureDtoSchema,
+      difference: StatementFigureDtoSchema,
+      explanation: z.string(),
+    }),
+  ),
+  presentationsAgree: StatementTieOutDtoSchema,
+  movementTieOut: StatementTieOutDtoSchema,
+  endingCashTieOut: StatementTieOutDtoSchema,
+  notes: z.array(z.string()),
 });
 
 const IncomeStatementSectionDtoSchema = z.object({
@@ -900,24 +975,179 @@ export const VendorDueReportDtoSchema = z.object({
   vendors: z.array(VendorDueDtoSchema),
 });
 
-// ── Company Asset Register (Architecture §13, founder decisions 2026-07-27) ──
+// ── Company Asset Register (Architecture §13, founder decisions 2026-07-27),
+//    with depreciation (M12, FR-112…FR-116) and intangibles (M13, FR-120…FR-123) ──
 
 export const AssetDtoSchema = z.object({
   id: UuidString,
+  assetNumber: z.string(),
   name: z.string(),
-  category: z.nativeEnum(AssetCategory),
+  description: z.string().nullable(),
+  assetClass: z.nativeEnum(AssetClass),
+  categoryId: UuidString,
+  categoryName: z.string(),
   status: z.nativeEnum(AssetStatus),
+  inUse: z.boolean(),
   purchaseDate: IsoDateString,
+  inServiceDate: IsoDateString,
   cost: MoneyString,
+  salvageValue: MoneyString,
+  usefulLifeMonths: z.number().int(),
+  legalLifeMonths: z.number().int().nullable(),
+  depreciationMethod: z.nativeEnum(DepreciationMethod),
+  // A COUNT of units, not money — carried at 4dp, so deliberately NOT
+  // MoneyString, whose fixed-2dp regex would reject `1200.5000`.
+  totalExpectedUnits: z.string().nullable(),
+  assetAccountId: UuidString,
+  accumulatedAccountId: UuidString,
+  expenseAccountId: UuidString,
   notes: z.string().nullable(),
   acquisitionJournalEntryId: UuidString,
   createdByFounderId: UuidString,
   disposalJournalEntryId: UuidString.nullable(),
   disposalProceeds: MoneyString.nullable(),
+  disposalDate: IsoDateString.nullable(),
   disposedAt: IsoDateString.nullable(),
   disposedByFounderId: UuidString.nullable(),
   archivedAt: IsoDateString.nullable(),
   createdAt: IsoDateString,
+});
+
+/** FR-112: "Default useful lives per category, editable." */
+export const AssetCategoryDtoSchema = z.object({
+  id: UuidString,
+  name: z.string(),
+  assetClass: z.nativeEnum(AssetClass),
+  defaultUsefulLifeMonths: z.number().int(),
+  defaultDepreciationMethod: z.nativeEnum(DepreciationMethod),
+  archivedAt: IsoDateString.nullable(),
+});
+
+/** One period of the plan (FR-113). */
+export const DepreciationScheduleRowDtoSchema = z.object({
+  id: UuidString,
+  periodNumber: z.number().int(),
+  periodStart: IsoDateString,
+  periodEnd: IsoDateString,
+  openingBookValue: MoneyString,
+  depreciationAmount: MoneyString,
+  accumulatedDepreciation: MoneyString,
+  closingBookValue: MoneyString,
+  unitsThisPeriod: z.string().nullable(),
+  governingLife: z.nativeEnum(GoverningLife),
+  status: z.nativeEnum(AdjustmentStatus),
+  journalEntryId: UuidString.nullable(),
+  postedAt: IsoDateString.nullable(),
+});
+
+/** TR-DEP-02 / FR-121 — which life governed the term, and the sentence
+ * saying why. Generated on the server, next to the arithmetic it explains. */
+export const DepreciationTermDtoSchema = z.object({
+  months: z.number().int(),
+  governedBy: z.nativeEnum(GoverningLife),
+  usefulLifeMonths: z.number().int(),
+  legalLifeMonths: z.number().int().nullable(),
+  explanation: z.string(),
+});
+
+export const AssetScheduleDtoSchema = z.object({
+  asset: AssetDtoSchema,
+  schedule: z.array(DepreciationScheduleRowDtoSchema),
+  term: DepreciationTermDtoSchema,
+});
+
+/** FR-114. Three outcomes, never merged: a period that depreciates nothing
+ * is not a failure, and a period a locked fiscal period refused is not a
+ * success. */
+export const PostDepreciationResultDtoSchema = z.object({
+  posted: z.array(
+    z.object({
+      scheduleId: UuidString,
+      assetId: UuidString,
+      assetNumber: z.string(),
+      assetName: z.string(),
+      periodNumber: z.number().int(),
+      periodEnd: IsoDateString,
+      amount: MoneyString,
+      entryId: UuidString,
+      referenceNumber: z.string(),
+      completedAsset: z.boolean(),
+    }),
+  ),
+  skipped: z.array(
+    z.object({
+      scheduleId: UuidString,
+      assetId: UuidString,
+      assetName: z.string(),
+      periodNumber: z.number().int(),
+      periodEnd: IsoDateString,
+      reason: z.string(),
+    }),
+  ),
+  failed: z.array(
+    z.object({
+      scheduleId: UuidString,
+      assetId: UuidString,
+      assetName: z.string(),
+      periodNumber: z.number().int(),
+      periodEnd: IsoDateString,
+      message: z.string(),
+    }),
+  ),
+  remaining: z.number().int(),
+});
+
+/** FR-115 / TR-DEP-03. `gainLoss` carries its sign — a loss is negative —
+ * so `MoneyString`'s optional leading minus is doing real work here. */
+export const DisposalPreviewDtoSchema = z.object({
+  assetId: UuidString,
+  cost: MoneyString,
+  accumulatedDepreciation: MoneyString,
+  netBookValue: MoneyString,
+  proceeds: MoneyString,
+  gainLoss: MoneyString,
+  outcome: z.enum(['GAIN', 'LOSS', 'NEITHER']),
+  lines: z.array(
+    z.object({
+      label: z.string(),
+      side: z.enum(['DEBIT', 'CREDIT']),
+      amount: MoneyString,
+    }),
+  ),
+  reasoning: z.array(z.string()),
+});
+
+const AssetScheduleFiguresDtoSchema = z.object({
+  cost: MoneyString,
+  additions: MoneyString,
+  disposals: MoneyString,
+  depreciationForPeriod: MoneyString,
+  accumulatedDepreciation: MoneyString,
+  netBookValue: MoneyString,
+});
+
+/** FR-116 (fixed assets) and FR-123 (intangibles) — one report and one
+ * shape, discriminated by `assetClass`, because FR-123 says "mirroring
+ * FR-116" and two hand-maintained mirrors drift. */
+export const AssetScheduleReportDtoSchema = z.object({
+  asOf: IsoDateString,
+  assetClass: z.nativeEnum(AssetClass),
+  title: z.string(),
+  categories: z.array(
+    AssetScheduleFiguresDtoSchema.extend({
+      categoryId: UuidString,
+      categoryName: z.string(),
+      assets: z.array(
+        AssetScheduleFiguresDtoSchema.extend({
+          assetId: UuidString,
+          assetNumber: z.string(),
+          name: z.string(),
+          method: z.nativeEnum(DepreciationMethod),
+        }),
+      ),
+    }),
+  ),
+  totals: AssetScheduleFiguresDtoSchema,
 });
 
 // ── Subscriptions & Renewals Register (Architecture §15, founder decisions 2026-07-30) ──
@@ -1114,4 +1344,84 @@ export function paginatedSchema<T extends z.ZodTypeAny>(item: T) {
 export const PaginationQuery = z.object({
   limit: z.coerce.number().int().min(1).max(200).optional(),
   cursor: z.string().optional(),
+});
+
+// ── CSV import (FR-200, PRD §33) ────────────────────────────────────────
+
+const ImportKindSchema = z.enum([
+  'CHART_OF_ACCOUNTS',
+  'CLIENTS',
+  'VENDORS',
+  'OPENING_BALANCES',
+  'TRANSACTIONS',
+]);
+
+const ImportColumnDtoSchema = z.object({
+  field: z.string(),
+  label: z.string(),
+  required: z.boolean(),
+});
+
+/** `null` means "this column is not in the file", which is a real answer
+ * and different from the field being absent — an optional column the user
+ * deliberately left unmapped. */
+const ImportMappingDtoSchema = z.record(z.string().nullable());
+
+export const ImportCatalogDtoSchema = z.object({
+  kinds: z.array(
+    z.object({
+      kind: ImportKindSchema,
+      label: z.string(),
+      description: z.string(),
+      columns: z.array(ImportColumnDtoSchema),
+    }),
+  ),
+  /** FR-200 names a kind this build cannot import. It is sent with its
+   * reason rather than left out, so the screen can say why. */
+  unsupported: z.array(z.object({ kind: z.string(), reason: z.string() })),
+});
+
+export const ImportMappingPreviewDtoSchema = z.object({
+  kind: ImportKindSchema,
+  fileHeaders: z.array(z.string()),
+  columns: z.array(ImportColumnDtoSchema),
+  detected: ImportMappingDtoSchema,
+  unmatchedRequired: z.array(z.string()),
+  unusedHeaders: z.array(z.string()),
+  sampleRows: z.array(z.record(z.string())),
+  rowCount: z.number().int().nonnegative(),
+});
+
+const ImportIssueDtoSchema = z.object({
+  rowNumber: z.number().int(),
+  severity: z.enum(['ERROR', 'WARNING']),
+  field: z.string().nullable(),
+  message: z.string(),
+});
+
+const ImportPlannedRowDtoSchema = z.object({
+  rowNumber: z.number().int(),
+  action: z.enum(['CREATE', 'SKIP']),
+  summary: z.string(),
+  values: z.record(z.string()),
+});
+
+export const ImportPlanDtoSchema = z.object({
+  kind: ImportKindSchema,
+  contentHash: z.string(),
+  fileName: z.string(),
+  mapping: ImportMappingDtoSchema,
+  rowCount: z.number().int().nonnegative(),
+  rows: z.array(ImportPlannedRowDtoSchema),
+  issues: z.array(ImportIssueDtoSchema),
+  errorCount: z.number().int().nonnegative(),
+  warningCount: z.number().int().nonnegative(),
+  blocked: z.boolean(),
+  verdict: z.string(),
+});
+
+export const ImportResultDtoSchema = ImportPlanDtoSchema.extend({
+  importRunId: UuidString,
+  createdCount: z.number().int().nonnegative(),
+  journalEntryIds: z.array(UuidString),
 });

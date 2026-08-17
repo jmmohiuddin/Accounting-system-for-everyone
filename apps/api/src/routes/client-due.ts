@@ -10,6 +10,8 @@ import {
   toReceiptDto,
 } from '../api-contracts/client-due.js';
 import { clientDueService } from '../services/client-due-service/client-due.service.js';
+import { computeSubtotal } from '../services/client-due-service/due-calculation.js';
+import { activeTaxModule } from '../services/tax-service/tax-service.js';
 import {
   ClientActivityItemDtoSchema,
   ClientDtoSchema,
@@ -259,13 +261,42 @@ export default async function clientDueRoutes(app: FastifyInstance) {
       },
     },
     async (request, reply) => {
+      const issueDate = request.body.issueDate ? toUtcDate(request.body.issueDate) : new Date();
+
+      // ── FR-210/FR-211/FR-213: WHERE THE TAX MODULE MEETS THE CORE ─────
+      //
+      // The only place in the API that asks a jurisdiction anything. The
+      // module computes the tax; `createInvoice` is handed the amount and
+      // stores it. Putting the join HERE rather than inside
+      // `ClientDueService` is what makes the accounting core genuinely
+      // jurisdiction-neutral: it imports neither the tax module nor its
+      // interface, so there is nothing in it to change when the
+      // jurisdiction does.
+      //
+      // The subtotal comes from `computeSubtotal` — the SAME helper the
+      // service uses, not a second derivation. Two derivations that drifted
+      // would post a tax that did not match the invoice's own subtotal, so
+      // there is one function and both callers use it.
+      //
+      // The HTTP contract is unchanged: the client still sends `vatExempt`
+      // and lines, never an amount, so a caller cannot dictate its own tax.
+      const taxComputation = activeTaxModule().computeSalesTax({
+        taxableAmount: computeSubtotal(request.body.lines),
+        exempt: request.body.vatExempt,
+        exemptReason: request.body.vatExemptReason,
+        // The rate in force ON THE DAY OF SUPPLY, never today's — a
+        // back-dated invoice must carry the rate that applied then.
+        onDate: issueDate,
+      });
+
       const result = await clientDueService.createInvoice({
         clientId: request.body.clientId,
         dealId: request.body.dealId,
         revenueAccountCode: request.body.revenueAccountCode,
-        issueDate: request.body.issueDate ? toUtcDate(request.body.issueDate) : undefined,
+        issueDate,
         vatExempt: request.body.vatExempt,
         vatExemptReason: request.body.vatExemptReason,
+        taxAmount: taxComputation.amount.toFixed(2),
         lines: request.body.lines,
         createdByFounderId: request.user.founderId,
       });

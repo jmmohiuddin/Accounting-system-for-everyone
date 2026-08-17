@@ -83,18 +83,39 @@ describe.skipIf(!dbAvailable)('Financial ratio routes (live database)', () => {
     }
   });
 
-  it('says "no inventory is tracked" on the two stock ratios — this chart binds no stock account', async () => {
+  // ── This test used to assert the OPPOSITE, and the change is the point ──
+  //
+  // It read: 'says "no inventory is tracked" on the two stock ratios — this
+  // chart binds no stock account'. That was true, and `ratio-inputs.ts` said
+  // so beside the line that decided it: "No account carries `INVENTORY` in
+  // this build — there is no inventory engine (M10 is Phase 2) — so this is
+  // false today and becomes true on its own the day one is bound, with no
+  // change to this file."
+  //
+  // M10 bound it. `1350 Inventory` is seeded, so the shipped chart now
+  // TRACKS stock and holds none of it — which is the empty-shelf retailer,
+  // not the service business, and FR-164's whole second case is that those
+  // two must not be told the same thing. The engine changed its answer with
+  // no edit, exactly as that comment predicted; this test is the assertion
+  // that had to follow.
+  //
+  // The `NO_INVENTORY_TRACKED` path is NOT lost with it: it is covered
+  // against hand-built inputs in `ratio-math.test.ts` and against a service
+  // chart in `ratio.service.test.ts`, both of which construct a chart with
+  // no INVENTORY role rather than depending on this build not having one.
+  it('says "not meaningful" on the two stock ratios — the chart tracks stock and holds none', async () => {
     const body = await ratios();
     const find = (key: string) => body.ratios.find((ratio: { key: string }) => ratio.key === key);
 
     for (const key of ['INVENTORY_TURNOVER', 'INVENTORY_PERIOD']) {
       const ratio = find(key);
       expect(ratio.value).toBeNull();
-      expect(ratio.unavailable.code).toBe('NO_INVENTORY_TRACKED');
-      expect(ratio.unavailable.label).toBe('no inventory is tracked');
-      // The distinction that matters: this is NOT the sentence a failed
-      // division gets. See ratio-service/types.ts.
-      expect(ratio.unavailable.label).not.toBe('not meaningful');
+      // A division that cannot be done, not a question that does not apply.
+      expect(ratio.unavailable.code).toBe('ZERO_DENOMINATOR');
+      expect(ratio.unavailable.label).toBe('not meaningful');
+      // The distinction that matters, asserted from the other side now:
+      // this business is not being told it has no stock to have.
+      expect(ratio.unavailable.label).not.toBe('no inventory is tracked');
     }
   });
 

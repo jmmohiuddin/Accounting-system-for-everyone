@@ -7,7 +7,9 @@ import { AccountDetailPage } from '@/pages/account-detail-page.js';
 import { AdjustmentsPage } from '@/pages/adjustments-page.js';
 import { ApAgingPage } from '@/pages/ap-aging-page.js';
 import { ArAgingPage } from '@/pages/ar-aging-page.js';
+import { AssetDepreciationPage } from '@/pages/asset-depreciation-page.js';
 import { AssetDetailPage } from '@/pages/asset-detail-page.js';
+import { AssetScheduleReportPage } from '@/pages/asset-schedule-report-page.js';
 import { AssetsPage } from '@/pages/assets-page.js';
 import { AuditTrailPage } from '@/pages/audit-trail-page.js';
 import { BalanceSheetPage } from '@/pages/balance-sheet-page.js';
@@ -16,6 +18,7 @@ import { BillDetailPage } from '@/pages/bill-detail-page.js';
 import { BillsPage } from '@/pages/bills-page.js';
 import { BudgetsPage } from '@/pages/budgets-page.js';
 import { BusinessSettingsPage } from '@/pages/business-settings-page.js';
+import { CashFlowPage } from '@/pages/cash-flow-page.js';
 import { ChartOfAccountsPage } from '@/pages/chart-of-accounts-page.js';
 import { ClientDetailPage } from '@/pages/client-detail-page.js';
 import { ClientsPage } from '@/pages/clients-page.js';
@@ -28,6 +31,7 @@ import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
 import { FounderSettingsPage } from '@/pages/founder-settings-page.js';
 import { GeneralLedgerPage } from '@/pages/general-ledger-page.js';
 import { GlossaryPage } from '@/pages/glossary-page.js';
+import { ImportPage } from '@/pages/import-page.js';
 import { IncomeStatementPage } from '@/pages/income-statement-page.js';
 import { InvoiceDetailPage } from '@/pages/invoice-detail-page.js';
 import { JournalPage } from '@/pages/journal-page.js';
@@ -80,7 +84,7 @@ import { VendorsPage } from '@/pages/vendors-page.js';
  * `/login`, not an explanation of a report they cannot see anyway.
  *
  * The mode gate covers exactly the paths in
- * `ACCOUNTING_ONLY_STATEMENT_ROUTES`; `accounting-only-route.test.tsx`
+ * `ACCOUNTING_ONLY_ROUTES`; `accounting-only-route.test.tsx`
  * walks that list against this tree, so a route added to the list and not
  * wrapped here fails rather than shipping ungated.
  */
@@ -138,6 +142,9 @@ export function AppRoutes() {
           <Route path="payment-calendar" element={<PaymentCalendarPage />} />
           <Route path="assets" element={<AssetsPage />} />
           <Route path="assets/:id" element={<AssetDetailPage />} />
+          {/* M12. Reached from the asset itself, so it carries no nav entry —
+              `asset-detail-page.tsx` already links here by name. */}
+          <Route path="assets/:id/depreciation" element={<AssetDepreciationPage />} />
           <Route path="subscriptions" element={<SubscriptionsPage />} />
           <Route path="subscriptions/:id" element={<SubscriptionDetailPage />} />
           {/* ── Period work ────────────────────────────────────────────
@@ -146,7 +153,7 @@ export function AppRoutes() {
               `<AccountingOnlyRoute>`: each refuses in place with its own
               copy, because the generic notice is written for a two-column
               statement and would be the wrong explanation here. The
-              wrapper acts on `ACCOUNTING_ONLY_STATEMENT_ROUTES`, which is
+              wrapper acts on `ACCOUNTING_ONLY_ROUTES`, which is
               the statements module's list of *statements* — these are
               registers and workflows, so central gating would be the
               wrong home for the decision as well as the wrong words. Each
@@ -174,9 +181,35 @@ export function AppRoutes() {
           <Route element={<AccountingOnlyRoute />}>
             <Route path="reports/trial-balance" element={<TrialBalanceReportPage />} />
             <Route path="reports/general-ledger" element={<GeneralLedgerPage />} />
+            {/* FR-200. Gated for the same reason as the two above it: two of
+                the five importable kinds map columns literally called Debit
+                and Credit — the words in the user's own spreadsheet — and a
+                debit to an expense is not "money in", so there is no honest
+                Simple-mode paraphrase. §2.1 says hide the surface rather than
+                rename it into something it is no longer.
+
+                The cost is real and recorded: importing clients and vendors
+                needs no accounting vocabulary at all, and this puts those
+                behind the mode switch too. Splitting the screen — the three
+                list-shaped kinds in both modes, the two ledger-shaped ones
+                gated — is the better long-term answer and is deliberately
+                NOT done here, because it is a screen-shaping decision rather
+                than a wiring one. */}
+            <Route path="imports" element={<ImportPage />} />
           </Route>
           <Route path="reports/balance-sheet" element={<BalanceSheetPage />} />
           <Route path="reports/income-statement" element={<IncomeStatementPage />} />
+          {/* FR-154. Not gated, and for the same reason the basis comparison
+              below is not: the direct presentation is the default and is
+              written for a non-accountant. The indirect one is the only part
+              that needs Accounting mode, and the page gates that switch
+              itself rather than making the whole screen accountant-only. */}
+          <Route path="reports/cash-flow" element={<CashFlowPage />} />
+          {/* FR-116/FR-123. One page with an asset-class filter rather than
+              two that would drift apart. Ungated: the columns are an
+              accountant's, but the question the page answers — what the
+              things you own are still worth — is the owner's. */}
+          <Route path="reports/asset-schedule" element={<AssetScheduleReportPage />} />
           {/* Not gated: every sentence is written to survive V-01, because a
               ratio that ships with its reading and its limitation is for the
               owner, not the accountant. */}
@@ -185,7 +218,7 @@ export function AppRoutes() {
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
           <Route path="reports/profit-and-loss" element={<ProfitAndLossReportPage />} />
           <Route path="reports/vat-summary" element={<VatSummaryReportPage />} />
-          {/* Neither of these is on ACCOUNTING_ONLY_STATEMENT_ROUTES, and
+          {/* Neither of these is on ACCOUNTING_ONLY_ROUTES, and
               for opposite reasons. The Accountant Pack refuses IN PLACE with
               its own copy, like /close — the generic statement notice would
               be the wrong sentence for a workflow. The basis comparison is

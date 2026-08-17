@@ -75,13 +75,37 @@ describe('AccountRole coverage', () => {
   it('proves the coverage check can fail (R-09)', () => {
     // Without this, a check that silently classified everything would look
     // identical to one doing its job.
+    //
+    // ── Why the role this drops is DERIVED and not named ────────────────
+    //
+    // It used to drop 'INVENTORY', a literal, chosen because that role was
+    // then unbound. M10/M11 gave the inventory engine a caller, INVENTORY
+    // moved into REQUIRED_ACCOUNT_ROLES, and this guard started asserting
+    // against a role that was no longer in the set it was removing from —
+    // so it failed while the check it guards was working perfectly.
+    //
+    // Naming a different unbound role would only move the same trap one
+    // module along: every role on that list is there because its engine has
+    // not shipped YET, so every one of them is a future failure of exactly
+    // this kind. Taking whichever role happens to be first instead tests
+    // the property — "remove a role from the classification and the check
+    // notices" — rather than a fact about this week's roadmap.
     const required = new Set<string>(REQUIRED_ACCOUNT_ROLES);
     const unbound = new Set(Object.keys(DELIBERATELY_UNBOUND_ROLES));
-    unbound.delete('INVENTORY');
+
+    const dropped = [...unbound][0];
+    // If the unbound list is ever empty, this guard proves nothing and must
+    // say so out loud rather than passing vacuously — the exact failure mode
+    // it exists to prevent in the check itself.
+    expect(
+      dropped,
+      'no deliberately-unbound role to drop; this guard proves nothing',
+    ).toBeDefined();
+    unbound.delete(dropped as string);
 
     const unconsidered = Object.values(AccountRole).filter(
       (role) => !required.has(role) && !unbound.has(role),
     );
-    expect(unconsidered).toContain('INVENTORY');
+    expect(unconsidered).toContain(dropped);
   });
 });

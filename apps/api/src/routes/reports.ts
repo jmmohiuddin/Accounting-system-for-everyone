@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   toBalanceSheetDto,
   toBasisComparisonDto,
+  toCashFlowStatementDto,
   toFinancialStatementsDto,
   toFounderEquityStatementDto,
   toIncomeStatementDto,
@@ -19,6 +20,7 @@ import { ledgerService } from '../services/report-service/ledger.js';
 import {
   AccountLedgerDtoSchema,
   BasisComparisonDtoSchema,
+  CashFlowStatementDtoSchema,
   GeneralLedgerDtoSchema,
   BalanceSheetDtoSchema,
   FinancialStatementsDtoSchema,
@@ -171,6 +173,45 @@ export default async function reportRoutes(app: FastifyInstance) {
     },
     async (request) =>
       toIncomeStatementDto(await reportService.getIncomeStatement(toPeriodInput(request.query))),
+  );
+
+  /**
+   * FR-154 — the Cash Flow Statement, in BOTH presentations.
+   *
+   * One endpoint returning both, rather than a `presentation` parameter,
+   * because the requirement is that the two are "generated from the same
+   * classified ledger data" and produce an identical net change in cash
+   * (TR-RPT-01). An endpoint that served one at a time could not assert
+   * that, and a client comparing two separately-fetched responses would be
+   * comparing two moments as well as two presentations. Which one a reader
+   * SEES is a presentation choice the client makes — direct by default,
+   * indirect in Accounting Mode — and it costs no second request.
+   */
+  r.get(
+    '/reports/cash-flow',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['reports'],
+        summary: 'Cash Flow Statement for any period, both presentations (FR-154)',
+        description:
+          'Operating, investing and financing sections, beginning and ending cash, and the net ' +
+          'change — derived twice over the same books by two routes that share nothing. The ' +
+          'direct presentation classifies cash-affecting journal lines by the counter-account ' +
+          "of each non-cash leg; the indirect one starts from the period's net income and " +
+          'reconciles it using account movements alone. The response asserts that they agree ' +
+          '(TR-RPT-01), that beginning cash plus the change equals ending cash, and that ending ' +
+          'cash equals the sum of the money locations (TR-RPT-02, INV-10). `basis=CASH` is ' +
+          'refused with the reason: every figure here is already money that moved.',
+        security: [{ bearerAuth: [] }],
+        querystring: PeriodQuery,
+        response: { 200: CashFlowStatementDtoSchema },
+      },
+    },
+    async (request) =>
+      toCashFlowStatementDto(
+        await reportService.getCashFlowStatement(toPeriodInput(request.query)),
+      ),
   );
 
   r.get(

@@ -70,9 +70,28 @@ export interface CreateInvoiceInput {
    * default of 15, so the derived date is unchanged for them. See
    * `due-calculation.ts`'s `computeDueDate`. */
   issueDate?: Date;
+  /** The founder's exemption DECLARATION, recorded because BR-15 requires
+   * the reason to be on record. No longer an input to any calculation here:
+   * an exempt supply arrives with `taxAmount: '0.00'`, decided by the tax
+   * module, and this service never branches on the flag to compute. */
   vatExempt: boolean;
   /** Mandatory when vatExempt is true (BR-15) — service-layer enforced. */
   vatExemptReason?: string;
+  /**
+   * FR-213 — THE TAX AMOUNT, COMPUTED BY THE TAX MODULE AND HANDED IN.
+   *
+   * This field is the whole of FR-210's closure. The accounting core knows
+   * no rate, no jurisdiction and no exemption rule; it is told what the tax
+   * is, and it stores and posts that figure. `services/tax-service/**`
+   * computes it and `routes/client-due.ts` is where the two meet —
+   * deliberately at the edge, so swapping jurisdictions changes an adapter
+   * and no accounting code at all.
+   *
+   * A fixed-2dp money string like every other amount crossing this
+   * boundary. '0.00' is a legitimate value, and is what an exempt or
+   * zero-rated supply produces.
+   */
+  taxAmount: string;
   lines: CreateInvoiceLineInput[];
 }
 

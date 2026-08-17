@@ -104,6 +104,13 @@ export const EVENT_LABELS: Readonly<Record<string, EventLabel>> = {
   'timeline.changed': { accounting: 'Timeline changed' },
   'report.generated': { accounting: 'Report produced' },
 
+  // ── Import (FR-200) ──────────────────────────────────────────────────
+  // ONE event for a whole imported file, carrying its row count and the
+  // checksum of the bytes (§33). The label names the FILE rather than the
+  // rows, because bringing a file in is what the founder did — four hundred
+  // rows of audit trail would bury it.
+  'import.committed': { accounting: 'File imported', simple: 'Records brought in' },
+
   // ── Tags ─────────────────────────────────────────────────────────────
   'tag.created': { accounting: 'Tag created' },
   'tag.renamed': { accounting: 'Tag renamed' },

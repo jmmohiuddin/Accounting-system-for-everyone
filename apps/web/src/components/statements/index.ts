@@ -29,7 +29,7 @@ export {
 export { StatementModeBridge } from './statement-mode-bridge.js';
 
 export {
-  ACCOUNTING_ONLY_STATEMENT_ROUTES,
+  ACCOUNTING_ONLY_ROUTES,
   STATEMENT_TERMS,
   StatementModeProvider,
   useStatementMode,

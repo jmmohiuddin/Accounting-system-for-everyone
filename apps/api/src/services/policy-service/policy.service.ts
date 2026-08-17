@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type CostingMethod, type InventorySystem } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { policyRepository } from '../../repositories/policy-repository/policy.repository.js';
 import type { PolicyRepository } from '../../repositories/policy-repository/types.js';
@@ -57,6 +57,7 @@ export class PolicyServiceImpl implements PolicyService {
         effect: definition.effect,
         value,
         defaultValue: definition.defaultValue,
+        options: definition.options,
         customised: !valuesEqual(value, definition.defaultValue),
         // Null when no row exists. "Never set" and "set back to the
         // default" are different facts and the screen says which.
@@ -95,6 +96,7 @@ export class PolicyServiceImpl implements PolicyService {
       effect: definition.effect,
       value: normalised,
       defaultValue: definition.defaultValue,
+      options: definition.options,
       customised: !valuesEqual(normalised, definition.defaultValue),
       updatedAt: row.updatedAt,
     };
@@ -110,6 +112,21 @@ export class PolicyServiceImpl implements PolicyService {
   async getAssetCapitalizationThreshold(): Promise<string> {
     const value = await this.getValue(POLICY_KEYS.ASSET_CAPITALIZATION_THRESHOLD);
     return value as string;
+  }
+
+  /** FR-91. The cast is safe because `validate` is the only way a value
+   * reaches storage and it rejects anything outside the enum — the same
+   * reasoning every reader above rests on. */
+  async getInventorySystem(): Promise<InventorySystem> {
+    const value = await this.getValue(POLICY_KEYS.INVENTORY_SYSTEM);
+    return value as InventorySystem;
+  }
+
+  /** FR-92. The BUSINESS default; a product may carry its own, and the
+   * product's own always wins (`Product.costingMethod`). */
+  async getDefaultCostingMethod(): Promise<CostingMethod> {
+    const value = await this.getValue(POLICY_KEYS.DEFAULT_COSTING_METHOD);
+    return value as CostingMethod;
   }
 
   /**

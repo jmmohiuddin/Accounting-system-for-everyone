@@ -174,6 +174,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: false,
+        taxAmount: '50.00',
         lines: [
           { description: 'Design', amount: '600.00' },
           { description: 'Development', amount: '400.00' },
@@ -309,6 +310,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '800.00' }],
         createdByFounderId: maruf.id,
@@ -491,6 +493,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
           dealId: deal.id,
           revenueAccountCode: revenueAccount.code,
           vatExempt: true,
+          taxAmount: '0.00',
           vatExemptReason: 'Export of services',
           lines: [{ description: 'Work', amount }],
           createdByFounderId: maruf.id,

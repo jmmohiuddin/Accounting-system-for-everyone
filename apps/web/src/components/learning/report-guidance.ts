@@ -58,6 +58,16 @@ export const REPORT_GUIDANCE: readonly ReportGuidance[] = [
     ],
   },
   {
+    key: 'cash-flow',
+    reportName: 'Where your cash went',
+    points: [
+      'Read this beside what you made. A profitable period with money going out is the ordinary shape of a business that is growing; a loss-making period with money coming in usually means you are living off what customers already owed you. Both are worth knowing before you commit to anything.',
+      'If money from running the business is negative two periods running, owners or lenders are funding the trading rather than the trading funding itself. Find which line is doing it before you plan the next quarter.',
+      'Check the closing figure against the total across your bank, wallet and cash box. If those two differ, something has moved that nothing on this screen can see, and every figure above it is unsafe.',
+      'Anything under money that moved for a reason nothing here explains is an amount still waiting to be filed. Sort it while you can still remember what it was.',
+    ],
+  },
+  {
     key: 'retained-earnings',
     reportName: 'Profit kept in the business',
     points: [

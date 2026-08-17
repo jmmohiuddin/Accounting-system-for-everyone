@@ -84,6 +84,10 @@ describe('OfficeExpenseServiceImpl', () => {
         if (role === 'BANK') return BANK_GL_ACCOUNT;
         throw new Error(`unexpected role ${role}`);
       }),
+      // Same shape as `resolve`, but null for an unbound role rather than a
+      // throw — see `AccountResolver.tryResolve`. New service tests should use
+      // `test/helpers/account-resolver-fake.ts` rather than hand-rolling this.
+      tryResolve: vi.fn(async (role: AccountRole) => resolver.resolve(role).catch(() => null)),
       resolveForOwner: vi.fn(),
       resolveMany: vi.fn(),
       verifyRolesBound: vi.fn(),

@@ -62,6 +62,13 @@ export const STATEMENT_TERMS = {
     accounting: 'Statement of Retained Earnings',
   },
   TRIAL_BALANCE: { simple: 'Check everything adds up', accounting: 'Trial Balance' },
+  // "cash", not "money", and the wording is load-bearing rather than a
+  // preference. The glossary defines this screen's Simple-mode name, three
+  // syllabus-coverage rows point at that definition, and `terminology.ts`
+  // carries the same string — so a founder who looks the term up has to
+  // find the screen it names. This constant and `report-guidance.ts` both
+  // said "money" and were the two surfaces out of four that diverged.
+  CASH_FLOW: { simple: 'Where your cash went', accounting: 'Cash Flow Statement' },
 
   // Basis (INV-18 — stated on every statement, in the reader's vocabulary)
   ACCRUAL_BASIS: { simple: 'When the work happened', accounting: 'Accrual basis' },
@@ -125,6 +132,45 @@ export const STATEMENT_TERMS = {
   ENDING_RETAINED_EARNINGS: {
     simple: 'Profit kept in the business at the end',
     accounting: 'Ending Retained Earnings',
+  },
+
+  // Cash Flow Statement structure (FR-154). The Simple wordings answer the
+  // question a founder actually opens this page with — "where did it go?" —
+  // rather than naming the three activities, which is a classification they
+  // have no reason to have learned.
+  OPERATING_ACTIVITIES: {
+    simple: 'Money from running the business',
+    accounting: 'Cash Flows from Operating Activities',
+  },
+  INVESTING_ACTIVITIES: {
+    simple: 'Money spent on, or got back from, things you keep',
+    accounting: 'Cash Flows from Investing Activities',
+  },
+  FINANCING_ACTIVITIES: {
+    simple: 'Money from owners and lenders',
+    accounting: 'Cash Flows from Financing Activities',
+  },
+  UNCLASSIFIED_ACTIVITIES: {
+    simple: 'Money that moved for a reason nothing here explains',
+    accounting: 'Movements Not Classified to an Activity',
+  },
+  NET_CHANGE_IN_CASH: { simple: 'Change in what you hold', accounting: 'Net Change in Cash' },
+  BEGINNING_CASH: {
+    simple: 'What you held at the start',
+    accounting: 'Cash at Beginning of Period',
+  },
+  ENDING_CASH: { simple: 'What you hold at the end', accounting: 'Cash at End of Period' },
+  NON_CASH_ADJUSTMENTS: {
+    simple: 'Costs that took no money',
+    accounting: 'Adjustments for Items That Moved No Cash',
+  },
+  RECLASSIFIED_ITEMS: {
+    simple: 'Amounts counted further down instead',
+    accounting: 'Items Reported Under Investing or Financing',
+  },
+  WORKING_CAPITAL_CHANGES: {
+    simple: 'Money owed to you and by you, moving',
+    accounting: 'Changes in Working Capital',
   },
 
   // Columns
@@ -205,11 +251,28 @@ export function StatementModeProvider({
  * mode system, as `isAccountingOnlyRoute`, because it has to answer for
  * child routes too; this module owns the list and nothing else.
  */
-export const ACCOUNTING_ONLY_STATEMENT_ROUTES: readonly string[] = [
+export const ACCOUNTING_ONLY_ROUTES: readonly string[] = [
   '/reports/trial-balance',
   // Same §2.1 resolution as the Trial Balance, for the same reason: "general
   // ledger", "debit" and "credit" are all Tier 1, and a general ledger
   // without its two columns is not a general ledger. Hide the surface rather
   // than paraphrase it into something that is no longer the thing.
   '/reports/general-ledger',
+  // FR-200, and the reason this constant is no longer called
+  // ACCOUNTING_ONLY_STATEMENT_ROUTES: an import is not a statement, and a
+  // list named for statements that contained one would be lying about what
+  // it holds.
+  //
+  // Gated on the same §2.1 ground as the two above. The column-mapping step
+  // asks the user to match their spreadsheet's headings to ours, and for
+  // opening balances and historical transactions those headings are Debit
+  // and Credit — the words in their own file. A debit to an expense is not
+  // "money in", so a Simple-mode paraphrase would match neither the file
+  // being imported nor the accounting it produces.
+  //
+  // Known cost, recorded rather than hidden: clients, vendors and the chart
+  // itself need no accounting vocabulary to import, and this gates them too.
+  // Splitting the screen by kind is the better answer and is a deliberate
+  // later decision, not an oversight.
+  '/imports',
 ];

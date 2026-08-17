@@ -214,11 +214,83 @@ describe.skipIf(!dbAvailable)('Financial statement routes (live database)', () =
       '/api/v1/reports/trial-balance?basis=CASH',
       '/api/v1/reports/retained-earnings?startDate=2026-08-01&endDate=2026-08-31&basis=CASH',
       '/api/v1/reports/financial-statements?startDate=2026-08-01&endDate=2026-08-31&basis=CASH',
+      // FR-154. Every figure on a Cash Flow Statement is already money that
+      // moved, so there is nothing for the basis filter to re-time.
+      '/api/v1/reports/cash-flow?startDate=2026-08-01&endDate=2026-08-31&basis=CASH',
     ]) {
       const res = await app.inject({ url, headers: auth() });
       expect(res.statusCode, url).toBe(400);
       expect(res.json().error.message, url).toContain('will not pretend to');
     }
+  });
+
+  it('GET /reports/cash-flow returns BOTH presentations and asserts they agree', async () => {
+    const res = await app.inject({
+      url: '/api/v1/reports/cash-flow?startDate=2026-08-01&endDate=2026-08-31',
+      headers: auth(),
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+
+    // FR-154's two presentations, on one response. Which one a reader sees
+    // is the client's choice; both are always computed here (A6).
+    expect(body.header.statement).toBe('CASH_FLOW_STATEMENT');
+    expect(body.header.basis).toBe('ACCRUAL');
+    for (const section of [
+      body.direct.operating,
+      body.direct.investing,
+      body.direct.financing,
+      body.direct.unclassified,
+      body.indirect.investing,
+      body.indirect.financing,
+      body.indirect.unclassified,
+      body.indirect.nonCashAdjustments,
+      body.indirect.reclassifiedItems,
+      body.indirect.workingCapitalChanges,
+    ]) {
+      expect(section.total.value).toMatch(MONEY);
+      // RS-11 survives the wire: the parenthesised form is a separate field
+      // and is never a MoneyString.
+      expect(typeof section.total.display).toBe('string');
+      expect(Array.isArray(section.lines)).toBe(true);
+    }
+
+    // TR-RPT-01 and TR-RPT-02, asserted by the server and carried as
+    // verdicts. These must hold on any real ledger, whatever is in it.
+    expect(body.presentationsAgree.agrees).toBe(true);
+    expect(body.movementTieOut.agrees).toBe(true);
+    expect(body.endingCashTieOut.agrees).toBe(true);
+    expect(body.presentationsAgree.difference.value).toBe('0.00');
+    for (const tie of [body.presentationsAgree, body.movementTieOut, body.endingCashTieOut]) {
+      expect(tie.verdict.length).toBeGreaterThan(40);
+    }
+
+    // The per-section comparison, with the TOTAL row TR-RPT-01 is about.
+    expect(body.comparison.map((row: { activity: string }) => row.activity)).toContain('TOTAL');
+    for (const row of body.comparison) {
+      expect(row.explanation.length).toBeGreaterThan(40);
+    }
+    expect(body.notes.length).toBeGreaterThan(0);
+  });
+
+  it('GET /reports/cash-flow agrees with the Balance Sheet about cash at the same date', async () => {
+    // INV-10's three legs, seen through the wire: the Cash Flow Statement's
+    // ending cash, the Balance Sheet's cash line, and the money-location
+    // total both of them are asserted against.
+    const [cashFlow, balanceSheet] = await Promise.all([
+      app.inject({
+        url: '/api/v1/reports/cash-flow?startDate=2026-08-01&endDate=2026-08-31',
+        headers: auth(),
+      }),
+      app.inject({ url: '/api/v1/reports/balance-sheet?asOf=2026-08-31', headers: auth() }),
+    ]);
+    expect(cashFlow.statusCode).toBe(200);
+    expect(balanceSheet.statusCode).toBe(200);
+
+    expect(cashFlow.json().endingCash.value).toBe(balanceSheet.json().cashTieOut.left.value);
+    expect(cashFlow.json().endingCashTieOut.right.value).toBe(
+      balanceSheet.json().cashTieOut.right.value,
+    );
   });
 
   it('rejects a basis nobody has defined, before reaching the service', async () => {

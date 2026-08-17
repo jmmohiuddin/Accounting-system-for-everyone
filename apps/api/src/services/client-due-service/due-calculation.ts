@@ -10,28 +10,31 @@ import type { AgingBucket, AgingBucketLabel } from '../due-tracking/types.js';
 import type { InvoiceDue } from './types.js';
 
 /**
- * FR-210 — PARTIALLY closed here. Read what is left before citing it.
+ * FR-210 — NOW FULLY CLOSED, and there is no tax arithmetic in this file at
+ * all.
  *
- * This file used to declare `export const VAT_RATE = new
- * Prisma.Decimal('0.05')` and apply it below, so Bangladesh's 5% was baked
- * into every invoice this system has ever posted. The rate now arrives as
- * an ARGUMENT; the value lives in `src/config/tax-policy.ts`.
+ * The history, because the endpoint only makes sense against it. This file
+ * once declared `export const VAT_RATE = new Prisma.Decimal('0.05')` and
+ * applied it, so Bangladesh's 5% was baked into every invoice the system
+ * had ever posted. A first step made the rate an ARGUMENT and moved the
+ * value to `src/config/tax-policy.ts` — real progress, and honestly
+ * described at the time as only half the job, because the core still
+ * REACHED OUT for a rate instead of being HANDED an amount.
  *
- * Be precise about what that settles. **No tax rate lives in this
- * calculation module any more** — that part is genuinely done, and this
- * module now has no opinion whatever about what a rate should be. But the
- * rate moved only ONE LAYER UP: `client-due.service.ts` imports
- * `salesTaxRate()`, so the accounting core still reaches OUT for a rate
- * rather than being HANDED one. FR-210 is not fully satisfied until the
- * M22 tax module supplies the tax AMOUNT to the core as an input
- * (FR-211, FR-213). `src/config/tax-policy.ts` states the exact remaining
- * step; do not read this refactor as having closed the requirement.
+ * M22 finished it. `services/tax-service/**` computes the tax,
+ * `routes/client-due.ts` asks it, and `createInvoice` receives an amount.
+ * With that, `computeTaxAmount` and `computeVatAmount` lost their last
+ * callers and were DELETED rather than left exported — a jurisdiction-
+ * neutral tax helper sitting unused in the accounting core is still tax
+ * arithmetic in the accounting core, and the next person to need a tax
+ * figure would reach for it instead of the module. `config/tax-policy.ts`
+ * is deleted for the same reason.
  *
- * Nothing about the arithmetic changed. A 5% rate supplied from the edge
- * produces byte-identical postings to the 5% that used to be spelled here.
- * `test/services/client-due-service/tax-rate-boundary.test.ts` proves that
- * directly: it reimplements the OLD baked-in rule and requires the posted
- * journal lines to match it, line for line, on every rounding corner.
+ * No posted amount moved across any of it. The rate is still 5% and the
+ * arithmetic is still `subtotal × rate` rounded to the paisa;
+ * `test/services/client-due-service/tax-rate-boundary.test.ts` reimplements
+ * the ORIGINAL baked-in rule and requires the posted journal lines to match
+ * it line for line, through both refactors, on every rounding corner.
  *
  * Taking the rate per call (rather than per process) is also what unblocks
  * per-line tax, FR-71: two lines on one invoice can now be charged at two
@@ -52,37 +55,14 @@ export function computeSubtotal(lines: { amount: string | number }[]): Prisma.De
   return computeLineTotal(lines);
 }
 
-/**
- * Tax on an amount, at a rate the CALLER supplies (FR-210). Rounded to 2dp,
- * the same discipline every money split in this codebase follows.
- *
- * Jurisdiction-neutral by construction: it has no opinion about what the
- * rate should be, only about the arithmetic. Named `Tax`, not `Vat`,
- * because VAT is one jurisdiction's name for one such tax.
- */
-export function computeTaxAmount(subtotal: Prisma.Decimal, rate: Prisma.Decimal): Prisma.Decimal {
-  return subtotal.times(rate).toDecimalPlaces(2);
-}
-
-/**
- * The invoice-shaped wrapper: zero when exempt, otherwise `subtotal x rate`
- * (a founder-supplied exemption reason is validated at the service layer,
- * not here — this is pure arithmetic only).
- *
- * `rate` is REQUIRED, with no default, and that is the whole point of
- * FR-210. A default would let this module go on deciding a jurisdiction's
- * tax rate while merely looking as though it did not, and the one call site
- * would keep compiling if the edge ever stopped supplying one. Required
- * means the compiler enforces the boundary.
- */
-export function computeVatAmount(
-  subtotal: Prisma.Decimal,
-  vatExempt: boolean,
-  rate: Prisma.Decimal,
-): Prisma.Decimal {
-  if (vatExempt) return new Prisma.Decimal(0);
-  return computeTaxAmount(subtotal, rate);
-}
+// `computeTaxAmount` and `computeVatAmount` stood here and are GONE (M22).
+// Their last caller was `client-due.service.ts`, which no longer computes
+// tax at all — `services/tax-service/bangladesh-vat.ts` owns that
+// arithmetic now, down to the same `times(rate).toDecimalPlaces(2)`.
+// Deleting rather than deprecating is deliberate: an unused, perfectly
+// reasonable-looking tax helper in the accounting core is what the next
+// person reaches for instead of the module, and FR-210 would quietly
+// reopen. See this file's header.
 
 /** The Client-shaped wrapper around the shared, domain-agnostic
  * computeDue — VAT is added into totalAmount here (Vendor Due has no

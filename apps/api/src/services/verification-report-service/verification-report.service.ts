@@ -99,6 +99,17 @@ const WORDING: Record<string, { title: string; pass: string; fail: string }> = {
     pass: 'Every amount received and every amount paid is recorded in a way that lets a report count income when you earned it, or count it when the money actually arrived, with nothing counted twice and nothing left out.',
     fail: 'At least one amount received or paid is recorded in a way the money-moved view of your reports cannot handle — it would either be counted twice or disappear from that view entirely. Your ordinary reports are unaffected; the money-moved version of them is not.',
   },
+  // INV-10's third leg. Prose is not optional here either, and this one has
+  // a second reason: it is the one check that WARNS in normal use, and
+  // `toFinding` deliberately answers a WARNING with the engine's own message
+  // rather than with reassuring prose that would not be true. So the
+  // engine's warning message is written to this same rule at source — no
+  // account numbers, no amounts, no vocabulary a reader has to have learned.
+  'cash-flow-ties-to-cash': {
+    title: 'Every report agrees on how much money you hold',
+    pass: 'Three separate ways of working out what you hold — adding up where the money went, reading what your records say you own, and counting each bank, wallet and cash box — all reach the same figure.',
+    fail: 'Two of your reports would show different amounts of the same money. One of them is wrong, and the figures alone cannot say which, so treat both as unreliable until this is resolved.',
+  },
 };
 
 /**

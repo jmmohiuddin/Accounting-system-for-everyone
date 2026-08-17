@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { SlidersHorizontal, Upload } from 'lucide-react';
 import type { PolicySettingDto, PolicyValueDto } from '@nfos/shared';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert.js';
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { ApiError } from '@/api';
+import { useMode } from '@/mode';
 import { formatMoney } from '@/lib/format-money.js';
 import { useCapitalisationGuidance, usePolicies, useUpdatePolicy } from '@/query';
 
@@ -76,7 +78,53 @@ export function BusinessSettingsPage() {
       </QueryBoundary>
 
       <CapitalisationPreview />
+      <ImportEntry />
     </div>
+  );
+}
+
+/**
+ * The door to the CSV importer (FR-200).
+ *
+ * Business Settings rather than the Reports index, because an import is not
+ * a report — it is setup, and this is the screen a founder is already on
+ * when they are setting the business up.
+ *
+ * ── Why the link is gated as well as the route ─────────────────────────
+ *
+ * `/imports` is Accounting-only: two of its five kinds map columns called
+ * Debit and Credit, which are the words in the user's own file and have no
+ * honest Simple-mode paraphrase, so §2.1's rule applies — hide the surface
+ * rather than rename it into something it is not.
+ *
+ * A route gate alone would leave a Simple-mode reader a link that lands
+ * them on a refusal. V-01b is explicit that the answer is to NOT BUILD the
+ * link rather than to dim it: a disabled control still tells someone there
+ * is a room they are not allowed into, and a working link into an
+ * explanation of why they cannot be there is worse again — it spends their
+ * click to tell them no.
+ */
+function ImportEntry() {
+  const { isAccounting } = useMode();
+  if (!isAccounting) return null;
+
+  return (
+    <section aria-labelledby="import-entry-heading" className="space-y-2">
+      <h2 id="import-entry-heading" className="text-lg font-semibold text-foreground">
+        Bring in your records
+      </h2>
+      <p className="max-w-2xl text-sm text-muted-foreground">
+        Import what you already have from a spreadsheet — your categories, customers, suppliers,
+        what you started with, and past transactions. Nothing is written until you have seen exactly
+        what will happen, and a file goes in whole or not at all.
+      </p>
+      <Button asChild variant="outline">
+        <Link to="/imports">
+          <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
+          Bring in your records
+        </Link>
+      </Button>
+    </section>
   );
 }
 

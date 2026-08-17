@@ -87,6 +87,33 @@ export const BASIS_TREATMENTS: Readonly<Record<string, BasisTreatment>> = {
   // invented, and no cash settles it later. Both bases report it where it
   // was entered.
   'prior-period-adjustment': 'RETAIN',
+
+  // FR-200. Every entry the CSV importer posts — a historical transaction,
+  // or an opening position brought across from the business's previous
+  // records.
+  //
+  // RETAINED, and it belongs with `OPENING_BALANCE` above for the same
+  // reason. TR-RPT-03's own category table settles it: "cash sales and cash
+  // expenses recorded without an invoice or bill — included at their own
+  // date; they are already cash." An imported row carries the date the thing
+  // happened and states its own two sides, and the importer creates no
+  // invoice or bill for a later receipt to settle. There is nothing for the
+  // lens to re-time.
+  //
+  // Not a SETTLEMENT, deliberately: a settlement is removed and then added
+  // back against the accounts its RECOGNITION used, and an imported row has
+  // no recognition anywhere in this system — that happened in whatever
+  // software the file came out of. Treating it as one would remove the row
+  // and add nothing back, losing it from the cash view entirely.
+  //
+  // The limitation, named rather than left to be discovered: a file that
+  // imports BOTH an invoice-shaped entry and the receipt that settled it, as
+  // two ordinary transactions, counts the income twice on a cash basis —
+  // neither carries the stamp that would make the pair recognisable. The
+  // importer creates no invoices, so it cannot stamp them; a business
+  // bringing across unpaid invoices should import its invoice register when
+  // one exists rather than model it as two journal entries.
+  IMPORT: 'RETAIN',
 };
 
 /**

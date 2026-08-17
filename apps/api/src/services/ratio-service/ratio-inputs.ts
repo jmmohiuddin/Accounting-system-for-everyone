@@ -142,9 +142,10 @@ export function extractRatioInputs(sources: RatioInputSources): RatioInputs {
     // inventory is tracked"). A balance test cannot tell those apart and
     // would label every empty-shelf retailer a service business.
     //
-    // No account carries `INVENTORY` in this build — there is no inventory
-    // engine (M10 is Phase 2) — so this is false today and becomes true on
-    // its own the day one is bound, with no change to this file.
+    // M10 bound INVENTORY to account 1350, so this is TRUE for the shipped
+    // chart now. It became true with no edit to this file, which is what the
+    // line was designed for — the question it asks is about the chart, not
+    // about which modules happen to exist.
     inventoryTracked: (inventoryIds?.size ?? 0) > 0,
   };
 }

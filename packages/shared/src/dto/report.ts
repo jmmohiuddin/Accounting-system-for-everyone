@@ -39,7 +39,12 @@ export interface PresentedMoneyDto {
 export type ReportBasisDto = 'ACCRUAL' | 'CASH';
 
 export type StatementKindDto =
-  'TRIAL_BALANCE' | 'BALANCE_SHEET' | 'INCOME_STATEMENT' | 'STATEMENT_OF_RETAINED_EARNINGS';
+  | 'TRIAL_BALANCE'
+  | 'BALANCE_SHEET'
+  | 'INCOME_STATEMENT'
+  | 'STATEMENT_OF_RETAINED_EARNINGS'
+  /** FR-154 — see `dto/cash-flow.ts`. */
+  | 'CASH_FLOW_STATEMENT';
 
 /** §16.6 / INV-18: every statement states its basis, its date or period,
  * and when it was generated. */

@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   Banknote,
   BookOpen,
   BookOpenText,
@@ -27,6 +28,7 @@ import {
   ShieldCheck,
   Tag,
   Truck,
+  Upload,
   Users,
   Wallet,
   type LucideIcon,
@@ -131,7 +133,7 @@ const NAV_MODEL: readonly NavGroupDef[] = [
       },
       // Tier 1 in its own name; §2.1 hides ledger surfaces in Simple mode,
       // and the route itself is refused at the boundary (see
-      // ACCOUNTING_ONLY_STATEMENT_ROUTES).
+      // ACCOUNTING_ONLY_ROUTES).
       {
         to: '/reports/general-ledger',
         label: { SIMPLE: null, ACCOUNTING: 'General Ledger' },
@@ -206,6 +208,12 @@ const NAV_MODEL: readonly NavGroupDef[] = [
       // says exactly what to fix — paraphrasing it client-side would either
       // leak the term anyway or replace an instruction with an invention.
       { to: '/close', label: { SIMPLE: null, ACCOUNTING: 'Period Close' }, icon: Lock },
+      // FR-200. `SIMPLE: null` like the rest of this group, and gated at the
+      // boundary too (ACCOUNTING_ONLY_ROUTES): the column-mapping step names
+      // Debit and Credit because those are the words in the user's own file,
+      // and paraphrasing them would make the screen match neither the
+      // spreadsheet nor the accounting.
+      { to: '/imports', label: { SIMPLE: null, ACCOUNTING: 'Import records' }, icon: Upload },
       {
         to: '/adjustments',
         label: { SIMPLE: null, ACCOUNTING: 'Adjusting Entries' },
@@ -244,6 +252,26 @@ const NAV_MODEL: readonly NavGroupDef[] = [
         to: '/reports/basis-comparison',
         label: { SIMPLE: 'Two ways of counting', ACCOUNTING: 'Cash vs. accrual' },
         icon: Columns2,
+      },
+      // FR-154, and it sits beside the basis comparison because the two
+      // answer the same founder question from opposite ends — why the bank
+      // balance and the profit disagree. Both modes: "where did the money
+      // go" is what a founder opens the app to ask. Only the indirect
+      // presentation is accountant-facing, and the page gates that alone.
+      {
+        to: '/reports/cash-flow',
+        label: { SIMPLE: 'Where your cash went', ACCOUNTING: 'Cash Flow Statement' },
+        icon: ArrowLeftRight,
+      },
+      // FR-116/FR-123. Both modes: the columns are an accountant's, but
+      // "what is the equipment I bought still worth" is the owner's
+      // question, and the answer is nowhere else in the product. The
+      // register itself lives in Records as "Equipment"; this is the
+      // valuation view over it.
+      {
+        to: '/reports/asset-schedule',
+        label: { SIMPLE: 'What your equipment is worth', ACCOUNTING: 'Fixed Asset Schedule' },
+        icon: Package,
       },
       // FR-160. Present in BOTH modes: §28's whole point is that a ratio
       // ships with its reading AND its limitation, which makes it a

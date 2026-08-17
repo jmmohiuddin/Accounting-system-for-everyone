@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PolicySettingDto } from '@nfos/shared';
+import { ModeProvider } from '@/mode';
 import { BusinessSettingsPage } from './business-settings-page.js';
 
 const { listPoliciesMock, updatePolicyMock, getCapitalisationGuidanceMock } = vi.hoisted(() => ({
@@ -38,13 +39,19 @@ function setting(overrides: Partial<PolicySettingDto> = {}): PolicySettingDto {
   };
 }
 
-function renderPage() {
+/** FR-200 put a mode-dependent section on this page — the door to the CSV
+ * importer, which is Accounting-only — so the page has to be rendered in a
+ * mode. SIMPLE by default, matching the reader §2.1 assumes opens a
+ * settings screen; the import tests below ask for ACCOUNTING explicitly. */
+function renderPage(mode: 'SIMPLE' | 'ACCOUNTING' = 'SIMPLE') {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <BusinessSettingsPage />
+        <ModeProvider initialMode={mode}>
+          <BusinessSettingsPage />
+        </ModeProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -225,5 +232,34 @@ describe('BusinessSettingsPage', () => {
     await screen.findByLabelText('Amount');
 
     expect(getCapitalisationGuidanceMock).not.toHaveBeenCalled();
+  });
+
+  describe('the door to the CSV importer (FR-200)', () => {
+    it('offers it in Accounting mode', async () => {
+      renderPage('ACCOUNTING');
+
+      const link = await screen.findByRole('link', { name: /Bring in your records/ });
+      expect(link).toHaveAttribute('href', '/imports');
+    });
+
+    it('does NOT BUILD the link in Simple mode, rather than dimming it', async () => {
+      // `/imports` is Accounting-only: two of its five kinds map columns
+      // called Debit and Credit, which are the words in the user's own file
+      // and have no honest Simple-mode paraphrase.
+      //
+      // V-01b is why this is absence and not a disabled control: a dimmed
+      // link is still tabbable, still announced and still copied — and a
+      // WORKING link into a refusal would be worse again, spending the
+      // reader's click to tell them no.
+      renderPage('SIMPLE');
+
+      await screen.findByLabelText('Amount');
+
+      expect(screen.queryByRole('link', { name: /Bring in your records/ })).not.toBeInTheDocument();
+      // Absent from the DOM entirely, not merely from the accessibility
+      // tree — the two are different failures and only one of them is fixed
+      // by `aria-hidden`.
+      expect(screen.queryByText(/Import what you already have/)).not.toBeInTheDocument();
+    });
   });
 });

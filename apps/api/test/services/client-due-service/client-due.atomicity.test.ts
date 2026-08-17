@@ -122,6 +122,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: false,
+        taxAmount: '50.00',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: maruf.id,
       });
@@ -195,6 +196,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
         vatExempt: false,
+        taxAmount: '50.00',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: maruf.id,
       });

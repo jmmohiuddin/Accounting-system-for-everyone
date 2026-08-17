@@ -21,6 +21,7 @@ export * from './dto/cash-flow.js';
 export * from './dto/ratio.js';
 export * from './dto/ledger.js';
 export * from './dto/export.js';
+export * from './dto/import.js';
 export * from './dto/financial-calculation.js';
 export * from './dto/auth.js';
 export * from './dto/dashboard.js';

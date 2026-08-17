@@ -1,4 +1,5 @@
 import type { AccountType, JournalEntryType, Prisma } from '@prisma/client';
+import type { CashFlowStatementReport } from './cash-flow/types.js';
 
 // ─────────────────────────────────────────────────────────────────────────
 // Shared statement scaffolding (M16 / FR-150…FR-158)
@@ -30,7 +31,14 @@ import type { AccountType, JournalEntryType, Prisma } from '@prisma/client';
 export type ReportBasis = 'ACCRUAL' | 'CASH';
 
 export type StatementKind =
-  'TRIAL_BALANCE' | 'BALANCE_SHEET' | 'INCOME_STATEMENT' | 'STATEMENT_OF_RETAINED_EARNINGS';
+  | 'TRIAL_BALANCE'
+  | 'BALANCE_SHEET'
+  | 'INCOME_STATEMENT'
+  | 'STATEMENT_OF_RETAINED_EARNINGS'
+  /** FR-154. Its own kind rather than a variant of anything else: it is the
+   * only statement whose subject is the movement of cash, and the only one
+   * that ships two presentations of the same period. */
+  | 'CASH_FLOW_STATEMENT';
 
 export interface StatementHeader {
   statement: StatementKind;
@@ -729,6 +737,10 @@ export interface ReportService {
 
   getBalanceSheet(input: BalanceSheetInput): Promise<BalanceSheetReport>;
   getIncomeStatement(input: PeriodStatementInput): Promise<IncomeStatementReport>;
+  /** FR-154. Both presentations come back together, always: the requirement
+   * is that they are generated from the same classified data and agree, and
+   * an endpoint that produced one at a time could not assert that. */
+  getCashFlowStatement(input: PeriodStatementInput): Promise<CashFlowStatementReport>;
   /** FR-156. The same period on both bases with the differences itemized —
    * a distinct report, not a variant of the Income Statement, because what
    * it produces is the RECONCILIATION between the two. */

@@ -44,6 +44,19 @@ export function useBasisComparison(params: Omit<StatementPeriodParams, 'basis'>)
   });
 }
 
+/**
+ * FR-154. Both presentations arrive in ONE response, so the toggle on the
+ * page changes what is rendered and never what is fetched — and a reader
+ * flipping between them is never shown two views of two different moments.
+ */
+export function useCashFlow(params: StatementPeriodParams) {
+  return useQuery({
+    queryKey: queryKeys.reports.cashFlow({ ...params }),
+    queryFn: () => reportsApi.getCashFlow(params),
+    enabled: Boolean(params.startDate && params.endDate),
+  });
+}
+
 export function useRetainedEarnings(params: StatementPeriodParams) {
   return useQuery({
     queryKey: queryKeys.reports.retainedEarnings({ ...params }),

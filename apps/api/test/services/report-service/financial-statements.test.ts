@@ -53,7 +53,7 @@ const dbAvailable = await isLiveDatabaseAvailable();
  *   08-08  Interest expense paid       Dr 6250        2,000  Cr 1100   2,000
  *   08-09  Interest income received    Dr 1100 Bank   3,000  Cr 7300   3,000
  *   08-10  Equipment bought            Dr 1500       60,000  Cr 1100  60,000
- *   08-11  Depreciation  [ADJUSTING]   Dr 6700        5,000  Cr 1590   5,000
+ *   08-11  Depreciation  [ADJUSTING]   Dr 6700        5,000  Cr 1550   5,000
  *   08-12  Loan from a founder         Dr 1100 Bank  50,000  Cr 2500  50,000
  *   08-13  Vendor bill accrued         Dr 6400        8,000  Cr 2100   8,000
  *   08-14  Earnings allocated to owners
@@ -61,9 +61,9 @@ const dbAvailable = await isLiveDatabaseAvailable();
  *                                                            Cr 3210  25,000
  *   08-15  Maruf withdraws profit      Dr 3110       12,000  Cr 1100  12,000
  *
- * 1590 Accumulated Depreciation is created by the test: the seed has no
- * contra account at all, and contra netting (AC-030) is a Balance Sheet
- * requirement that has to be exercised against a real one.
+ * 1550 Accumulated Depreciation comes from the SEED: M12 binds it to the
+ * ACCUMULATED_DEPRECIATION role as a contra of 1500, so contra netting
+ * (AC-030) is exercised here against the account a real installation has.
  *
  * ── THE HAND-COMPUTED ANSWERS ──────────────────────────────────────────
  *
@@ -103,7 +103,7 @@ const dbAvailable = await isLiveDatabaseAvailable();
  * BALANCE SHEET at 15 August
  *   Current assets      1100 Bank                     399,000
  *   Non-current assets  1500 Equipment 60,000
- *                       less 1590 Accum. dep. (5,000)  55,000
+ *                       less 1550 Accum. dep. (5,000)  55,000
  *   TOTAL ASSETS                                      454,000
  *
  *   Current liabilities 2100 Accounts payable           8,000
@@ -147,24 +147,22 @@ async function buildBooks(
   const money = await createTestMoneyAccount(tx, { name: 'Statements Test Bank' });
   const repos = txRepositories(tx);
 
-  const fixedAssets = await getSeededAccount(tx, '1500');
-  // AC-030: the seed ships no contra account, and contra netting cannot be
-  // tested without a real one. Accumulated Depreciation is the archetype —
-  // an ASSET-typed account deliberately carrying a credit balance, bound to
-  // the asset it reduces.
-  const accumulatedDepreciation = await tx.account.create({
-    data: {
-      id: generateId(),
-      code: '1590',
-      name: 'Accumulated Depreciation',
-      type: 'ASSET',
-      systemRole: 'ACCUMULATED_DEPRECIATION',
-      liquidityClass: 'NON_CURRENT',
-      isContra: true,
-      contraOfAccountId: fixedAssets.id,
-      isSystem: true,
-    },
-  });
+  // AC-030: contra netting cannot be tested without a real contra account,
+  // and Accumulated Depreciation is the archetype — an ASSET-typed account
+  // deliberately carrying a credit balance, bound to the asset it reduces.
+  //
+  // This test used to CREATE that account itself, as `1590`, because the
+  // seed shipped no contra account at all. M12 changed that: the seed now
+  // ships `1550 Accumulated Depreciation`, contra of `1500`, because the
+  // depreciation engine needs it bound to the ACCUMULATED_DEPRECIATION role
+  // to post anything. `Account.systemRole` is UNIQUE, so a second account
+  // claiming the same role is not a duplicate fixture — it is a constraint
+  // violation, and it took all ten cases in this file down with it.
+  //
+  // So the account is READ rather than built. That is also the better test:
+  // contra netting is now exercised against the account a real installation
+  // actually has, instead of one that only ever existed inside this file.
+  const accumulatedDepreciation = await getSeededAccount(tx, '1550');
 
   const codeToId = new Map<string, string>([
     [accumulatedDepreciation.code, accumulatedDepreciation.id],
@@ -312,7 +310,7 @@ async function buildBooks(
     isAdjusting: true,
     lines: [
       { code: '6700', debit: '5000' },
-      { code: '1590', credit: '5000' },
+      { code: '1550', credit: '5000' },
     ],
   });
   await post({
@@ -419,7 +417,7 @@ describe.runIf(dbAvailable)('Financial statements — full scenario (M16, FR-150
       // Contra accounts carry the opposite side BY DESIGN and must NOT be
       // flagged — a badge on Accumulated Depreciation every single month
       // trains the reader to ignore the badge.
-      expect(byCode.get('1590')?.isAbnormal).toBe(false);
+      expect(byCode.get('1550')?.isAbnormal).toBe(false);
       expect(byCode.get('4910')?.isAbnormal).toBe(false);
       expect(byCode.get('4900')?.isAbnormal).toBe(false);
 
@@ -450,7 +448,7 @@ describe.runIf(dbAvailable)('Financial statements — full scenario (M16, FR-150
 
       const codes = unadjusted.lines.map((line) => line.accountCode);
       expect(codes).not.toContain('6700');
-      expect(codes).not.toContain('1590');
+      expect(codes).not.toContain('1550');
     });
   });
 
@@ -580,9 +578,9 @@ describe.runIf(dbAvailable)('Financial statements — full scenario (M16, FR-150
       expect(equipment?.grossFigure.amount.toFixed(2)).toBe('60000.00');
       expect(equipment?.figure.amount.toFixed(2)).toBe('55000.00');
       expect(equipment?.contraLines).toHaveLength(1);
-      expect(equipment?.contraLines[0]?.accountCode).toBe('1590');
+      expect(equipment?.contraLines[0]?.accountCode).toBe('1550');
       expect(equipment?.contraLines[0]?.figure.amount.toFixed(2)).toBe('-5000.00');
-      expect(bsLine(bs.nonCurrentAssets, '1590')).toBeUndefined();
+      expect(bsLine(bs.nonCurrentAssets, '1550')).toBeUndefined();
       expect(bs.nonCurrentAssets.total.amount.toFixed(2)).toBe('55000.00');
 
       expect(bs.totalAssets.amount.toFixed(2)).toBe('454000.00');

@@ -1,4 +1,4 @@
-import type { AssetListFilters } from '@/api/endpoints/asset-register.js';
+import type { AssetCategoryListFilters, AssetListFilters } from '@/api/endpoints/asset-register.js';
 import type { AuditEventListFilters } from '@/api/endpoints/audit-events.js';
 import type { DealListFilter } from '@/api/endpoints/deals.js';
 import type { JournalListFilters } from '@/api/endpoints/journal.js';
@@ -56,6 +56,12 @@ export const queryKeys = {
       ['reports', 'income-statement', params] as const,
     retainedEarnings: (params: Record<string, string | undefined>) =>
       ['reports', 'retained-earnings', params] as const,
+    /** FR-154. Keyed by the period alone and NOT by which presentation is on
+     * screen: both come back in one response, so switching between them is a
+     * render, not a fetch — and caching them apart would let a reader compare
+     * two presentations computed at two different moments. */
+    cashFlow: (params: Record<string, string | undefined>) =>
+      ['reports', 'cash-flow', params] as const,
     financialStatements: (params: Record<string, string | undefined>) =>
       ['reports', 'financial-statements', params] as const,
     founderEquity: (founderId: string) => ['reports', 'founder-equity', founderId] as const,
@@ -118,6 +124,16 @@ export const queryKeys = {
   assetRegister: {
     assets: (filter: AssetListFilters = {}) => ['asset-register', 'assets', filter] as const,
     asset: (id: string) => ['asset-register', 'assets', id] as const,
+    categories: (filter: AssetCategoryListFilters = {}) =>
+      ['asset-register', 'categories', filter] as const,
+    schedule: (assetId: string) => ['asset-register', 'schedule', assetId] as const,
+    /** FR-115. Keyed by the PROCEEDS as well as the asset, because the
+     * preview is a function of both — one key across amounts would show
+     * the gain computed for the last figure typed. */
+    disposalPreview: (assetId: string, proceeds: string) =>
+      ['asset-register', 'disposal-preview', assetId, proceeds] as const,
+    scheduleReport: (filter: { asOf?: string; from?: string; assetClass?: string } = {}) =>
+      ['asset-register', 'schedule-report', filter] as const,
   },
   subscriptions: {
     list: (filter: SubscriptionListFilters = {}) => ['subscriptions', 'list', filter] as const,

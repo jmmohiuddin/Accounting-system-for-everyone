@@ -40,8 +40,15 @@ const CODE_BLOCK: Record<AccountType, { start: number; end: number }> = {
  * A liability is presumed CURRENT unless someone says otherwise, which is
  * the conservative reading: classifying a debt as long-term when it is not
  * overstates the current ratio, and that error flatters the business.
+ *
+ * EXPORTED for the CSV importer (FR-200), which creates accounts through a
+ * transaction-scoped repository rather than through `create()` below and
+ * would otherwise need its own copy of this table. Two copies of "what an
+ * unclassified liability defaults to" would drift, and the drift would show
+ * up as accounts imported from a file sitting in a different Balance Sheet
+ * section from accounts created by hand — with nothing anywhere saying why.
  */
-function defaultClassification(
+export function defaultClassification(
   type: AccountType,
 ): Pick<CreateAccountInput, 'liquidityClass' | 'incomeStatementClass' | 'cashFlowClass'> {
   switch (type) {

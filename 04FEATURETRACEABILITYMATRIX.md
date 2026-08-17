@@ -318,17 +318,21 @@
 
 ### CM-14.4 Cash Flow Statement
 
-| AC   | Concept                                     | Src  | Feature                  | Page                        | API                             | DB                      | Test                | St  |
-| ---- | ------------------------------------------- | ---- | ------------------------ | --------------------------- | ------------------------------- | ----------------------- | ------------------- | --- |
-| 167a | **Cash Flow Statement**                     | Ch.5 | FR-154                   | Cash Flow                   | `GET /reports/cash-flow`        | derived                 | `S-18`              | 🆕  |
-| 167b | Differs from P&L in **timing**              | Ch.5 | FR-156 comparison        | Cash vs. accrual comparison | `GET /reports/basis-comparison` | derived                 | `S-17`              | 🆕  |
-| 167c | Differs in **coverage** (loans, draws)      | Ch.5 | FR-154 explanation       | Cash Flow                   | —                               | —                       | `S-18`              | 🆕  |
-| 167d | **Operating activities**                    | Ch.5 | FR-14, FR-154            | Cash Flow                   | —                               | `Account.cashFlowClass` | `S-18`              | 🆕  |
-| 167e | **Investing activities**                    | Ch.5 | same                     | Cash Flow                   | —                               | same                    | same                | 🆕  |
-| 167f | **Financing activities**                    | Ch.5 | same                     | Cash Flow                   | —                               | same                    | same                | 🆕  |
-| 167g | Net change, beginning and ending cash       | —    | FR-154, INV-10           | Cash Flow footer            | same                            | derived                 | `invariant-10.test` | 🆕  |
-| 167h | **Direct presentation** (the source's form) | Ch.5 | FR-154 — **the default** | Cash Flow                   | `?presentation=direct`          | derived                 | `S-18`              | 🆕  |
-| 167i | Indirect presentation                       | —    | FR-154 — Accounting Mode | Cash Flow                   | `?presentation=indirect`        | derived                 | `S-18`, TR-RPT-01   | 🆕  |
+| AC   | Concept                                     | Src  | Feature                  | Page                        | API                             | DB                      | Test                        | St                    |
+| ---- | ------------------------------------------- | ---- | ------------------------ | --------------------------- | ------------------------------- | ----------------------- | --------------------------- | --------------------- |
+| 167a | **Cash Flow Statement**                     | Ch.5 | FR-154                   | Cash Flow                   | `GET /reports/cash-flow`        | derived                 | `cash-flow.test`            | **🟢 BUILT** (was 🆕) |
+| 167b | Differs from P&L in **timing**              | Ch.5 | FR-156 comparison        | Cash vs. accrual comparison | `GET /reports/basis-comparison` | derived                 | `S-17`                      | 🆕                    |
+| 167c | Differs in **coverage** (loans, draws)      | Ch.5 | FR-154 explanation       | Cash Flow                   | same                            | —                       | `cash-flow.test`            | **🟢 BUILT** (was 🆕) |
+| 167d | **Operating activities**                    | Ch.5 | FR-14, FR-154            | Cash Flow                   | same                            | `Account.cashFlowClass` | `cash-flow.test`            | **🟢 BUILT** (was 🆕) |
+| 167e | **Investing activities**                    | Ch.5 | same                     | Cash Flow                   | same                            | same                    | same                        | **🟢 BUILT** (was 🆕) |
+| 167f | **Financing activities**                    | Ch.5 | same                     | Cash Flow                   | same                            | same                    | same                        | **🟢 BUILT** (was 🆕) |
+| 167g | Net change, beginning and ending cash       | —    | FR-154, INV-10           | Cash Flow footer            | same                            | derived                 | `cash-flow-invariants.test` | **🟢 BUILT** (was 🆕) |
+| 167h | **Direct presentation** (the source's form) | Ch.5 | FR-154 — **the default** | Cash Flow                   | same — see note                 | derived                 | `cash-flow.test`            | **🟢 BUILT** (was 🆕) |
+| 167i | Indirect presentation                       | —    | FR-154 — Accounting Mode | Cash Flow                   | same — see note                 | derived                 | `cash-flow.test`, TR-RPT-01 | **🟢 BUILT** (was 🆕) |
+
+> **Correction to this table's own API column (2026-08-17).** Rows 167h and 167i previously read `?presentation=direct` and `?presentation=indirect`, describing an endpoint that serves one presentation at a time. **That is not what was built, and the difference is the requirement.** TR-RPT-01 is that both presentations produce an identical net change in cash; an endpoint serving one at a time cannot assert that, and a client comparing two responses would be comparing two moments as well as two presentations. `GET /reports/cash-flow` returns **both**, derived independently — the direct one from journal lines grouped into entries, the indirect one from account movements — plus the tie-out asserting they agree. Which presentation a reader SEES is a client-side choice and costs no second request.
+>
+> **Row 167g's cash tie-out is INV-10's third leg.** Ending cash on this statement, cash on the Balance Sheet, and the sum of money-location balances are now all three compared. Two of the three had been asserted against each other since the statements landed; the third could not be, because no Cash Flow Statement existed. `cash-flow-ties-to-cash` (check 15 of the Verification Engine) re-derives all three independently, per A4 — it imports nothing from the report service.
 
 ---
 
@@ -428,6 +432,18 @@ Every invariant from Document 1 §4, with its enforcement and its test. **Any ro
 | Conclusion                           | AC-012, 067, 068           | ✅                                                                                                                                      |
 
 **Every heading and sub-heading in the source's table of contents traces to at least one row above.**
+
+### K.1a Product features with no source concept
+
+This matrix traces the source book. A few shipped features have **no row anywhere above and never will**, because the book has no concept for them — they exist so a real business can get its existing records into the system and back out of it. Their absence from the tables above is not a gap, and a later audit should not read it as one.
+
+| Feature                                         | Why it has no concept row                                                                                                                  | Where its decisions are recorded |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- |
+| FR-200 CSV import                               | Data migration. The book describes how to keep books, not how to move them between two systems.                                            | Doc 6 D-08, D-09; Doc 7 §11      |
+| FR-201 Bank statement import                    | Same, and already built for reconciliation (Architecture §12.4).                                                                           | Doc 7 §6                         |
+| FR-202…204 Export, accountant pack, data export | Handoff and portability. AC-010 traces the READER (an external accountant); nothing in the book describes the file format they are handed. | —                                |
+
+**What FR-200 does trace to** is the invariant table in Part J rather than a concept: every entry it posts goes through the ordinary posting gateway with every trigger live, so INV-01, INV-03, INV-14 and BR-19 constrain an imported entry exactly as they constrain a typed one. That is the property worth auditing, and it is asserted by `import.service.test` rather than by a row here.
 
 ### K.2 Status summary
 

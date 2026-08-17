@@ -455,6 +455,10 @@ describe('ClientDueServiceImpl', () => {
         if (role === 'SALES_DISCOUNTS') return SALES_DISCOUNTS_ACCOUNT;
         throw new NotFoundError(`No account is bound to the role ${role}`);
       }),
+      // Same shape as `resolve`, but null for an unbound role rather than a
+      // throw — see `AccountResolver.tryResolve`. New service tests should use
+      // `test/helpers/account-resolver-fake.ts` rather than hand-rolling this.
+      tryResolve: vi.fn(async (role: AccountRole) => resolver.resolve(role).catch(() => null)),
       resolveForOwner: vi.fn(),
       resolveMany: vi.fn(),
       verifyRolesBound: vi.fn(),
@@ -675,6 +679,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: 'missing',
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '5.00',
           lines: [{ description: 'Work', amount: '100.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -690,6 +695,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '5.00',
           lines: [{ description: 'Work', amount: '100.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -704,6 +710,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: 'missing',
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '5.00',
           lines: [{ description: 'Work', amount: '100.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -719,6 +726,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '5.00',
           lines: [{ description: 'Work', amount: '100.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -733,6 +741,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '0.00',
           lines: [],
           createdByFounderId: 'founder-1',
         }),
@@ -759,6 +768,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
+        taxAmount: '5.00',
         issueDate: new Date('2026-04-01T00:00:00.000Z'),
         lines: [{ description: 'Work', amount: '100.00' }],
         createdByFounderId: 'founder-1',
@@ -779,6 +789,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
+        taxAmount: '5.00',
         issueDate: new Date('2026-04-01T00:00:00.000Z'),
         lines: [{ description: 'Work', amount: '100.00' }],
         createdByFounderId: 'founder-1',
@@ -796,6 +807,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
+        taxAmount: '5.00',
         issueDate: new Date('2026-04-01T00:00:00.000Z'),
         lines: [{ description: 'Work', amount: '100.00' }],
         createdByFounderId: 'founder-1',
@@ -812,6 +824,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '0.00',
           lines: [{ description: 'Work', amount: '0.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -826,6 +839,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: false,
+          taxAmount: '49.95',
           lines: [{ description: 'Work', quantity: '2', unitPrice: '50.00', amount: '999.00' }],
           createdByFounderId: 'founder-1',
         }),
@@ -840,19 +854,27 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: true,
+          taxAmount: '0.00',
           lines: [{ description: 'Work', amount: '100.00' }],
           createdByFounderId: 'founder-1',
         }),
       ).rejects.toThrow(ValidationError);
     });
 
-    it('computes subtotal/VAT correctly and publishes invoice.created', async () => {
+    // The name of this test used to be "computes subtotal/VAT correctly".
+    // Half of that stopped being true at M22: this service computes the
+    // SUBTOTAL from its lines, and is HANDED the tax. Both figures are still
+    // worth asserting here — they both end up on the invoice — but they get
+    // there by different routes now, and a test claiming the service
+    // computes VAT would be describing a responsibility it no longer has.
+    it('sums the subtotal from its lines, stores the tax it was handed, and publishes invoice.created', async () => {
       const { client, deal } = await makeClientAndDeal();
       const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
+        taxAmount: '50.00',
         lines: [
           { description: 'Design', quantity: '2', unitPrice: '300.00', amount: '600.00' },
           { description: 'Development', amount: '400.00' },
@@ -860,7 +882,10 @@ describe('ClientDueServiceImpl', () => {
         createdByFounderId: 'founder-1',
       });
 
+      // Hand-computed: 600.00 + 400.00 = 1,000.00, summed by this service.
       expect(invoice.invoice.subtotal.toFixed(2)).toBe('1000.00');
+      // Stored verbatim from the input, not re-derived — the tax module
+      // produced 50.00 and this service's only job was not to lose it.
       expect(invoice.invoice.vatAmount.toFixed(2)).toBe('50.00');
       expect(invoice.totalAmount.toFixed(2)).toBe('1050.00');
       expect(invoice.status).toBe('UNPAID');
@@ -875,12 +900,76 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '500.00' }],
         createdByFounderId: 'founder-1',
       });
+      // Zero because the tax module returned zero, NOT because this service
+      // read `vatExempt` and decided so. The flag is stored (BR-15 wants the
+      // reason on record) and is no longer an input to any calculation here.
       expect(invoice.invoice.vatAmount.toFixed(2)).toBe('0.00');
       expect(invoice.totalAmount.toFixed(2)).toBe('500.00');
+    });
+
+    /**
+     * FR-213, and the test that proves the responsibility actually MOVED
+     * rather than merely being renamed.
+     *
+     * Every other tax assertion in this file passes 5% of the subtotal,
+     * because that is what the Bangladesh module returns — so all of them
+     * would still pass if this service quietly went on computing the tax
+     * itself and ignored its input. This one hands it a figure that is NOT
+     * 5% of anything and requires it to be honoured exactly.
+     *
+     * Under the old code this test was impossible to write: there was no
+     * input to disagree with. Under the new seam it is the difference
+     * between a core that stores what the module decided and a core that
+     * has an opinion of its own.
+     *
+     * 123.45 on a 1,000.00 invoice is 12.345%, a rate no jurisdiction here
+     * levies, chosen so no plausible internal calculation could coincide
+     * with it.
+     */
+    it('stores the tax amount it is handed even when it is not 5% — the core computes no tax (FR-213)', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      const { created: invoice } = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: false,
+        taxAmount: '123.45',
+        lines: [{ description: 'Work', amount: '1000.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(invoice.invoice.vatAmount.toFixed(2)).toBe('123.45');
+      // And it flows through to the posted entry, not just the row:
+      //   Dr Accounts Receivable  1,123.45
+      //     Cr Project Revenue     1,000.00
+      //     Cr VAT Payable           123.45
+      //   debits 1,123.45 = credits 1,123.45
+      expect(invoice.totalAmount.toFixed(2)).toBe('1123.45');
+    });
+
+    it('refuses a negative tax amount', async () => {
+      // A negative tax would credit TAX_PAYABLE the wrong way round and the
+      // entry would still balance — wrong AND invisible, which is why the
+      // core keeps this one check. It is not a tax rule: what the amount
+      // should BE is the module's business, that it is well-formed at all
+      // is the posting gateway's.
+      const { client, deal } = await makeClientAndDeal();
+      await expect(
+        service.createInvoice({
+          clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: false,
+          taxAmount: '-1.00',
+          lines: [{ description: 'Work', amount: '1000.00' }],
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(ValidationError);
     });
 
     // ── THE ACCRUAL POSTING RULE (R-06: exact debit and credit against a
@@ -892,6 +981,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: false,
+        taxAmount: '50.00',
         lines: [
           { description: 'Design', amount: '600.00' },
           { description: 'Development', amount: '400.00' },
@@ -926,6 +1016,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '500.00' }],
         createdByFounderId: 'founder-1',
@@ -947,6 +1038,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [
           // No code of its own — falls back to the invoice's 4100.
@@ -977,6 +1069,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '100.00' }],
         createdByFounderId: 'founder-1',
@@ -1011,6 +1104,10 @@ describe('ClientDueServiceImpl', () => {
         revenueAccountCode: '4100',
         vatExempt,
         vatExemptReason: vatExempt ? 'Export of services' : undefined,
+        // What the tax module returns for these terms, spelled here because
+        // the service is HANDED the amount now and no longer derives it:
+        // 1,000.00 x 5% = 50.00, or 0.00 when the supply is exempt.
+        taxAmount: vatExempt ? '0.00' : '50.00',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',
       });
@@ -1184,6 +1281,7 @@ describe('ClientDueServiceImpl', () => {
         dealId,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount }],
         createdByFounderId: 'founder-1',
@@ -1350,6 +1448,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',
@@ -1507,6 +1606,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',
@@ -1548,6 +1648,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: true,
+          taxAmount: '0.00',
           vatExemptReason: 'Export of services',
           lines: [{ description: 'Work', amount }],
           createdByFounderId: 'founder-1',
@@ -1705,6 +1806,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: true,
+          taxAmount: '0.00',
           vatExemptReason: 'Export of services',
           issueDate: ISSUE,
           lines: [{ description: 'Work', amount }],
@@ -1787,6 +1889,7 @@ describe('ClientDueServiceImpl', () => {
           dealId: deal.id,
           revenueAccountCode: '4100',
           vatExempt: true,
+          taxAmount: '0.00',
           vatExemptReason: 'Export of services',
           issueDate: AFTER_PERIOD_END,
           lines: [{ description: 'Work', amount: '500.00' }],
@@ -1864,6 +1967,7 @@ describe('ClientDueServiceImpl', () => {
         dealId: deal.id,
         revenueAccountCode: '4100',
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Export of services',
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',

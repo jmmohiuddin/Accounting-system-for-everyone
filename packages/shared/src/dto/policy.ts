@@ -13,7 +13,28 @@ import type { IsoDateString, MoneyString } from '../common.js';
  * release's behaviour is worse than one that describes none.
  */
 
-export type PolicyKindDto = 'MONEY' | 'INTEGER' | 'BOOLEAN' | 'WEIGHTS';
+export type PolicyKindDto = 'MONEY' | 'INTEGER' | 'BOOLEAN' | 'WEIGHTS' | 'CHOICE';
+
+/**
+ * One legal value of a CHOICE setting, with the words a founder needs in
+ * order to pick between them.
+ *
+ * Server-side for the same reason `label`/`help`/`effect` are: the two
+ * inventory settings (FR-91, FR-92) are choices whose CONSEQUENCES are the
+ * whole point — which stock system a business runs decides what entries a
+ * purchase produces, and which costing method it uses decides both its
+ * reported profit and its reported assets. A screen spelling those
+ * trade-offs itself would be describing engine behaviour from a distance,
+ * and would keep describing it after the engine changed.
+ */
+export interface PolicyOptionDto {
+  value: string;
+  label: string;
+  help: string;
+  /** A caution that does NOT stop the choice — offered so the founder
+   * chooses knowing, never to refuse the choice for them. */
+  caution?: string;
+}
 
 /**
  * A monetary policy arrives as a fixed-2dp string, an integer as a number,
@@ -33,6 +54,8 @@ export interface PolicySettingDto {
   effect: string;
   value: PolicyValueDto;
   defaultValue: PolicyValueDto;
+  /** Present only when `kind` is CHOICE, and always present then. */
+  options?: PolicyOptionDto[];
   /** True when the stored value differs from the shipped default. */
   customised: boolean;
   /** `null` when no value has ever been saved and the default is in use —

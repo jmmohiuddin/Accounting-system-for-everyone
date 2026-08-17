@@ -8,6 +8,12 @@ import type {
   BasisComparisonDto,
   BasisComparisonLineDto,
   CashBasisExplanationDto,
+  CashFlowLineDto,
+  CashFlowPresentationComparisonDto,
+  CashFlowSectionDto,
+  CashFlowStatementDto,
+  DirectCashFlowDto,
+  IndirectCashFlowDto,
   FinancialStatementsDto,
   FounderEquityStatementDto,
   FounderEquityStatementLineDto,
@@ -56,10 +62,19 @@ import type {
   TrialBalanceReport,
   VatSummaryReport,
 } from '../services/report-service/types.js';
+import type {
+  CashFlowLine,
+  CashFlowPresentationComparison,
+  CashFlowSection,
+  CashFlowStatementReport,
+  DirectCashFlow,
+  IndirectCashFlow,
+} from '../services/report-service/cash-flow/types.js';
 import { toIsoString, toMoneyString } from './common.js';
 
 export type {
   BalanceSheetDto,
+  CashFlowStatementDto,
   FinancialStatementsDto,
   FounderEquityStatementDto,
   FounderEquityStatementLineDto,
@@ -335,6 +350,87 @@ export function toIncomeStatementDto(report: IncomeStatementReport): IncomeState
     incomeTaxExpense: toStatementFigureDto(report.incomeTaxExpense),
     incomeTaxNote: report.incomeTaxNote,
     netIncome: toStatementFigureDto(report.netIncome),
+  };
+}
+
+// ── Cash Flow Statement (FR-154) ─────────────────────────────────────────
+//
+// Every figure goes through `toStatementFigureDto`, which is what puts the
+// parentheses on the negatives (RS-11) server-side. That matters more here
+// than on any other statement: half the lines on a cash flow statement are
+// money leaving, and a client that decided the bracket for itself would be
+// the second place in the product where that convention lives.
+
+function toCashFlowLineDto(line: CashFlowLine): CashFlowLineDto {
+  return {
+    accountId: line.accountId,
+    accountCode: line.accountCode,
+    label: line.label,
+    figure: toStatementFigureDto(line.figure),
+  };
+}
+
+function toCashFlowSectionDto(section: CashFlowSection): CashFlowSectionDto {
+  return {
+    activity: section.activity,
+    title: section.title,
+    lines: section.lines.map(toCashFlowLineDto),
+    total: toStatementFigureDto(section.total),
+    note: section.note,
+  };
+}
+
+function toDirectCashFlowDto(direct: DirectCashFlow): DirectCashFlowDto {
+  return {
+    presentationNote: direct.presentationNote,
+    operating: toCashFlowSectionDto(direct.operating),
+    investing: toCashFlowSectionDto(direct.investing),
+    financing: toCashFlowSectionDto(direct.financing),
+    unclassified: toCashFlowSectionDto(direct.unclassified),
+    netChangeInCash: toStatementFigureDto(direct.netChangeInCash),
+  };
+}
+
+function toIndirectCashFlowDto(indirect: IndirectCashFlow): IndirectCashFlowDto {
+  return {
+    presentationNote: indirect.presentationNote,
+    netIncome: toStatementFigureDto(indirect.netIncome),
+    nonCashAdjustments: toCashFlowSectionDto(indirect.nonCashAdjustments),
+    reclassifiedItems: toCashFlowSectionDto(indirect.reclassifiedItems),
+    workingCapitalChanges: toCashFlowSectionDto(indirect.workingCapitalChanges),
+    operatingTotal: toStatementFigureDto(indirect.operatingTotal),
+    investing: toCashFlowSectionDto(indirect.investing),
+    financing: toCashFlowSectionDto(indirect.financing),
+    unclassified: toCashFlowSectionDto(indirect.unclassified),
+    netChangeInCash: toStatementFigureDto(indirect.netChangeInCash),
+  };
+}
+
+function toCashFlowComparisonDto(
+  row: CashFlowPresentationComparison,
+): CashFlowPresentationComparisonDto {
+  return {
+    activity: row.activity,
+    label: row.label,
+    direct: toStatementFigureDto(row.direct),
+    indirect: toStatementFigureDto(row.indirect),
+    difference: toStatementFigureDto(row.difference),
+    explanation: row.explanation,
+  };
+}
+
+export function toCashFlowStatementDto(report: CashFlowStatementReport): CashFlowStatementDto {
+  return {
+    header: toStatementHeaderDto(report.header),
+    beginningCash: toStatementFigureDto(report.beginningCash),
+    endingCash: toStatementFigureDto(report.endingCash),
+    direct: toDirectCashFlowDto(report.direct),
+    indirect: toIndirectCashFlowDto(report.indirect),
+    comparison: report.comparison.map(toCashFlowComparisonDto),
+    presentationsAgree: toStatementTieOutDto(report.presentationsAgree),
+    movementTieOut: toStatementTieOutDto(report.movementTieOut),
+    endingCashTieOut: toStatementTieOutDto(report.endingCashTieOut),
+    notes: [...report.notes],
   };
 }
 

@@ -298,6 +298,53 @@ This was found the hard way: the credit-limit envelope reshaped a shipped endpoi
 
 Recorded so a later reader does not "fix" them: the closing entries' loss inversion is branchless — it comes from signed-amount helpers, so no hand-written `if` can be backwards; the drawings sign is _derived_ from each account's `debitNormal` flag rather than assumed, because this chart binds `OWNER_DRAWINGS` to credit-normal Profit Share accounts; `readClosingPlan` excludes closing entries so a reopen recomputes the same net income instead of double-counting; and `SUPPRESSED_FROM_TIMELINE` is deliberately empty rather than deleted, because the rule it encodes outlived its only member.
 
+## 11. Cash Flow Statement and CSV import (2026-08-17)
+
+Two features from the deferred list, built in one pass. Both are recorded here because both required a decision the code alone does not explain; the decisions themselves are Document 6 D-07, D-08 and D-09.
+
+### 11.1 FR-154 — the fourth primary statement
+
+The PRD deferred the Cash Flow Statement because it "requires a fully classified accrual set". **That set already existed and nothing read it.** Every account carried a `cashFlowClass` — stored, defaulted by type, validated on write, and consumed by no code anywhere. An earlier pass verified that and correctly declined to invent a consumer for it; this is that consumer.
+
+**Both presentations, derived independently.** FR-154 requires the direct and indirect forms "generated from the same classified ledger data", and TR-RPT-01 requires them to produce an identical net change in cash. That assertion is worth making only if the two could disagree, so they share no code path: the direct presentation walks journal LINES, groups them into entries, keeps the entries that touched cash and classifies the money by each non-cash leg's own account; the indirect one walks ACCOUNT MOVEMENTS from Balance Engine and never opens a line. Neither is computed from the other.
+
+TRD §5.8's compound-entry rule — "the cash line's amount is apportioned across the entry's non-cash lines pro rata by amount" — is implemented as each leg's own `credit − debit`, which **is** that rule with no rounding step: every entry balances, so the weights already sum to the cash that moved. The apportionment is signed, which the phrase leaves open and which matters — a sale of 1,200 settled net of a 200 discount lands 1,000 in cash, and weighting by magnitude would report two receipts, one of which is a deduction.
+
+**INV-10 gained its third leg.** TR-RPT-02 requires ending cash on the Cash Flow Statement, cash on the Balance Sheet, and the sum of money-location balances to be all three equal. Two had been asserted against each other since the statements landed; the third could not be, because no Cash Flow Statement existed — INV-10 had been a two-way tie-out wearing a three-way requirement's name. `cash-flow-ties-to-cash` (check 15) closes it, re-deriving all three in SQL per A4 and importing nothing from the report service. It walks the counter-accounts where check 5 walks the cash accounts: three columns, three traversals, one figure.
+
+Unclassified movement is a **WARNING** rather than a failure there, and that is not leniency. The statement carries an explicit unclassified section so nothing is ever dropped, so the totals still agree; what is lost is the ability to say which activity the money belonged to. Two seeded accounts are deliberately unclassified and can legitimately face cash — the opening-balance suspense account most obviously — so failing would fire on any book that recorded an opening balance, and a check that fails on correct data trains its reader to ignore it.
+
+### 11.2 FR-200 — the CSV importer
+
+PRD §33's constraint is five words: "import must be forgiving and must never half-commit."
+
+**One validation path, structurally.** A dry-run has exactly one interesting failure mode, and every system that has one eventually finds it: the dry-run and the commit validate differently, so the dry-run passes and the commit throws, and the user is told their file was fine by the same system that then refuses it. It happens because validate and write are two code paths and a rule gets added to one. Here `plan()` is the whole of validation; `dryRun` calls it and throws to roll back; `commit` calls it and applies **that same call's** result. A handler's `apply` receives rows `plan` has already passed and has no power to reject anything — so a rule added to an `apply` would be a rule the dry-run cannot see, and the per-kind interface says so. The property is asserted by running both over one file and requiring the reports to be equal row for row, not by inspecting the code for a shared call.
+
+A commit can still refuse a file a dry-run passed — a period may have been closed in between — and that is the correct outcome of a race rather than a defect. The commit re-validates **inside the transaction that would do the writing**, so within the commit there is no window at all, and a changed answer refuses the whole file with the same per-row report.
+
+**One transaction per file.** `ImportUnitOfWork` opens it. Two hundred rows posted through two hundred `journalPostingService.post()` calls would be two hundred commits, and a failure at row 150 would leave 149 entries in the ledger with no record of which — precisely the outcome §33 names as worse than failing.
+
+**The fiscal period lock is enforced twice, and neither defence is weakened.** Trigger 10 remains the authority: no `session_replication_role` appears anywhere in the importer, and a source guard with its own failability proof asserts it. But a dry-run inserts nothing, so the trigger never fires during one — without the importer's own read of the period grid, a founder importing two years of history into a business that closed last quarter would get a clean dry-run and then one database error naming one date, and would have to bisect their own file to find the rest. The importer therefore reads the grid through `findContaining`, which documents that it resolves overlap the way Trigger 10 does, and refuses per row with the period named.
+
+**`products` is refused by name.** FR-200 lists six importable kinds and this build does five. There is no Product model and no stock engine, so a product file would have nowhere to go; `GET /imports/catalog` returns it under `unsupported` with the reason rather than omitting it, on the same rule the Accountant Pack follows — never claim to carry a document for an engine that does not exist.
+
+### 11.3 A correction to this document's own kind, found by a guard
+
+`sourceType: 'IMPORT'` was initially added to the ledger without a corresponding entry in `BASIS_TREATMENTS`. That table classifies every source type the codebase writes, and an unclassified one **does not throw** — it falls through to being retained. Safe in direction, silent in operation: a recognition that never reached the table becomes a wrong figure on a cash-basis report with nothing anywhere pointing at it. The table's own exhaustiveness guard caught it within the same pass.
+
+Recorded because the near-miss is the interesting part: the fix was one line, and the reasoning behind which line took a design argument (Document 6 D-09) in which the first proposal — stamping imported rows as `INVOICE` and `RECEIPT` so downstream engines treat them like the real thing — would have silently **lost** revenue from every cash-basis report rather than merely misclassifying it. The guard did not catch that; reading what the lens does with each treatment did.
+
+### 11.4 Verification
+
+|                     |                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cash Flow Statement | 12 scenario tests, every figure hand-computed in the file header before the code ran (R-07)                                                              |
+| INV-10's third leg  | 6 tests, two manufactured-corruption FAIL routes per R-09                                                                                                |
+| CSV import          | 70 tests — 26 pure CSV and header-detection, 17 write-path (source guards, atomicity contracts, cash-basis treatment), 27 scenario against a real ledger |
+| Web                 | 24 tests across the two new screens, including a V-01 sweep of the rendered tree; 2 more on Business Settings for the gated entry link                   |
+
+The importer's source guards each ship with a proof that they can fail, per R-09 — and one of them proved its own worth on first run by flagging the importer's comments, which name `session_replication_role` in order to say it is not used.
+
 ---
 
 **End of Document 7.**

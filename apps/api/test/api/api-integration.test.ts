@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../../src/app.js';
 import { prisma } from '../../src/lib/prisma.js';
 import { isLiveDatabaseAvailable, getSeededFounders } from '../helpers/db-test.js';
+import { seededAccountCodes } from '../../prisma/chart-of-accounts.js';
 
 /**
  * End-to-end API integration over the live database — real HTTP dispatch
@@ -70,37 +71,37 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(body.totalEquity).toMatch(/^-?\d+\.\d{2}$/);
   });
 
-  it('GET /accounts lists the 46-account Chart of Accounts; /accounts/:code resolves', async () => {
+  it('GET /accounts lists exactly the seeded Chart of Accounts; /accounts/:code resolves', async () => {
     const list = await app.inject({ url: '/api/v1/accounts', headers: auth() });
     expect(list.statusCode).toBe(200);
-    // 33 as of the Vendor Due round, +2 for Company Asset Register's own
-    // Gain/Loss on Disposal accounts (Architecture §13.4 AS-05, founder
-    // decision 2026-07-27) = 35, +1 for the Office Expense Register's own
-    // fixed posting account, `6900 Office Expenses` (founder decision
-    // 2026-08-09) = 36, +2 for the Add Money to Account register's
-    // `2500 Loans from Founders` and `7200 Other Income` (commit a3dcec9).
+    // ── This assertion used to be a literal, and it was wrong twice ─────
     //
-    // Those last two shipped without this assertion being updated, and the
-    // suite still went green, because CI ran the database-gated tests
-    // against an UNSEEDED database -- `prisma db seed` was never a CI step,
-    // so `/accounts` returned an empty chart and no count could disagree.
-    // Roadmap item 0.8 adds the seed step, and this assertion is the first
-    // thing it caught. Keep the running arithmetic above accurate whenever
-    // the seeded chart changes.
+    // It read `toBe(50)`, with a thirty-line running arithmetic above it
+    // recording how the chart had grown: 33 after the Vendor Due round, +2
+    // for the asset register's disposal accounts, +1 for Office Expenses,
+    // +2 for the Add Money register, +6 for the accrual/close round, +2 for
+    // FR-87's purchase returns and discounts, +4 for M12/M13. Every one of
+    // those numbers was correct when written. The comment was a second
+    // authority on the size of the chart, and a second authority is a thing
+    // that goes stale: M12/M13 broke it once, and M10/M11's five inventory
+    // accounts broke it again the same day. Both failures named a COUNT
+    // rather than the account that had been added, so both cost time to
+    // read.
     //
-    // +6 for the accrual/close round (migration
-    // 20260817070000_accrual_close_and_adjustments): 1400 Accrued Revenue,
-    // 2700 Interest Payable, 3800 Opening Balance Suspense, 4910 Sales
-    // Returns, 6250 Interest Expense, 6950 Bad Debt Expense — each bound to
-    // a semantic role the adjustment, loan, close or credit-note engines
-    // resolve. = 44.
+    // The number is now DERIVED from `prisma/chart-of-accounts.ts` — the
+    // same list the seed writes from — so adding an account is one edit and
+    // this test follows automatically. It is the same correction the
+    // verification engine's header needed when it said "eight" while seven
+    // checks ran.
     //
-    // +2 for FR-87 (migration 20260817180000_vendor_credit_note): 5900
-    // Purchase Returns and 5910 Purchase Discounts. Both roles had been in
-    // the AccountRole enum since the semantic-roles migration with NO
-    // account behind either, so `resolve()` threw for both — nothing had
-    // ever called them. The vendor credit note is the first caller. = 46.
-    expect(list.json().length).toBe(46);
+    // What this still asserts, and it is the part worth keeping: the API
+    // returns EXACTLY the chart the seed defines. Not a subset (an account
+    // silently filtered out of the list endpoint), not a superset (a
+    // migration inserting an account the seed never declares, so a database
+    // built by `migrate deploy` differs from one built by `db seed` with
+    // nothing anywhere saying so).
+    const codes = (list.json() as { code: string }[]).map((account) => account.code).sort();
+    expect(codes).toEqual([...seededAccountCodes()].sort());
 
     const one = await app.inject({ url: '/api/v1/accounts/1100', headers: auth() });
     expect(one.statusCode).toBe(200);

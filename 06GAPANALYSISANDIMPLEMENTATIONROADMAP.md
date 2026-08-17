@@ -586,6 +586,56 @@ FR-70's credit limit is stored and enforced as a **warning naming the limit and 
 
 **A credit limit is a policy, not a physical impossibility.** The money floor refuses because the cash genuinely is not there; a customer exceeding their limit is a business judgement. An accounting system that will not record something that actually happened pushes the user to record it wrongly somewhere else — which is the workaround that corrupts books. Recording it silently was also rejected: the person who could act on the breach is the one issuing the invoice, and they are exactly who a report-only treatment hides it from.
 
+### D-07 · The Cash Flow Statement claims the **accrual** basis, and holds non-cash counterparts out of its sections by role (FR-154, 2026-08-17)
+
+**Two decisions, both about not lying on a statement.**
+
+**The basis.** INV-18 makes `basis` a required parameter on every statement header, deliberately un-defaulted. A cash flow statement is about money that moved, which invites the answer "cash basis" — and that answer would be false. TR-RPT-03 defines the cash basis as a FILTER that re-times revenue to when it was received and expense to when it was paid; no such filter runs here, and the indirect presentation begins from the period's **accrual** net income. A `CASH` stamp would put an accrual figure under a cash-basis heading on the statement's own first line. The header names the basis of the BOOKS the statement was drawn from. `basis=CASH` is refused with its own sentence rather than reusing the Balance Sheet's, whose middle argument is about a statement of position and would be a true sentence about the wrong report.
+
+**The non-cash counterpart.** The indirect presentation adds a depreciation charge back to operating because it moved no cash. Accumulated Depreciation is the other half of that same entry, and reporting its movement inside a section as well counts the identical amount twice — the double-count the `cashFlowClass` backfill migration warns about, one step further along than the comment follows it. That resolves itself if the counterpart carries no classification, and the engine was first written assuming it. **It does not:** the seeded chart classifies `1550 Accumulated Depreciation` as `INVESTING`, which is defensible for a fixed-asset contra account and is emphatically not defensible as an investing cash flow — depreciation buys nothing. So the pairing is stated **by role** (`ACCUMULATED_DEPRECIATION`, `ACCUMULATED_AMORTIZATION`) rather than depending on a classification the reporting engine does not own.
+
+**Rejected:** changing `1550`'s `cashFlowClass`. It would fix the cash flow statement by making a Balance Sheet classification wrong, and it would leave the engine depending on a chart nobody is stopped from editing.
+
+**The known limit, stated rather than hidden:** an accumulated-depreciation account also absorbs the write-off when its asset is disposed of, and a period's NET movement cannot tell that apart from the period's charge. In a period with both, the indirect presentation's investing section is overstated by the charge and its unclassified line understated by the same amount. The totals still agree, the direct presentation gets it right, and the divergence is reported per section in the statement's own comparison block.
+
+### D-08 · `/imports` is Accounting-only, and splitting the screen is **deferred, not rejected** (FR-200, 2026-08-17)
+
+**Decision:** the CSV importer is gated to Accounting mode, both the route and the link into it from Business Settings.
+
+**Reason.** The mapping screen's job is to match the columns in the user's own file. For two of the five importable kinds those columns are `Debit` and `Credit` — both Tier 1, hard-banned in Simple mode by §13.3. There is no honest paraphrase: a debit to an expense is not "money in", so renaming the labels would make the screen match neither the user's spreadsheet nor the accounting. §2.1's rule for exactly this case is to hide the surface rather than rename it into something it is no longer, which is how `/reports/trial-balance` and `/reports/general-ledger` are already handled.
+
+**The cost, recorded because it is real and was accepted rather than overlooked:** importing customers and suppliers needs no accounting vocabulary at all, and gating the whole screen puts those behind the mode switch too. A founder in Simple mode cannot bulk-load their customer list.
+
+**The better answer, deferred:** split the screen — the three list-shaped kinds (categories, customers, suppliers) in both modes, the two ledger-shaped ones (opening balances, past transactions) Accounting-only. That is a screen-shaping decision rather than a wiring one and was not made at the end of a build. Whoever takes it should know the server already supports it: `GET /imports/catalog` returns each kind independently with its own columns, so the split needs no API change.
+
+### D-09 · An imported entry is **retained** on a cash basis, and the source type stays one value (FR-200, 2026-08-17)
+
+**Decision:** every journal entry the importer posts carries `sourceType: 'IMPORT'`, and `BASIS_TREATMENTS` classifies it `RETAIN`.
+
+**Considered and rejected:** stamping an imported row with what it resembles — an imported sale as `INVOICE`, an imported collection as `RECEIPT` — so that every engine treats it like the real thing. **This would have silently lost revenue from every cash-basis report.** `INVOICE` is a `RECOGNITION`, so the cash-basis lens REMOVES it and waits for a matching `RECEIPT` to add the amount back against the recognition's own accounts. An imported row has no receipt anywhere in this system — the settlement, if it happened, happened in the software the file came out of. The revenue would be removed and never restored. Retaining it is not a compromise between two treatments; it is the only one true of what the row is.
+
+**The importer also could not do it if it wanted to.** A transactions file is a journal — reference, date, category, debit, credit — and carries no column saying which of those a row is. Reading an entry type from the file was considered and rejected separately: the types carry posting rules, and picking one from a spelling in a spreadsheet would be choosing those rules on the user's behalf.
+
+**On the framing.** `sourceType` is PROVENANCE in this codebase, not classification — `JournalEntry.sourceType`'s own comment names "a migration batch" among the producers the column exists for, and `RECEIPT`/`PAYMENT` are provenance too. "A CSV import" is a complete answer to what produced the entry; `OPENING_BALANCE` would say less, losing the fact that it came from a file, which is what FR-46 wants recorded and what makes the import reversible as a unit.
+
+**The limitation, and how it is enforced rather than merely documented:** a file importing BOTH an invoice-shaped entry and the receipt that settled it, as two ordinary transactions, counts the income twice on a cash basis — neither carries a stamp making the pair recognisable. One treatment for the whole source type is defensible only while every ledger-writing import is a plain two-sided entry with no settlement in this system to pair with. So `LEDGER_WRITING_KINDS` is **pinned by a test**: adding a ledger-writing import kind fails with the decision spelled out in the failure message. The limitation arrives as a red test the day someone adds an invoice import, rather than as an unexplainable report a year later.
+
+### D-10 · M22's first tax module computes **VAT only**; corporate income tax is deferred (FR-212, FR-213, 2026-08-17)
+
+**Decision:** the Bangladesh tax module computes output VAT — and, once the schema lands, input VAT. It does **not** compute corporate income tax. The seeded `2400 Corporate Tax Provision` stays exactly as it is: present in the chart, bound to no `systemRole`, written to by nothing.
+
+**Recorded at the point the decision was taken rather than at the end of the build**, because a deferral written up afterwards reads as a justification for what happened instead of a choice that was made.
+
+**Reason.** FR-212 scopes the first module explicitly: _"Bangladesh VAT is the first module: output and input VAT, exemptions with reason, net position, and a period return summary."_ Corporate tax is not in that sentence. It is also already deferred by the governance log (2026-08-10), which named the `2400` account and said to leave it untouched; this decision does not overturn that one, it declines the opportunity to.
+
+**Nothing is left incomplete by it,** and that is the part worth checking rather than assuming. RS-12 requires income tax expense to occupy its own line before net income _"whether or not a tax module is enabled"_ — the worry being a statement with a hole in it. There is no hole: the **core** provides that line, and FR-213 is explicit that only a module ever computes the amount. Shipping VAT without corporate tax leaves the Income Statement structurally correct with a zero on that line.
+
+**Considered and rejected: computing a provision from the known NBR position** — the tax holiday to 30 June 2027, then 27.5%. Rejected because the rate is the easy half and the base is the hard one. A provision is a percentage of **taxable profit**, which is not book profit: it needs disallowable expenses identified, capital allowances substituted for book depreciation, and losses carried forward. None of those exist in this system and two of them are judgements rather than calculations. `27.5% × net income` would produce a figure that looks authoritative, sits on the Balance Sheet as a liability, and is wrong by an amount nobody reading it can estimate. **A missing provision is visibly missing; a wrong one is not.**
+
+**What it costs, stated because it is real and was accepted rather than overlooked:** a founder gets no accruing tax liability, so the Balance Sheet understates what will eventually be owed to the NBR, and the understatement grows through the year. That is a known gap in a deferred module rather than a defect in a shipped one — but anyone reading a Balance Sheet from this system should know that line is absent, not zero-because-nothing-is-due.
+
+**What would close it:** a taxable-profit worksheet — book profit, then the add-backs and deductions as reviewable lines — with the rate applied to its result. That is a module of its own, and it belongs after the VAT module rather than inside it, because it shares no computation with VAT beyond the word "tax".
+
 ---
 
 **End of Document 6.**

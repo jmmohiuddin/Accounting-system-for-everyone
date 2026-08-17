@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '@/app-routes.js';
-import { ACCOUNTING_ONLY_STATEMENT_ROUTES } from '@/components/statements/statement-mode.js';
+import { ACCOUNTING_ONLY_ROUTES } from '@/components/statements/statement-mode.js';
 import { ConfirmProvider, NotificationProvider } from '@/providers';
 import { ModeProvider, type Mode } from './mode-context.js';
 import { isAccountingOnlyRoute } from './accounting-only-route.js';
@@ -84,10 +84,10 @@ describe('Accounting-only routes are gated in the route tree', () => {
   /**
    * The list is the contract. Iterating it — rather than hard-coding
    * `/reports/trial-balance` — is what makes a route added to
-   * `ACCOUNTING_ONLY_STATEMENT_ROUTES` and not wrapped in `app-routes.tsx`
+   * `ACCOUNTING_ONLY_ROUTES` and not wrapped in `app-routes.tsx`
    * a failure here instead of a silent shipping of the ungated page.
    */
-  it.each([...ACCOUNTING_ONLY_STATEMENT_ROUTES])(
+  it.each([...ACCOUNTING_ONLY_ROUTES])(
     'refuses %s in Simple mode, with no Tier 1 term in the refusal',
     (route) => {
       const { container } = renderAt(route, 'SIMPLE');
@@ -106,13 +106,10 @@ describe('Accounting-only routes are gated in the route tree', () => {
    * simply been deleted, the assertion above would still pass — this is
    * what says the page is genuinely there and genuinely reachable.
    */
-  it.each([...ACCOUNTING_ONLY_STATEMENT_ROUTES])(
-    'renders %s normally in Accounting mode',
-    (route) => {
-      renderAt(route, 'ACCOUNTING');
-      expect(screen.queryByText('This one is written for bookkeepers')).not.toBeInTheDocument();
-    },
-  );
+  it.each([...ACCOUNTING_ONLY_ROUTES])('renders %s normally in Accounting mode', (route) => {
+    renderAt(route, 'ACCOUNTING');
+    expect(screen.queryByText('This one is written for bookkeepers')).not.toBeInTheDocument();
+  });
 
   /**
    * The refusal keeps the URL. A redirect would have been the easy fix and

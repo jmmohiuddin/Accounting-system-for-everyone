@@ -62,22 +62,72 @@ describe.runIf(dbAvailable)('AccountResolver (live database)', () => {
     });
   });
 
+  // ── Both of the next two used to name a role that HAPPENED to be unbound ──
+  //
+  // They asserted on INVENTORY and COST_OF_GOODS_SOLD, chosen because the
+  // inventory engine did not exist yet and no account carried either role.
+  // M10/M11 gave both a caller, both moved into REQUIRED_ACCOUNT_ROLES,
+  // accounts 1350 and 5000 were seeded — and these two tests broke, having
+  // been asserting a fact about the ROADMAP rather than about the resolver.
+  //
+  // So they no longer name a role that is unbound today. They UNBIND one
+  // inside a rolled-back transaction and assert against that, which is the
+  // property actually under test and stays true whatever the chart grows
+  // into. The next module to bind a role does not have to come back here.
+
   it('throws AccountRoleNotBoundError for a role no account carries', async () => {
-    // INVENTORY is a real role in the enum with no account bound — the
-    // inventory engine does not exist yet. An engine asking for it must fail
-    // loudly rather than receive null and post a line with no account.
-    await expect(accountResolver.resolve('INVENTORY')).rejects.toBeInstanceOf(
-      AccountRoleNotBoundError,
-    );
-    await expect(accountResolver.resolve('INVENTORY')).rejects.toMatchObject({ statusCode: 500 });
+    await withRollback(async (tx) => {
+      // Take the binding off a role that IS bound, rather than hunting for
+      // one that is not. An engine asking for an unbound role must fail
+      // loudly rather than receive null and write a line with no account.
+      await tx.account.updateMany({
+        where: { systemRole: 'INVENTORY' },
+        data: { systemRole: null },
+      });
+      const resolver = new AccountResolverImpl(new PrismaAccountRepository(tx));
+
+      await expect(resolver.resolve('INVENTORY')).rejects.toBeInstanceOf(AccountRoleNotBoundError);
+      await expect(resolver.resolve('INVENTORY')).rejects.toMatchObject({ statusCode: 500 });
+    });
   });
 
   it('resolveMany reports EVERY missing role at once, not just the first', async () => {
     const missingRoles: AccountRole[] = ['INVENTORY', 'COST_OF_GOODS_SOLD'];
-    await expect(
-      accountResolver.resolveMany(['ACCOUNTS_RECEIVABLE', ...missingRoles]),
-    ).rejects.toMatchObject({
-      details: { roles: missingRoles },
+    await withRollback(async (tx) => {
+      await tx.account.updateMany({
+        where: { systemRole: { in: missingRoles } },
+        data: { systemRole: null },
+      });
+      const resolver = new AccountResolverImpl(new PrismaAccountRepository(tx));
+
+      await expect(
+        resolver.resolveMany(['ACCOUNTS_RECEIVABLE', ...missingRoles]),
+      ).rejects.toMatchObject({
+        details: { roles: missingRoles },
+      });
+    });
+  });
+
+  it('tryResolve answers null for an unbound role instead of throwing', async () => {
+    // The deliberate exception to the test above, and the reason it is
+    // narrow: the periodic cost-of-sales worksheet SUMS the purchase-returns
+    // account over a period, and a business with no such account has
+    // recorded no purchase returns — so 0.00 is the true term to show, and
+    // throwing would refuse to produce a worksheet over an absence that
+    // means zero.
+    await withRollback(async (tx) => {
+      await tx.account.updateMany({
+        where: { systemRole: 'PURCHASE_RETURNS' },
+        data: { systemRole: null },
+      });
+      const resolver = new AccountResolverImpl(new PrismaAccountRepository(tx));
+
+      await expect(resolver.tryResolve('PURCHASE_RETURNS')).resolves.toBeNull();
+      // Still throws where the absence is a CALLER mistake rather than a
+      // missing account: a per-owner role asked for business-wide.
+      await expect(resolver.tryResolve('OWNER_CAPITAL')).rejects.toMatchObject({
+        code: 'ACCOUNT_ROLE_SCOPE_MISMATCH',
+      });
     });
   });
 

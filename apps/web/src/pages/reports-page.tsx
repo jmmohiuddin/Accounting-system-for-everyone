@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import {
+  ArrowLeftRight,
   BookOpenText,
   Gauge,
   Percent,
@@ -71,7 +72,7 @@ export function ReportsPage() {
               everything adds up" and landing them on Trial Balance / Debit
               / Credit is the same V-01 failure as a sidebar link would be,
               so the card is ABSENT in Simple mode, not renamed — and the
-              answer comes from `ACCOUNTING_ONLY_STATEMENT_ROUTES` so this
+              answer comes from `ACCOUNTING_ONLY_ROUTES` so this
               page and any route-level gate cannot disagree.
 
               What a Simple-mode reader loses is nothing they had: the
@@ -106,8 +107,9 @@ export function ReportsPage() {
             description="Eleven measures, each with what it says and what it does not say."
             onAction={() => navigate('/reports/ratios')}
           />
-          {/* The three primary statements (M16). Same route in both modes
-              (M-05); only the card's name and sentence change. */}
+          {/* The four primary statements (M16, and the cash flow at FR-154).
+              Same route in both modes (M-05); only the card's name and
+              sentence change. */}
           <ReportCard
             icon={Scale}
             title={t('balanceSheet')}
@@ -125,6 +127,12 @@ export function ReportsPage() {
             title={t('retainedEarningsStatement')}
             description="How this period's profit became part of your share of the business."
             onAction={() => navigate('/reports/retained-earnings')}
+          />
+          <ReportCard
+            icon={ArrowLeftRight}
+            title={t('cashFlowStatement')}
+            description="Where the money came from and where it went, for any period — and why that differs from the profit."
+            onAction={() => navigate('/reports/cash-flow')}
           />
           {/* W-5: the Phase 1A "Profit & Loss" card used to sit here, beside
               the Income Statement — two entries answering the same question

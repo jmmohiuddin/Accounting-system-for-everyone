@@ -30,7 +30,7 @@ const PolicyValueSchema = z.union([
 
 const PolicySettingDtoSchema = z.object({
   key: z.string(),
-  kind: z.enum(['MONEY', 'INTEGER', 'BOOLEAN', 'WEIGHTS']),
+  kind: z.enum(['MONEY', 'INTEGER', 'BOOLEAN', 'WEIGHTS', 'CHOICE']),
   label: z.string().min(1),
   help: z.string().min(1),
   // `.min(1)` for the same reason the attention panel requires an
@@ -39,6 +39,20 @@ const PolicySettingDtoSchema = z.object({
   effect: z.string().min(1),
   value: PolicyValueSchema,
   defaultValue: PolicyValueSchema,
+  // CHOICE only. Optional rather than nullable so the field is simply
+  // absent for the other kinds — the serializer strips anything not in the
+  // schema, so without this line a chooser would arrive with no choices and
+  // the screen would render a text box for it.
+  options: z
+    .array(
+      z.object({
+        value: z.string(),
+        label: z.string().min(1),
+        help: z.string().min(1),
+        caution: z.string().min(1).optional(),
+      }),
+    )
+    .optional(),
   customised: z.boolean(),
   updatedAt: z.string().nullable(),
 });

@@ -4,6 +4,7 @@ import { runSerializableWrite } from '../shared/serializable-write.js';
 import { PrismaJournalRepository } from '../journal-repository/journal.repository.js';
 import { PrismaJournalLineRepository } from '../journal-line-repository/journal-line.repository.js';
 import { PrismaAssetRepository } from '../asset-repository/asset.repository.js';
+import { PrismaDepreciationScheduleRepository } from '../depreciation-schedule-repository/depreciation-schedule.repository.js';
 import type { AssetUnitOfWork, AssetWriteContext } from './types.js';
 
 export class PrismaAssetUnitOfWork implements AssetUnitOfWork {
@@ -16,6 +17,7 @@ export class PrismaAssetUnitOfWork implements AssetUnitOfWork {
         journalRepository: new PrismaJournalRepository(tx),
         journalLineRepository: new PrismaJournalLineRepository(tx),
         assetRepository: new PrismaAssetRepository(tx),
+        depreciationScheduleRepository: new PrismaDepreciationScheduleRepository(tx),
       }),
       fn,
     );

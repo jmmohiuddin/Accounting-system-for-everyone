@@ -43,7 +43,7 @@ import { downloadCsv } from '@/lib/csv-export.js';
  * not a trial balance. §2.1 resolves this by hiding the surface from Simple
  * mode entirely rather than paraphrasing it, so the page renders in
  * Accounting vocabulary unconditionally and the mode system keeps the route
- * out of a Simple-mode sidebar — see `ACCOUNTING_ONLY_STATEMENT_ROUTES`,
+ * out of a Simple-mode sidebar — see `ACCOUNTING_ONLY_ROUTES`,
  * which the Reports index now consults for exactly this reason.
  */
 

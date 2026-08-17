@@ -1,0 +1,17 @@
+- generic [ref=e2]:
+    - generic [ref=e3]:
+        - img "Nimikh — Founder Financial OS" [ref=e4]
+        - generic [ref=e5]:
+            - generic [ref=e6]:
+                - heading "Nimikh FOS" [level=3] [ref=e7]
+                - paragraph [ref=e8]: Sign in to your founder account.
+            - generic [ref=e10]:
+                - generic [ref=e11]:
+                    - text: Name
+                    - textbox "Name" [ref=e12]
+                - generic [ref=e13]:
+                    - text: Password
+                    - textbox "Password" [ref=e14]
+                - button "Sign in" [ref=e15] [cursor=pointer]
+    - region "Notifications (F8)":
+        - list

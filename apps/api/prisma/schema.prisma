@@ -192,6 +192,9 @@ model Founder {
   documentsUploaded             Document[]             @relation("DocumentUploader")
   moneyDepositsCreated          MoneyDeposit[]         @relation("MoneyDepositCreator")
   moneyDepositsRelated          MoneyDeposit[]         @relation("MoneyDepositFounder")
+  productsCreated               Product[]              @relation("ProductCreator")
+  inventoryMovementsRecorded    InventoryMovement[]    @relation("InventoryMovementRecorder")
+  stockCountsRecorded           StockCount[]           @relation("StockCountRecorder")
 
   @@map("founders")
 }
@@ -431,6 +434,18 @@ model Account {
   loanPrincipal       Loan[]                @relation("LoanPrincipal")
   loanInterestExpense Loan[]                @relation("LoanInterestExpense")
   loanInterestPayable Loan[]                @relation("LoanInterestPayable")
+
+  // Fixed assets and intangibles (TRD §4.10). The three accounts an asset's
+  // depreciation posts through, pinned at acquisition — see Asset.
+  assetCostAccount        Asset[] @relation("AssetCostAccount")
+  assetAccumulatedAccount Asset[] @relation("AssetAccumulatedAccount")
+  assetExpenseAccount     Asset[] @relation("AssetExpenseAccount")
+
+  // Inventory (TRD §4.9). The three accounts a product's entries land in,
+  // pinned at creation — see Product.
+  productIncomeAccount    Product[] @relation("ProductIncomeAccount")
+  productExpenseAccount   Product[] @relation("ProductExpenseAccount")
+  productInventoryAccount Product[] @relation("ProductInventoryAccount")
 
   @@index([systemRole])
   @@index([parentAccountId])
@@ -703,6 +718,13 @@ model JournalEntry {
   loanDrawdown        Loan?                @relation("LoanDrawdown")
   loanSchedulePosting LoanSchedule?        @relation("LoanSchedulePosting")
 
+  /// Set only when this entry is the one a DepreciationSchedule row posted
+  /// atomically with (FR-114) — the inverse side of
+  /// DepreciationSchedule.journalEntryId's unique FK, and the thing that
+  /// makes "this period has already posted" a fact about the DATA rather
+  /// than about whoever ran the job (TR-JOB-01).
+  depreciationSchedulePosting DepreciationSchedule? @relation("DepreciationSchedulePosting")
+
   receipt Receipt?
 
   /// Set only when this entry is the one a Payment (Vendor Due,
@@ -736,6 +758,18 @@ model JournalEntry {
   /// founder direction 2026-08-12) posted atomically with — the inverse
   /// side of MoneyDeposit.journalEntryId's unique FK.
   moneyDeposit MoneyDeposit?
+
+  /// The two sides of one inventory movement (TRD §4.9, TR-TXN-04). A
+  /// perpetual sale produces both: `inventoryMovementRevenue` is entry 1 of
+  /// 2 (money or receivable against revenue) and `inventoryMovementPosting`
+  /// is entry 2 of 2 (cost of goods sold against inventory). A purchase
+  /// sets only the second; a periodic sale sets only the first.
+  inventoryMovementPosting InventoryMovement? @relation("InventoryMovementPosting")
+  inventoryMovementRevenue InventoryMovement? @relation("InventoryMovementRevenue")
+
+  /// Set only when this entry is the variance adjustment a StockCount
+  /// (FR-96) completed atomically with.
+  stockCountAdjustment StockCount? @relation("StockCountAdjustment")
 
   /// Every date-bounded read of the ledger goes through this column and
   /// nothing indexed it: the P&L and as-of-date reports, the timeline,
@@ -2013,38 +2047,157 @@ model RecurringItemRenewal {
 // for `Gain on Asset Disposal` (REVENUE, non-operating, credit-normal) and
 // `Loss on Asset Disposal` (EXPENSE, debit-normal).
 //
-// Category (Equipment/Furniture/Electronics/Vehicle/Other) is pure
-// metadata (founder decision) — every acquisition posts to the same
-// `1500 Fixed Assets` account regardless of category; there is no
-// per-category Chart of Accounts entry.
+// Category WAS pure metadata and an enum (founder decision 2026-07-27):
+// every acquisition posted to the same `1500 Fixed Assets` account
+// regardless of category. It is now a TABLE (`asset_categories`), because
+// FR-112 requires "default useful lives per category, editable" and an
+// editable default cannot live in a Prisma enum. The accounts an asset
+// posts to are still resolved by ROLE, never per category — what the
+// category carries is the DEFAULT depreciation terms a new asset of that
+// kind starts from, which the user may then override on the asset itself.
 // ─────────────────────────────────────────────────────────────
 
-enum AssetCategory {
-  EQUIPMENT
-  FURNITURE
-  ELECTRONICS
-  VEHICLE
-  OTHER
+/// TRD §4.10. Tangible assets depreciate; intangibles amortize. The two
+/// differ in the accounts they post to (FIXED_ASSET vs INTANGIBLE_ASSET,
+/// DEPRECIATION_* vs AMORTIZATION_*) and in whether `legalLifeMonths`
+/// means anything, and in nothing else — the engine that computes the
+/// schedule is one engine (§5.5), which is why this is a discriminator on
+/// one model rather than two parallel models.
+enum AssetClass {
+  TANGIBLE
+  INTANGIBLE
 }
 
+/// TRD §5.5. Exactly three methods plus NONE, all month-granular.
+///
+/// NOTE what is ABSENT: there is no half-year, mid-month or mid-quarter
+/// convention anywhere in the specification, and none is invented here.
+/// A partial first period is handled entirely by `inServiceDate` deciding
+/// which calendar month is period 1 — an asset placed in service on the
+/// 20th depreciates a full month for that month, because the schedule's
+/// unit is the month.
+///
+/// NONE is not "not configured". It is the deliberate statement that this
+/// asset does not depreciate — land, or an asset acquired before this
+/// module existed (see the backfill in
+/// 20260817200000_depreciation_and_intangibles).
+enum DepreciationMethod {
+  STRAIGHT_LINE
+  DOUBLE_DECLINING
+  UNITS_OF_PRODUCTION
+  NONE
+}
+
+/// TRD §4.10. This REPLACED `IN_USE | IDLE | SOLD | DISPOSED`, and the
+/// replacement is a change of KIND, not a rename: the old enum described
+/// what the asset was being used for, this one describes where the asset
+/// is in its ACCOUNTING life. Those are different questions and conflating
+/// them is why the old one could never express "fully depreciated but
+/// still on the shelf".
+///
+/// The operational question did not stop mattering, so it did not stop
+/// being recorded — it moved to `Asset.inUse`, which is where the old
+/// IN_USE/IDLE distinction was carried forward rather than discarded.
 enum AssetStatus {
-  IN_USE
-  IDLE
-  SOLD
+  ACTIVE
+  /// Accumulated depreciation has reached `cost − salvageValue` (TR-DEP-01).
+  /// Set by the depreciation engine as it posts the last period, never by
+  /// hand: it is a statement about the ledger, not a user preference.
+  FULLY_DEPRECIATED
   DISPOSED
 }
 
-model Asset {
-  id       String        @id @db.Uuid
-  name     String
-  category AssetCategory
-  status   AssetStatus   @default(IN_USE)
+/// FR-112: "Default useful lives per category, editable."
+///
+/// The defaults are DEFAULTS and nothing more — they are copied onto an
+/// Asset at acquisition and never read again. Editing a category tomorrow
+/// therefore cannot silently restate an existing asset's schedule, which
+/// is the same reasoning that puts the three account ids on the Asset row
+/// rather than resolving them at each posting (see there).
+model AssetCategory {
+  id   String @id @db.Uuid
+  name String @unique
 
-  purchaseDate DateTime @map("purchase_date") @db.Date
-  /// Original cost — with depreciation deferred (founder decision
-  /// 2026-07-27), this doubles as the asset's net book value for the
-  /// entire lifetime of this V1 module.
-  cost         Decimal  @db.Decimal(18, 2)
+  assetClass AssetClass @default(TANGIBLE) @map("asset_class")
+
+  defaultUsefulLifeMonths   Int                @map("default_useful_life_months")
+  defaultDepreciationMethod DepreciationMethod @default(STRAIGHT_LINE) @map("default_depreciation_method")
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  assets Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id String @id @db.Uuid
+
+  /// Human-readable, unique, assigned at acquisition (TRD §4.10):
+  /// `FA-0001` for a tangible asset, `IA-0001` for an intangible. Assigned
+  /// by AssetRegisterService inside the acquisition's SERIALIZABLE
+  /// transaction (MAX+1 for the prefix), the same technique Trigger 6 uses
+  /// for entry reference numbers — and gap-free for the same reason.
+  assetNumber String @unique @map("asset_number")
+
+  name        String
+  description String?
+
+  assetClass AssetClass    @default(TANGIBLE) @map("asset_class")
+  categoryId String        @map("category_id") @db.Uuid
+  category   AssetCategory @relation(fields: [categoryId], references: [id])
+
+  status AssetStatus @default(ACTIVE)
+
+  /// The operational IN_USE/IDLE distinction the old `AssetStatus` carried,
+  /// preserved rather than dropped when that enum became an accounting
+  /// lifecycle. An idle asset still depreciates — that is precisely why the
+  /// two facts had to stop sharing one column.
+  inUse Boolean @default(true) @map("in_use")
+
+  /// When it was BOUGHT.
+  purchaseDate  DateTime @map("purchase_date") @db.Date
+  /// When it was READY FOR USE — the date depreciation starts from, and
+  /// the only thing that decides which calendar month is period 1 (§5.5).
+  /// Usually the same day as `purchaseDate`; deliberately separate because
+  /// a machine that arrives in March and is commissioned in May depreciates
+  /// from May.
+  inServiceDate DateTime @map("in_service_date") @db.Date
+
+  /// Original cost. No longer doubles as net book value — book value is
+  /// `cost − accumulatedDepreciation`, and accumulated depreciation is read
+  /// from the LEDGER (asset-register-service/accumulated-depreciation.ts),
+  /// never from a column here.
+  cost         Decimal @db.Decimal(18, 2)
+  /// What the asset is expected to be worth at the end of its useful life.
+  /// Depreciation never takes book value below it (TR-DEP-01 / INV-13).
+  salvageValue Decimal @default(0) @map("salvage_value") @db.Decimal(18, 2)
+
+  usefulLifeMonths Int  @map("useful_life_months")
+  /// Intangibles only (FR-120): how long the LAW protects it, which can be
+  /// shorter than how long the business expects to benefit. FR-121/TR-DEP-02
+  /// amortize over `min(usefulLifeMonths, legalLifeMonths)` and the system
+  /// must state WHICH governed — see `DepreciationSchedule.governingLife`.
+  legalLifeMonths  Int? @map("legal_life_months")
+
+  depreciationMethod DepreciationMethod @default(STRAIGHT_LINE) @map("depreciation_method")
+  /// UNITS_OF_PRODUCTION only. Not money — a count of units (hours, km,
+  /// pieces), so it carries 4 decimal places rather than money's 2.
+  totalExpectedUnits Decimal?           @map("total_expected_units") @db.Decimal(18, 4)
+
+  /// The three accounts this asset's postings land in, RESOLVED BY ROLE at
+  /// acquisition and then PINNED here — exactly as Loan pins its three.
+  /// R-11 forbids ever knowing an account CODE; it does not require
+  /// re-resolving on every posting, and re-resolving would let re-binding a
+  /// role tomorrow retroactively move where this asset's remaining twenty
+  /// monthly entries land.
+  assetAccountId       String  @map("asset_account_id") @db.Uuid
+  assetAccount         Account @relation("AssetCostAccount", fields: [assetAccountId], references: [id])
+  accumulatedAccountId String  @map("accumulated_account_id") @db.Uuid
+  accumulatedAccount   Account @relation("AssetAccumulatedAccount", fields: [accumulatedAccountId], references: [id])
+  expenseAccountId     String  @map("expense_account_id") @db.Uuid
+  expenseAccount       Account @relation("AssetExpenseAccount", fields: [expenseAccountId], references: [id])
 
   notes String?
 
@@ -2059,6 +2212,7 @@ model Asset {
   disposalJournalEntryId String?       @unique @map("disposal_journal_entry_id") @db.Uuid
   disposalJournalEntry   JournalEntry? @relation("AssetDisposal", fields: [disposalJournalEntryId], references: [id])
   disposalProceeds       Decimal?      @map("disposal_proceeds") @db.Decimal(18, 2)
+  disposalDate           DateTime?     @map("disposal_date") @db.Date
   disposedAt             DateTime?     @map("disposed_at") @db.Timestamptz(3)
   disposedByFounderId    String?       @map("disposed_by_founder_id") @db.Uuid
   disposedByFounder      Founder?      @relation("AssetDisposer", fields: [disposedByFounderId], references: [id])
@@ -2066,7 +2220,90 @@ model Asset {
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  depreciationSchedule DepreciationSchedule[]
+
+  @@index([categoryId])
+  @@index([status])
   @@map("assets")
+}
+
+/// TRD §4.10 — **a deliberate exception to principle A2**, for the same
+/// reason `LoanSchedule` is one, stated there at length and restated here
+/// because a reader arriving at a stored `closingBookValue` deserves the
+/// answer without a cross-reference:
+///
+///   A2 forbids storing a figure DERIVED FROM the ledger. A schedule row is
+///   the opposite — it is a forward-looking PLAN that PRODUCES ledger
+///   entries. Period 7's depreciation does not summarize anything already
+///   posted; it is the instruction that posts it. It cannot be derived from
+///   journal_lines, because at the moment it is needed nothing has been
+///   posted yet.
+///
+/// Generated once at acquisition, shown IN FULL before anything posts
+/// (FR-113), and each row posts on its own period (FR-114). Regenerating
+/// after posting preserves POSTED rows and recalculates only future ones.
+///
+/// `journalEntryId` is what keeps the plan and the ledger honest: a row
+/// that has posted names the exact entry it posted, so the two are
+/// reconcilable row by row — and a row can never post twice (TR-JOB-01).
+model DepreciationSchedule {
+  id      String @id @db.Uuid
+  assetId String @map("asset_id") @db.Uuid
+  asset   Asset  @relation(fields: [assetId], references: [id])
+
+  periodNumber Int      @map("period_number")
+  /// First and last calendar day of the month this row covers. Stored
+  /// rather than derived from `periodNumber` so the row is readable on its
+  /// own, and so a regenerated schedule cannot silently re-date a period
+  /// that has already posted.
+  periodStart  DateTime @map("period_start") @db.Date
+  periodEnd    DateTime @map("period_end") @db.Date
+
+  openingBookValue        Decimal @map("opening_book_value") @db.Decimal(18, 2)
+  depreciationAmount      Decimal @map("depreciation_amount") @db.Decimal(18, 2)
+  accumulatedDepreciation Decimal @map("accumulated_depreciation") @db.Decimal(18, 2)
+  closingBookValue        Decimal @map("closing_book_value") @db.Decimal(18, 2)
+
+  /// UNITS_OF_PRODUCTION only: the units this period was PLANNED to
+  /// produce. Not in the TRD's column list, and added deliberately — the
+  /// units figure is the entire input to that method's amount, so without
+  /// it a units-of-production row states a number it cannot justify and
+  /// `recalculate` has nothing to revise against actuals.
+  unitsThisPeriod Decimal? @map("units_this_period") @db.Decimal(18, 4)
+
+  /// TR-DEP-02, and the reason it is a COLUMN rather than a computation at
+  /// render time: FR-121 requires the system to state which of the two
+  /// lives governed an intangible's amortization, and the answer must be
+  /// the one that was true WHEN THE SCHEDULE WAS BUILT. Recomputing
+  /// `min(useful, legal)` at display time would silently restate history
+  /// the moment somebody edits either life.
+  ///
+  /// Always `USEFUL` for a tangible asset, which has no legal life.
+  governingLife GoverningLife @default(USEFUL) @map("governing_life")
+
+  status AdjustmentStatus @default(SCHEDULED)
+
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("DepreciationSchedulePosting", fields: [journalEntryId], references: [id])
+  postedAt       DateTime?     @map("posted_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([assetId, periodNumber])
+  @@index([periodEnd])
+  @@index([status, periodEnd])
+  @@map("depreciation_schedules")
+}
+
+/// Which of an intangible's two lives set the amortization term
+/// (TR-DEP-02 / FR-121). `EQUAL` is its own value rather than an arbitrary
+/// tiebreak: when the legal and useful lives are the same number of months
+/// the honest answer to "which one governed" is "both", and picking one to
+/// display would be a fact the system does not have.
+enum GoverningLife {
+  USEFUL
+  LEGAL
+  EQUAL
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -2579,4 +2816,421 @@ model CloseChecklistItem {
 
   @@unique([closeRunId, itemKey])
   @@map("close_checklist_items")
+}
+
+// ─────────────────────────────────────────────────────────────
+// Inventory (M10, TRD §4.9) and Cost of Goods Sold (M11, TRD §5.4)
+//
+// ══════════════════════════════════════════════════════════════
+// WHICH COLUMNS HERE ARE BALANCES, AND WHICH ARE RECORDS
+// ══════════════════════════════════════════════════════════════
+//
+// Principle A2 forbids storing a balance that could be derived from the
+// ledger. Three columns below look like balances and are not, and the
+// distinction is the whole reason this module is allowed to exist beside
+// that rule, so it is written out rather than assumed:
+//
+//   `InventoryLayer.quantityRemaining` — a COUNT OF PHYSICAL THINGS. The
+//     ledger records money, never units; no sum over journal_lines can
+//     produce it, at any cost. TR-INV-03 states this explicitly and asks
+//     for a CHECK constraint instead of a derivation, which this has.
+//
+//   `InventoryLayer.costRemaining` — the money still sitting in THIS
+//     layer. Derivable in principle (`totalCost` less the consumptions
+//     against it) but not from the LEDGER: the Inventory account is one
+//     shared account across every product, so its balance says nothing
+//     about any single layer, and per-layer attribution exists only in
+//     `LayerConsumption`. TR-INV-03's own reasoning — "layer state is not
+//     derivable in constant time from movements, and the check constraint
+//     makes drift impossible rather than merely detectable" — applies to
+//     the money exactly as it applies to the units, and the two must move
+//     together or a partly-consumed layer values differently depending on
+//     which column you ask. INV-11 re-derives it from `LayerConsumption`
+//     independently, which is the price of storing it.
+//
+//   `StockCountLine.expectedQuantity` / `expectedValue` — what the books
+//     SAID before anyone counted. Recomputing those at render time would
+//     silently restate a count performed months ago, exactly as
+//     recomputing `DepreciationSchedule.governingLife` would silently
+//     restate which life governed. A variance whose "expected" side moves
+//     is not a variance.
+//
+// What is NOT stored anywhere: the value of inventory on hand for a
+// product, for the business, or on the Balance Sheet. That is a sum over
+// `costRemaining` at read time, and the Balance Sheet's own figure comes
+// from the Inventory account's ledger balance — two independent routes to
+// one number, which is what INV-11 compares.
+// ─────────────────────────────────────────────────────────────
+
+/// Perpetual keeps quantity and cost current at every purchase and sale
+/// (AC-136); periodic knows only at count time (AC-139). Chosen for the
+/// business, not per product, because the two systems produce DIFFERENT
+/// ENTRIES for the same event — a business running both would have some
+/// purchases in Inventory and some in Purchases with no rule saying which
+/// the Balance Sheet should believe.
+enum InventorySystem {
+  PERPETUAL
+  PERIODIC
+}
+
+/// The cost-flow assumption (AC-144…AC-146, plus specific identification
+/// as the [EXTENSION] Document 1 records under AC-136). The same physical
+/// facts produce a different COGS and a different ending inventory under
+/// each (AC-147), which is why the choice is recorded on every movement it
+/// costed rather than read back from a setting that may since have changed.
+enum CostingMethod {
+  FIFO
+  LIFO
+  WEIGHTED_AVERAGE
+  /// Serialized products only — each unit costed at its own actual cost.
+  SPECIFIC
+}
+
+/// FR-90. `STOCK` is the only type that holds cost layers: a service has
+/// nothing to hold, and a non-stock good (a consumable bought and used, a
+/// drop-shipped item) is expensed on purchase by choice rather than tracked.
+enum ProductType {
+  STOCK
+  NON_STOCK
+  SERVICE
+}
+
+/// Every quantity change, ever (TRD §4.9).
+///
+/// ── Three of that list's eight values are deliberately absent ─────────
+///
+/// The rule applied: **a value nothing can write is the same defect as an
+/// account role with no caller.** It looks supported, it appears in every
+/// filter, and the first person who needs it discovers it is a label with
+/// no path behind it. `PURCHASE_RETURNS` sat in `AccountRole` for exactly
+/// that reason until FR-87 found it by throwing.
+///
+/// So each omission names what it is waiting for:
+///
+///   `TRANSFER` — moves stock between LOCATIONS, and this system models no
+///     location. Arrives with the location model, in the same change.
+///
+///   `RETURN_IN` — a customer bringing goods back is a sales credit note
+///     (FR-86, scenario S-25), and the revenue reversal is owned by
+///     `client-due-service`. Putting the goods back on the shelf has to
+///     happen in the SAME entry set that reverses the revenue, or a return
+///     shows up as stock appearing from nowhere. That is a cross-module
+///     change, and it arrives with the credit note's own inventory hook.
+///
+///   `ADJUSTMENT` — a write-off outside a count. Every write-off this build
+///     can produce comes through the count workflow, and carries `COUNT`.
+enum InventoryMovementType {
+  PURCHASE
+  SALE
+  /// Goods went back to the supplier (Document 1 §3.4).
+  RETURN_OUT
+  /// The variance a stock count found (FR-96).
+  COUNT
+  /// Stock on hand the day the books started.
+  OPENING
+}
+
+enum StockCountStatus {
+  DRAFT
+  COUNTING
+  COMPLETED
+}
+
+/// FR-90's `category`. Mirrors `AssetCategory`'s shape deliberately — the
+/// two are the same kind of thing (a founder-managed grouping with an
+/// archive rather than a delete) and a reader who knows one knows this.
+model ProductCategory {
+  id   String @id @db.Uuid
+  name String @unique
+
+  description String?
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  products Product[]
+
+  @@map("product_categories")
+}
+
+/// FR-90. A thing the business buys, sells, or performs.
+model Product {
+  id String @id @db.Uuid
+
+  /// Founder-supplied, unique, and never auto-assigned — unlike
+  /// `Asset.assetNumber`, because a SKU is usually the code already
+  /// printed on the supplier's own box, and inventing one would mean the
+  /// shelf and the screen disagree.
+  sku  String @unique
+  name String
+
+  productType   ProductType @default(STOCK) @map("product_type")
+  /// "piece", "kg", "litre", "hour". Free text: a unit of measure is the
+  /// founder's own word for how they count the thing, and an enum here
+  /// would be a list somebody has to maintain forever.
+  unitOfMeasure String      @default("piece") @map("unit_of_measure")
+
+  /// Defaults offered on the recording forms. Never used to VALUE stock —
+  /// stock is valued at what was actually paid, layer by layer.
+  salePrice     Decimal? @map("sale_price") @db.Decimal(18, 2)
+  purchasePrice Decimal? @map("purchase_price") @db.Decimal(18, 2)
+
+  categoryId String?          @map("category_id") @db.Uuid
+  category   ProductCategory? @relation(fields: [categoryId], references: [id])
+
+  /// The three accounts this product's entries land in, RESOLVED BY ROLE
+  /// at creation and then PINNED here — identical reasoning to Asset's
+  /// three and Loan's three. R-11 forbids ever knowing an account CODE; it
+  /// does not require re-resolving on every one of a year's sales, and
+  /// re-resolving would let re-binding a role tomorrow retroactively move
+  /// where this product's already-recorded history is understood to sit.
+  ///
+  /// `inventoryAccountId` is null for a SERVICE or NON_STOCK product,
+  /// which holds no stock and therefore has no asset to sit in.
+  incomeAccountId    String   @map("income_account_id") @db.Uuid
+  incomeAccount      Account  @relation("ProductIncomeAccount", fields: [incomeAccountId], references: [id])
+  expenseAccountId   String   @map("expense_account_id") @db.Uuid
+  expenseAccount     Account  @relation("ProductExpenseAccount", fields: [expenseAccountId], references: [id])
+  inventoryAccountId String?  @map("inventory_account_id") @db.Uuid
+  inventoryAccount   Account? @relation("ProductInventoryAccount", fields: [inventoryAccountId], references: [id])
+
+  /// Overrides the business default (FR-92). Null means "whatever the
+  /// business is set to" — read at the moment of a movement and then
+  /// STAMPED onto that movement, so a later change cannot restate what an
+  /// earlier sale cost.
+  costingMethod CostingMethod? @map("costing_method")
+
+  /// FR-98. Null means no alert for this product. A quantity, so 6dp like
+  /// every other quantity here, not money's 2.
+  reorderLevel Decimal? @map("reorder_level") @db.Decimal(20, 6)
+
+  /// Specific identification is offered only for serialized products
+  /// (FR-92), because without a serial there is nothing to identify.
+  isSerialized Boolean @default(false) @map("is_serialized")
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("ProductCreator", fields: [createdByFounderId], references: [id])
+
+  layers          InventoryLayer[]
+  movements       InventoryMovement[]
+  stockCountLines StockCountLine[]
+
+  @@index([categoryId])
+  @@index([productType])
+  @@map("products")
+}
+
+/// One purchase's worth of stock, at the cost that purchase actually paid
+/// (IE-03). Perpetual only — periodic has no layers at all, which is
+/// precisely why it cannot say what it holds between counts (AC-139).
+model InventoryLayer {
+  id        String  @id @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id])
+
+  /// The date the stock arrived — what FIFO and LIFO order by. Not
+  /// `createdAt`: a purchase entered late is still older stock, and
+  /// ordering by when somebody typed it would consume the wrong layers.
+  acquiredAt DateTime @map("acquired_at") @db.Date
+
+  /// Ties this layer back to the movement that created it. `sourceType` is
+  /// always `INVENTORY_MOVEMENT` today and is kept as a pair rather than a
+  /// bare foreign key so an opening-balance import or a future source can
+  /// add itself without a schema change, matching the entry-level
+  /// `sourceType`/`sourceId` provenance the ledger already carries.
+  sourceType String @map("source_type")
+  sourceId   String @map("source_id") @db.Uuid
+
+  quantityIn        Decimal @map("quantity_in") @db.Decimal(20, 6)
+  quantityRemaining Decimal @map("quantity_remaining") @db.Decimal(20, 6)
+
+  /// Cost per unit at 6dp — a UNIT COST is not money, it is money divided
+  /// by a quantity, and rounding it to 2dp before multiplying is how a
+  /// weighted average loses taka at scale. The MONEY columns beside it are
+  /// 2dp, and they are the authoritative ones.
+  unitCost      Decimal @map("unit_cost") @db.Decimal(20, 6)
+  /// What this layer cost in total, and what remains of it. See this
+  /// section's header for why `costRemaining` is stored.
+  totalCost     Decimal @map("total_cost") @db.Decimal(18, 2)
+  costRemaining Decimal @map("cost_remaining") @db.Decimal(18, 2)
+
+  /// Specific identification only — one unit, one serial.
+  serialNumber String? @map("serial_number")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  consumptions LayerConsumption[]
+
+  @@index([productId, acquiredAt])
+  @@index([productId, serialNumber])
+  @@map("inventory_layers")
+}
+
+/// Every quantity change, ever (TRD §4.9) — the product's own history,
+/// independent of the ledger and readable without it.
+model InventoryMovement {
+  id        String  @id @db.Uuid
+  productId String  @map("product_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id])
+
+  movementDate DateTime              @map("movement_date") @db.Date
+  movementType InventoryMovementType @map("movement_type")
+
+  /// SIGNED: positive brings stock in, negative takes it out. One column
+  /// rather than a quantity plus a direction flag, because the two can
+  /// disagree and a signed number cannot.
+  quantity Decimal @db.Decimal(20, 6)
+
+  /// What the movement cost in total, and per unit. Null on a movement
+  /// that has no cost of its own — a periodic sale, which costs nothing
+  /// until the period-end worksheet runs.
+  unitCost  Decimal? @map("unit_cost") @db.Decimal(20, 6)
+  totalCost Decimal? @map("total_cost") @db.Decimal(18, 2)
+
+  /// The method that costed THIS movement, stamped at the time. Read back
+  /// rather than recomputed for the same reason
+  /// `DepreciationSchedule.governingLife` is a column: a costing-method
+  /// change must never restate what an earlier sale cost, and recomputing
+  /// from the product's current setting would do exactly that.
+  costingMethod   CostingMethod?  @map("costing_method")
+  /// Which system was in force. A periodic movement has no layers behind
+  /// it and a perpetual one does; without this, a business that switched
+  /// cannot tell which of its own history is which.
+  inventorySystem InventorySystem @map("inventory_system")
+
+  /// The entry carrying the INVENTORY side of this movement — the cost
+  /// entry of a perpetual sale, the purchase entry of a purchase, the
+  /// adjustment entry of a count variance. Null for a periodic sale, which
+  /// moves no inventory account at the time it happens.
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("InventoryMovementPosting", fields: [journalEntryId], references: [id])
+
+  /// The REVENUE entry of a sale — entry 1 of 2 in perpetual mode (AC-051),
+  /// the only entry in periodic mode. Two columns rather than one, because
+  /// a sale genuinely produces two entries and TR-TXN-04 requires them
+  /// linked and reversible together; they share a `sourceType`/`sourceId`
+  /// pair for that, and these columns are what makes each one findable
+  /// from the movement without a scan.
+  revenueJournalEntryId String?       @unique @map("revenue_journal_entry_id") @db.Uuid
+  revenueJournalEntry   JournalEntry? @relation("InventoryMovementRevenue", fields: [revenueJournalEntryId], references: [id])
+
+  /// What caused this movement, for provenance (FR-46) — `STOCK_COUNT`
+  /// and its id for a count variance, `INVENTORY_MOVEMENT` and its own id
+  /// for a purchase or sale recorded directly.
+  sourceType String @map("source_type")
+  sourceId   String @map("source_id") @db.Uuid
+
+  /// Free text the founder gave — a supplier's name, a customer's name,
+  /// what broke. Never parsed.
+  note String?
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("InventoryMovementRecorder", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  consumptions LayerConsumption[]
+
+  @@index([productId, movementDate])
+  @@index([movementType, movementDate])
+  @@map("inventory_movements")
+}
+
+/// Which layers a movement actually consumed, unit by unit (TR-INV-01).
+///
+/// This is the row that makes COGS explainable rather than asserted. Every
+/// taka of cost traces to the specific purchase it came from, which is what
+/// makes FIFO versus LIFO demonstrable instead of merely claimed — and what
+/// INV-12 re-derives the posted COGS figure from.
+model LayerConsumption {
+  id String @id @db.Uuid
+
+  inventoryMovementId String            @map("inventory_movement_id") @db.Uuid
+  inventoryMovement   InventoryMovement @relation(fields: [inventoryMovementId], references: [id])
+
+  inventoryLayerId String         @map("inventory_layer_id") @db.Uuid
+  inventoryLayer   InventoryLayer @relation(fields: [inventoryLayerId], references: [id])
+
+  quantityConsumed Decimal @map("quantity_consumed") @db.Decimal(20, 6)
+  /// The LAYER's unit cost, copied rather than joined, so a consumption
+  /// row explains itself and cannot be re-priced by anything later.
+  unitCost         Decimal @map("unit_cost") @db.Decimal(20, 6)
+  /// The money. `quantityConsumed × unitCost` rounded to 2dp — EXCEPT for
+  /// the consumption that empties a layer, which takes that layer's whole
+  /// remaining cost. That single rule is this module's answer to ER-10:
+  /// the rounding residual has exactly one place to go, it goes there
+  /// every time, and the consumptions against a fully-consumed layer sum
+  /// to its `totalCost` to the taka.
+  totalCost        Decimal @map("total_cost") @db.Decimal(18, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([inventoryMovementId])
+  @@index([inventoryLayerId])
+  @@map("layer_consumptions")
+}
+
+/// FR-96. A physical count, and the variance it found.
+model StockCount {
+  id        String   @id @db.Uuid
+  countDate DateTime @map("count_date") @db.Date
+
+  status StockCountStatus @default(DRAFT)
+
+  /// The system and method in force WHEN THE COUNT WAS TAKEN. Stored for
+  /// the same reason the movement stamps them: a count read back after a
+  /// settings change must still describe what was actually done, and in
+  /// periodic mode this is also the input to that period's COGS worksheet.
+  inventorySystem InventorySystem @map("inventory_system")
+
+  /// The variance adjustment (perpetual) — one entry for the whole count,
+  /// not one per line, because a count is a single event. Null in periodic
+  /// mode, which has no variance to adjust: the count IS the ending
+  /// inventory, and the period-end worksheet is what posts.
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("StockCountAdjustment", fields: [journalEntryId], references: [id])
+
+  notes       String?
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("StockCountRecorder", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  lines StockCountLine[]
+
+  @@index([countDate])
+  @@map("stock_counts")
+}
+
+model StockCountLine {
+  id           String     @id @db.Uuid
+  stockCountId String     @map("stock_count_id") @db.Uuid
+  stockCount   StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+
+  productId String  @map("product_id") @db.Uuid
+  product   Product @relation(fields: [productId], references: [id])
+
+  /// What the books said, frozen at the moment the count was taken — see
+  /// this section's header for why these are stored rather than recomputed.
+  expectedQuantity Decimal @map("expected_quantity") @db.Decimal(20, 6)
+  expectedValue    Decimal @map("expected_value") @db.Decimal(18, 2)
+
+  countedQuantity Decimal @map("counted_quantity") @db.Decimal(20, 6)
+  countedValue    Decimal @map("counted_value") @db.Decimal(18, 2)
+
+  /// `counted − expected`, signed. Stored rather than computed on read so
+  /// the three figures on a completed count can never disagree.
+  variance      Decimal @db.Decimal(20, 6)
+  varianceValue Decimal @map("variance_value") @db.Decimal(18, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([stockCountId, productId])
+  @@index([productId])
+  @@map("stock_count_lines")
 }

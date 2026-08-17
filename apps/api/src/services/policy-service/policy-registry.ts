@@ -55,6 +55,8 @@ export const POLICY_KEYS = {
   FINANCIAL_HEALTH_WEIGHTS: 'financial_health_weights',
   FOUNDER_LOAN_INTEREST_ENABLED: 'founder_loan_interest_enabled',
   SUBSCRIPTION_REMINDER_WINDOW_DAYS: 'subscription_reminder_window_days',
+  INVENTORY_SYSTEM: 'inventory_system',
+  DEFAULT_COSTING_METHOD: 'default_costing_method',
 } as const;
 
 export type PolicyKey = (typeof POLICY_KEYS)[keyof typeof POLICY_KEYS];
@@ -96,6 +98,19 @@ function wholeDays(label: string, min: number, max: number) {
     }
     if (value < min || value > max) {
       throw new ValidationError(`${label} must be between ${min} and ${max} days`);
+    }
+    return value;
+  };
+}
+
+function oneOf(label: string, allowed: readonly string[]) {
+  return (value: unknown): string => {
+    if (typeof value !== 'string' || !allowed.includes(value)) {
+      // The allowed values are enum spellings, which a founder never types
+      // — this message is for the case where a request body carries
+      // something else, and it names the choices so the fix is obvious
+      // without a schema in hand.
+      throw new ValidationError(`${label} must be one of: ${allowed.join(', ')}`);
     }
     return value;
   };
@@ -183,6 +198,83 @@ export const POLICY_DEFINITIONS: readonly PolicyDefinition[] = [
     // Read directly by SubscriptionService, which predates this register
     // and owns its own fallback. The key literal is what the scan finds.
     readVia: 'subscription_reminder_window_days',
+  },
+  // ── The two inventory settings (FR-91, FR-92) ────────────────────────
+  //
+  // These live here rather than on a business row because there is no
+  // business row: D-01 defers multi-tenancy, and this table is where
+  // per-business configuration lives in the meantime. When a `Business`
+  // model arrives, `inventorySystem` and `defaultCostingMethod` are columns
+  // on it (TRD §4.1 already names them) and these two keys become a
+  // migration, not a rewrite — the readers below are the only callers, so
+  // moving them is one file.
+  {
+    key: POLICY_KEYS.INVENTORY_SYSTEM,
+    kind: 'CHOICE',
+    label: 'How you keep track of stock',
+    help: 'Two ways of knowing what you hold. One updates every time something moves; the other only knows when you count the shelves.',
+    effect:
+      'Changes what happens when you record buying and selling stock, and whether the cost of a sale is worked out at the time or at the end of the period.',
+    defaultValue: 'PERPETUAL',
+    validate: oneOf('The stock-tracking setting', ['PERPETUAL', 'PERIODIC']),
+    options: [
+      {
+        value: 'PERPETUAL',
+        label: 'Keep a running count',
+        help: 'You always know what you hold and what each sale cost you, because every purchase and every sale updates it. It takes more effort to keep up, and it is the only way to measure stock that goes missing.',
+      },
+      {
+        value: 'PERIODIC',
+        label: 'Count the shelves now and then',
+        help: 'Less to keep up with day to day. Between counts you do not know what you hold, and anything lost or stolen is silently treated as sold.',
+      },
+    ],
+    inEffect: true,
+    readVia: 'getInventorySystem',
+  },
+  {
+    key: POLICY_KEYS.DEFAULT_COSTING_METHOD,
+    kind: 'CHOICE',
+    label: 'Which stock you count as sold first, for new items',
+    help: 'When you have bought the same item at different prices, this decides which of those prices your sales are charged at. It is a choice, not a fact, and it changes both your profit and what your remaining stock is worth.',
+    // ── This `effect` sentence is narrow on purpose ─────────────────────
+    //
+    // Each product is given a way of costing WHEN IT IS CREATED, and keeps
+    // it. Nothing already on the shelf reads this setting, so changing it
+    // cannot restate a recorded sale or a closed period — it changes what
+    // the next new item starts with. Saying anything broader here would be
+    // promising a retroactive effect the engine deliberately does not have,
+    // and `effect` is the field a founder trusts to tell them what moves.
+    effect:
+      'Changes which way of costing a new product starts with. Items you have already set up keep the way they were given, so nothing already recorded changes.',
+    defaultValue: 'FIFO',
+    validate: oneOf('The costing setting', ['FIFO', 'LIFO', 'WEIGHTED_AVERAGE', 'SPECIFIC']),
+    options: [
+      {
+        value: 'FIFO',
+        label: 'Oldest stock goes first',
+        help: 'What you bought earliest is treated as sold earliest. The stock left over is valued at your most recent prices, which is usually closest to what it would cost to replace.',
+      },
+      {
+        value: 'LIFO',
+        label: 'Newest stock goes first',
+        help: 'What you bought most recently is treated as sold first. When prices are rising this makes your sales look more expensive and your profit smaller.',
+        caution:
+          'Most of the world, including Bangladesh, does not accept this method for published accounts. It is offered so you can see what it would do to your figures. If an outside accountant or a bank will read these books, choose one of the others.',
+      },
+      {
+        value: 'WEIGHTED_AVERAGE',
+        label: 'Average what you paid',
+        help: 'Every unit costs the average of everything you have paid, recalculated each time you buy more. Simplest to explain and the least affected by which order things happened in.',
+      },
+      {
+        value: 'SPECIFIC',
+        label: 'Each item at its own cost',
+        help: 'Every unit is tracked individually and costs exactly what that unit cost. Only possible for items you can tell apart one by one, such as anything with a serial number.',
+      },
+    ],
+    inEffect: true,
+    readVia: 'getDefaultCostingMethod',
   },
   {
     key: POLICY_KEYS.EXPENSE_RECEIPT_THRESHOLD,

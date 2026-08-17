@@ -81,6 +81,7 @@ describe.runIf(dbAvailable)('Invoice issue — per-line revenue accounts', () =>
         dealId: deal.id,
         revenueAccountCode: project.code, // the invoice-level default
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Test: exempt so the arithmetic stays about the split',
         createdByFounderId: f.all[0]!.id,
         lines: [
@@ -135,6 +136,7 @@ describe.runIf(dbAvailable)('Invoice issue — per-line revenue accounts', () =>
         dealId: deal.id,
         revenueAccountCode: project.code,
         vatExempt: true,
+        taxAmount: '0.00',
         vatExemptReason: 'Test',
         createdByFounderId: f.all[0]!.id,
         lines: [

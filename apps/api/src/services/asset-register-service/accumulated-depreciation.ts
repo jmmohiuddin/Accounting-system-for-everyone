@@ -1,12 +1,10 @@
 import { Prisma } from '@prisma/client';
-import type { Account } from '@prisma/client';
-import { AccountRoleNotBoundError } from '../account-resolver/account-resolver.service.js';
-import type { AccountResolver } from '../account-resolver/types.js';
 import type { JournalLineRepository } from '../../repositories/journal-line-repository/types.js';
 
 /** The `sourceType` value that stamps a journal entry as belonging to one
- * asset (FR-46). Spelled once here so a future depreciation engine and this
- * reader can never drift apart on the string. */
+ * asset (FR-46). Spelled once here so the depreciation engine and this
+ * reader can never drift apart on the string — `depreciation.service.ts`
+ * imports it rather than respelling it. */
 export const ASSET_SOURCE_TYPE = 'ASSET';
 
 /**
@@ -16,27 +14,31 @@ export const ASSET_SOURCE_TYPE = 'ASSET';
  * ── Why this module exists at all ───────────────────────────────────────
  *
  * Disposal must derive gain or loss from BOOK VALUE (cost less accumulated
- * depreciation), not from original cost. Measuring against cost is only
- * correct while accumulated depreciation is zero — which it is today, and
- * which is exactly what made the old `proceeds.minus(asset.cost)` dangerous
- * rather than obviously broken: it produced right numbers now and would
- * have produced silently wrong ones on every disposal the moment
- * depreciation landed, with nothing failing.
+ * depreciation), not from original cost. Measuring against cost was only
+ * correct while accumulated depreciation was zero — which it was for the
+ * whole life of the register before M12, and which is exactly what made
+ * the old `proceeds.minus(asset.cost)` dangerous rather than obviously
+ * broken: it produced right numbers then and would have produced silently
+ * wrong ones on every disposal the moment depreciation landed, with
+ * nothing failing.
  *
- * So `disposeAsset` reads the figure from here. There is exactly one
- * source, and it is this function.
+ * **Depreciation has now landed.** This is no longer a precaution against
+ * a future module; it is the live path, and every figure it returns is a
+ * real number that a real gain or loss is computed from.
  *
  * ── Why it reads the ledger and not a column ────────────────────────────
  *
- * There is no `DepreciationSchedule` model and no `accumulatedDepreciation`
- * field, and inventing one would be a denormalised second source of truth.
- * The ledger is the authority. Accumulated depreciation lives in the ledger
- * as the credit balance of the account bound to the
- * `ACCUMULATED_DEPRECIATION` role — a contra-asset, so credit-normal, so
- * `credit - debit` (a disposal DEBITS it back out).
+ * `DepreciationSchedule` now exists, and it carries an
+ * `accumulatedDepreciation` column — and this function still does not read
+ * it, deliberately. The schedule is a PLAN. Its accumulated column is what
+ * WILL have been depreciated by the end of a period, whether or not that
+ * period has posted. Disposal must measure against what actually HAS
+ * posted, and the two differ by every SCHEDULED row in between.
  *
- * Resolved BY ROLE, never by code (R-11/TR-COA-01). No account code is
- * spelled anywhere in this file.
+ * The ledger is the authority (A2). Accumulated depreciation lives there
+ * as the credit balance of the asset's accumulated account — a
+ * contra-asset, so credit-normal, so `credit - debit` (a disposal DEBITS
+ * it back out).
  *
  * ── Why the balance engine cannot answer this ───────────────────────────
  *
@@ -47,132 +49,91 @@ export const ASSET_SOURCE_TYPE = 'ASSET';
  * would be a worse error than the one this replaces — it would wipe the
  * whole company's accumulated depreciation against one laptop.
  *
- * The per-asset dimension the ledger DOES already carry is the entry's own
- * origin stamp: `sourceType` / `sourceId` (FR-46, "every entry states its
+ * The per-asset dimension the ledger DOES carry is the entry's own origin
+ * stamp: `sourceType` / `sourceId` (FR-46, "every entry states its
  * origin"). So the attribution is done by filtering journal lines on that
- * account down to entries stamped with THIS asset — which is a real ledger
- * derivation, not a field, and needs no schema change.
+ * account down to entries stamped with THIS asset — a real ledger
+ * derivation, not a field.
  *
- * ── THE CONTRACT A FUTURE DEPRECIATION ENGINE MUST HONOUR ───────────────
+ * ── THE CONTRACT THE DEPRECIATION ENGINE HONOURS ────────────────────────
  *
- * When periodic depreciation is built (AS-03/AS-04, currently deferred),
- * every depreciation entry MUST be posted with:
+ * Every depreciation entry is posted with:
  *
  *     sourceType: 'ASSET'
  *     sourceId:   <the depreciating asset's id>
  *
- * FR-46 requires an origin stamp on every entry regardless, so this asks
- * for nothing extra — it only pins WHICH values. An engine that posts
- * depreciation without them will leave this function returning zero and
- * disposal will once again measure against cost. If you are here because
- * you are building that engine: this paragraph is the thing you must not
- * skip, and `accumulated-depreciation.test.ts` is where to prove you did
- * not.
- *
- * The two spec clauses that make this concrete, so that engine's author has
- * one place to read rather than a convention to infer:
- *
- *   TR-DEP-03 — disposal computes gain or loss as `proceeds − netBookValue`
- *     and builds the entry as: debit cash for proceeds, DEBIT ACCUMULATED
- *     DEPRECIATION FOR ITS FULL BALANCE, credit the asset at full cost, and
- *     credit gain or debit loss for the balancing amount. `disposeAsset`
- *     implements exactly that shape. "Its full balance" is what this
- *     function returns, which is why the number must be per-asset and
- *     complete rather than approximate.
+ * `depreciation.service.ts` does exactly that, importing
+ * `ASSET_SOURCE_TYPE` from here so the two strings are one string. An
+ * engine that posted without them would leave this function returning zero
+ * and disposal would once again measure against cost.
+ * `accumulated-depreciation.test.ts` is where that is proved.
  *
  *   TR-DEP-01 — accumulated depreciation may never exceed depreciable cost
- *     (`cost − salvageValue`), verified as invariant INV-13. That ceiling
- *     belongs to the DEPRECIATION engine as it posts, NOT to this reader.
- *     This function reports what the ledger holds; a balance above the
- *     ceiling is a posting bug that INV-13 must catch at source, and
- *     silently clamping it here would hide the very defect INV-13 exists to
- *     surface. So nothing here clamps. (`Asset` has no `salvageValue`
- *     column today, so the ceiling is not even computable from this
- *     codebase yet — another reason it belongs to whichever change
- *     introduces that field.)
+ *     (`cost − salvageValue`), verified as invariant INV-13
+ *     (`depreciation-service/inv-13.ts`). That ceiling belongs to the
+ *     DEPRECIATION engine as it posts, NOT to this reader. This function
+ *     reports what the ledger holds; a balance above the ceiling is a
+ *     posting bug that INV-13 must surface, and silently clamping it here
+ *     would hide the very defect INV-13 exists to find. So nothing here
+ *     clamps.
  *
- * ── Why the DISPOSAL entry is deliberately NOT stamped ──────────────────
+ * ── Why the ACCOUNT is passed in rather than resolved by role ───────────
  *
- * The disposal debits this account back out, so stamping it would look
- * symmetrical. It is not done, because `sourceType`/`sourceId` is ALSO
- * TR-TXN-04's "these entries belong to one action, reverse them together"
- * grouping key. Sharing the stamp would put an asset's twelve monthly
- * depreciation entries and its disposal into one reversal group, so
- * reversing a mistaken disposal could sweep away a year of correct
- * depreciation. Disposal happens at most once per asset (guarded in
- * `disposeAsset`) and is read from `Asset.disposalJournalEntryId`, so it
- * needs no stamp to be found.
+ * This used to resolve the `ACCUMULATED_DEPRECIATION` role itself, and
+ * short-circuit to zero when no account held it. That was right when
+ * depreciation did not exist and every asset was tangible. It is wrong
+ * now, in a way that would have been silent: an INTANGIBLE asset's
+ * depreciation is credited to ACCUMULATED_AMORTIZATION, so resolving
+ * ACCUMULATED_DEPRECIATION for a patent would find an account with no
+ * lines against that asset, return zero, and compute the disposal of an
+ * amortized intangible against its full original cost — the exact defect
+ * (AUD-07) this module was written to close, reintroduced for one class of
+ * asset.
  *
- * ── Why it is zero today ────────────────────────────────────────────────
+ * The account is therefore taken from the ASSET ROW, where it was pinned
+ * by role at acquisition. That is necessarily the same account the
+ * depreciation credited, because the posting path reads the same column.
  *
- * Two independent reasons, either one sufficient:
- *   1. Nothing in this codebase posts depreciation. No entry has ever
- *      credited the account, so its balance is zero by construction.
- *   2. `prisma/seed.ts` binds no account to `ACCUMULATED_DEPRECIATION` at
- *      all (it seeds `DEPRECIATION_EXPENSE` only), so on today's chart the
- *      role does not even resolve.
+ * ── The short-circuit is GONE, not merely unused ───────────────────────
  *
- * Case 2 is handled by returning zero rather than throwing: a chart with no
- * accumulated-depreciation account cannot possibly have recorded any
- * accumulated depreciation, so zero is the correct answer, not a fallback.
- * `ACCUMULATED_DEPRECIATION` is deliberately NOT added to
- * `REQUIRED_ACCOUNT_ROLES` for the same reason — disposal must keep working
- * on a chart that has never needed the account, exactly as the GAIN/LOSS
- * roles are resolved only on the branch that actually needs them.
+ * Passing the account in removes the resolver from this function's
+ * dependencies entirely, and with it the `try/catch` that turned
+ * `AccountRoleNotBoundError` into zero. That branch is deleted, and so is
+ * the test that pinned it — this file no longer has a way to answer "zero"
+ * for any reason except that the ledger genuinely holds nothing.
+ *
+ * Two independent facts make the deletion safe, and both are new:
+ *
+ *   1. `accumulatedAccountId` is a NOT NULL foreign key. An Asset row
+ *      cannot exist without naming a real account, so there is no longer a
+ *      state in which the account cannot be found.
+ *   2. All five depreciation roles moved from `DELIBERATELY_UNBOUND_ROLES`
+ *      into `REQUIRED_ACCOUNT_ROLES` in the same change. **A chart missing
+ *      any one of them now fails at BOOT** (TR-COA-02), so "the role is
+ *      unbound" is no longer a state a RUNNING system reaches at all — it
+ *      is a startup failure with a named role, which is where it belongs.
+ *      Discovering it here, on one founder's disposal, was only ever the
+ *      right answer while the account was optional.
+ *
+ * What the reader still handles honestly is the case that remains real: an
+ * account that exists and has no lines against this asset. That returns
+ * zero because zero is true — a brand-new asset, one on method NONE, one
+ * whose first period has not posted yet — and never because a lookup
+ * failed.
  */
 export async function accumulatedDepreciationFor(
   assetId: string,
-  resolver: AccountResolver,
+  accumulatedAccountId: string,
   journalLines: JournalLineRepository,
 ): Promise<Prisma.Decimal> {
-  const account = await findAccumulatedDepreciationAccount(resolver);
-
-  // A chart with no accumulated-depreciation account cannot have recorded
-  // any accumulated depreciation. Zero is therefore the correct ANSWER
-  // here, not a fallback and not an error swallowed on the way past — and
-  // it is written as its own branch, with its own test
-  // ("is zero when no account carries the ACCUMULATED_DEPRECIATION role"),
-  // precisely because a silent zero is otherwise indistinguishable from a
-  // resolver bug.
-  if (account === null) {
-    return new Prisma.Decimal(0);
-  }
-
   const { debit, credit } = await journalLines.aggregateDebitCredit({
-    accountId: account.id,
+    accountId: accumulatedAccountId,
     journalEntry: { sourceType: ASSET_SOURCE_TYPE, sourceId: assetId },
   });
 
   // Contra-asset: credit-normal, so `credit - debit` — the same convention
   // BalanceEngine applies to every credit-normal account. Depreciation only
-  // ever credits it, so the subtraction is a no-op today; it is written the
-  // correct way round rather than as a bare `credit` so that a correcting
-  // or reversing entry against this asset nets out properly when one exists.
+  // ever credits it, so the subtraction matters exactly when a correcting
+  // or reversing entry against this asset has to net out.
   return credit.minus(debit);
-}
-
-/**
- * `resolver.resolve` throws when a role is unbound, which is right for
- * every caller that structurally depends on its account. This one does not:
- * "unbound" is a meaningful, expected state here (today's seed binds
- * `DEPRECIATION_EXPENSE` and no accumulated-depreciation account at all),
- * so it is turned into `null` and answered by an explicit branch above.
- *
- * The narrowness matters. ONLY `AccountRoleNotBoundError` becomes `null`.
- * Anything else — a database outage, a scope mismatch — is a real failure,
- * and reading it as "therefore zero depreciation" would post a silently
- * wrong gain or loss on a real disposal: exactly the class of defect this
- * whole module exists to remove.
- */
-async function findAccumulatedDepreciationAccount(
-  resolver: AccountResolver,
-): Promise<Account | null> {
-  try {
-    return await resolver.resolve('ACCUMULATED_DEPRECIATION');
-  } catch (error) {
-    if (error instanceof AccountRoleNotBoundError) {
-      return null;
-    }
-    throw error;
-  }
 }

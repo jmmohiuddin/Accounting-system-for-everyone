@@ -83,6 +83,11 @@ export interface ReportGeneratedPayload {
     | 'income-statement'
     | 'statement-of-retained-earnings'
     | 'financial-statements'
+    // FR-154 — the fourth primary statement, both presentations at once. Its
+    // own member for the same reason `basis-comparison` below is: somebody
+    // running it went looking for why the profit and the bank balance
+    // disagree, which is a different question from any of the three above.
+    | 'cash-flow-statement'
     // FR-156 — the same period on the cash basis and the accrual basis, side
     // by side. Its own member rather than a second `income-statement`: it
     // produces no figure the Income Statement does not, but somebody running
@@ -99,6 +104,34 @@ export interface ReportGeneratedPayload {
     // both are a read of the whole book, which is worth recording.
     | 'accountant-pack'
     | 'data-export';
+}
+
+/**
+ * FR-200 / PRD §33: "Every import is reversible as a unit, and is recorded
+ * in the audit trail as ONE event with its row count and source file
+ * checksum."
+ *
+ * One event for the whole file, never one per row — an import of four
+ * hundred transactions is one thing a person did, and four hundred audit
+ * rows would bury it. The checksum ties the event to the exact bytes, long
+ * after the file itself is gone from the founder's laptop.
+ *
+ * `importRunId` is the same id stamped on every journal entry the import
+ * posted, as `sourceId` beside `sourceType: 'IMPORT'` — so the entries this
+ * event is about can be found, and reversed together, from the event alone
+ * (TR-TXN-04, the mechanism `JournalEntry.sourceType`'s own comment
+ * describes).
+ */
+export interface ImportCommittedPayload {
+  importRunId: string;
+  kind: string;
+  fileName: string;
+  /** SHA-256 of the uploaded file's bytes. */
+  contentHash: string;
+  rowCount: number;
+  createdCount: number;
+  journalEntryCount: number;
+  importedByFounderId: string;
 }
 
 export interface TagCreatedPayload {
@@ -519,6 +552,7 @@ export interface EventPayloadMap {
   'dashboard.changed': DashboardChangedPayload;
   'timeline.changed': TimelineChangedPayload;
   'report.generated': ReportGeneratedPayload;
+  'import.committed': ImportCommittedPayload;
   'tag.created': TagCreatedPayload;
   'tag.renamed': TagRenamedPayload;
   'tag.archived': TagArchivedPayload;

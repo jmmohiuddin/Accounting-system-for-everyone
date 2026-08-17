@@ -30,13 +30,12 @@ import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import { formatTaka } from '../shared/error-copy.js';
-// FR-210, PARTIALLY: the rate is no longer declared inside the calculation
-// module — it comes from deployment config. This import is precisely the
-// part FR-210 still wants gone, the core reaching OUT for a rate instead of
-// being handed one. The full fix (FR-211/FR-213) is the M22 tax module
-// handing `createInvoice` a tax AMOUNT; src/config/tax-policy.ts states
-// that remaining step exactly.
-import { salesTaxRate } from '../../config/tax-policy.js';
+// FR-210 IS NOW CLOSED HERE. There is deliberately no tax import in this
+// file: no rate, no module, not even the module's interface. `createInvoice`
+// is HANDED a tax amount (`CreateInvoiceInput.taxAmount`) and stores it.
+// The import that used to sit here — `salesTaxRate` from
+// `config/tax-policy.ts` — is gone along with the file, which existed only
+// to hold the rate until M22 could take it.
 import {
   CREDIT_NOTE_ACCOUNT_ROLE,
   CREDIT_NOTE_ENTRY_TYPE,
@@ -44,12 +43,7 @@ import {
   buildInvoiceIssueLines,
   buildReceiptSettlementLines,
 } from './accrual-posting.js';
-import {
-  buildAgingBuckets,
-  computeDueDate,
-  computeSubtotal,
-  computeVatAmount,
-} from './due-calculation.js';
+import { buildAgingBuckets, computeDueDate, computeSubtotal } from './due-calculation.js';
 import { computeInvoiceSettlement } from './settlement.js';
 import type {
   ClientActivityItem,
@@ -260,18 +254,28 @@ export class ClientDueServiceImpl implements ClientDueService {
     // line produced before the column existed.
     const dueDate = computeDueDate(issueDate, client.paymentTermDays);
     const subtotal = computeSubtotal(input.lines);
-    // THE M22 SEAM. When the tax module lands (FR-211/FR-213) it supplies a
-    // tax AMOUNT, and this single assignment becomes
-    // `const vatAmount = <the module's amount>`. Nothing downstream moves:
-    // buildInvoiceIssueLines takes the amount already, Invoice.vatAmount
-    // stores it already, and no posting rule changes. Keeping the whole
-    // rate-to-amount step on one right-hand side is what makes that a
-    // one-line displacement instead of a restructuring, and is the only
-    // reason the call is shaped this way.
+    // THE M22 SEAM, NOW CLOSED (FR-210/FR-211/FR-213). The tax module
+    // computed this amount and the caller handed it in; this service does
+    // not know a rate, does not know what "VAT" is, and does not branch on
+    // `vatExempt` to compute — an exempt supply simply arrives as 0.00.
     //
-    // Same 5% and the same posted amounts as before this refactor — only the
-    // source of the number moved (proved in tax-rate-boundary.test.ts).
-    const vatAmount = computeVatAmount(subtotal, input.vatExempt, salesTaxRate());
+    // `vatExempt`/`vatExemptReason` are still stored, because BR-15 requires
+    // the reason to be ON RECORD. Storing a founder's declaration and
+    // computing from it are different things, and only the second one was
+    // ever a jurisdiction rule.
+    //
+    // The prediction the old comment made held exactly: nothing downstream
+    // moved. `buildInvoiceIssueLines` took the amount already,
+    // `Invoice.vatAmount` stored it already, and no posting rule changed.
+    const vatAmount = new Prisma.Decimal(input.taxAmount);
+    // The one check the core keeps, and it is not a tax rule: a negative
+    // tax would credit TAX_PAYABLE the wrong way and still balance, so it
+    // must be impossible to post rather than merely unlikely. What the
+    // amount SHOULD be is the module's business; that it is a well-formed
+    // amount at all is this gateway's.
+    if (vatAmount.isNegative()) {
+      throw new ValidationError('An invoice tax amount cannot be negative');
+    }
 
     // Both by ROLE, never by code (R-11/TR-COA-01). TAX_PAYABLE is
     // resolved only when there is actually VAT to split off, so a business

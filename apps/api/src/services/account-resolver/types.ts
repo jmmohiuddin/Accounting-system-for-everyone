@@ -33,6 +33,24 @@ export interface AccountResolver {
    */
   resolveForOwner(role: AccountRole, founderId: string): Promise<Account>;
 
+  /**
+   * Resolve a business-wide role, or `null` when nothing carries it.
+   *
+   * The deliberate exception to the paragraph above, and it needs a reason
+   * every time it is used, because "returns null" is exactly what that
+   * paragraph rejects. The one shape that qualifies: a READ that is
+   * summing a role's balance, where an unbound role and a zero balance are
+   * the same true statement. The periodic COGS worksheet reads
+   * PURCHASE_RETURNS this way — a business with no purchase-returns
+   * account has recorded no purchase returns, so 0.00 is the honest term
+   * to show, and throwing would refuse to produce a worksheet over an
+   * absence that means zero.
+   *
+   * Never acceptable on a WRITE. A posting with nowhere to land is the
+   * integrity failure `resolve` exists to make impossible.
+   */
+  tryResolve(role: AccountRole): Promise<Account | null>;
+
   /** Resolve several roles in one pass. Reports every missing role at once
    * rather than failing on the first — a half-configured chart should be
    * fixed in one edit, not discovered one exception at a time. */

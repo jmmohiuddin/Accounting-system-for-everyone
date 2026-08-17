@@ -54,6 +54,10 @@ class MisresolvingCloseUnitOfWork implements CloseUnitOfWork {
       const swapped: AccountResolver = {
         resolve: (role: AccountRole): Promise<Account> =>
           real.resolve(role === 'RETAINED_EARNINGS' ? 'INCOME_SUMMARY' : role),
+        // Passed straight through: this wrapper's whole purpose is to
+        // misresolve ONE role on `resolve`, and softening a different method
+        // would change what the test proves.
+        tryResolve: (role: AccountRole): Promise<Account | null> => real.tryResolve(role),
         resolveForOwner: (role: AccountRole, founderId: string): Promise<Account> =>
           real.resolveForOwner(role, founderId),
         resolveMany: (roles: AccountRole[]): Promise<Map<AccountRole, Account>> =>
