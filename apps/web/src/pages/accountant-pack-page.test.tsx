@@ -2,24 +2,50 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccountantPackDto, PackDocumentDto, PackMemberDto } from '@nfos/shared';
 import { ModeProvider, describeTier1Violations, findTier1Violations, type Mode } from '@/mode';
 import { installLocalStorageStub } from '@/mode/test-local-storage.js';
-import { AccountantPackPage, packToCombinedCsv } from './accountant-pack-page.js';
+import { AccountantPackPage } from './accountant-pack-page.js';
 
 installLocalStorageStub();
 
-const { getAccountantPackMock, getDataExportMock, downloadCsvMock } = vi.hoisted(() => ({
-  getAccountantPackMock: vi.fn(),
-  getDataExportMock: vi.fn(),
-  downloadCsvMock: vi.fn(),
-}));
+/**
+ * jsdom implements no object URLs, and FR-204's data export creates one to
+ * hand the file to the browser. Without this stub that download rejects
+ * after its test has already finished: every test still reports as passing
+ * and the RUN still exits non-zero, which is the kind of red that gets
+ * ignored until it is hiding a real failure.
+ */
+beforeAll(() => {
+  Object.defineProperty(URL, 'createObjectURL', {
+    value: vi.fn(() => 'blob:stub'),
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    value: vi.fn(),
+    writable: true,
+    configurable: true,
+  });
+});
+
+const { getAccountantPackMock, getDataExportMock, downloadArchiveMock, downloadCsvMock } =
+  vi.hoisted(() => ({
+    getAccountantPackMock: vi.fn(),
+    getDataExportMock: vi.fn(),
+    downloadArchiveMock: vi.fn(),
+    downloadCsvMock: vi.fn(),
+  }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    exportsApi: { getAccountantPack: getAccountantPackMock, getDataExport: getDataExportMock },
+    exportsApi: {
+      getAccountantPack: getAccountantPackMock,
+      getDataExport: getDataExportMock,
+      downloadAccountantPackArchive: downloadArchiveMock,
+    },
   };
 });
 vi.mock('@/lib/csv-export.js', async () => {
@@ -193,19 +219,49 @@ describe('AccountantPackPage (FR-203)', () => {
     expect(rows).toEqual([['Line', '1100', 'Cash at Bank', '7850.00', '0.00']]);
   });
 
-  it('saves the whole pack as ONE file, manifest included', async () => {
+  /**
+   * FR-203's "one download". The archive is written and streamed by the
+   * server — this screen asks for it and nothing more, which is why there
+   * is no client-side assembly left to test here.
+   */
+  it('asks the server for the whole pack as ONE archive', async () => {
     getAccountantPackMock.mockResolvedValue(pack());
+    downloadArchiveMock.mockResolvedValue(undefined);
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Adjusted Trial Balance')).toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: /Download the whole pack/ }));
 
-    const [filename, headers, rows] = downloadCsvMock.mock.calls.at(-1)!;
-    expect(filename).toBe('accountant-pack-2026-09-01-to-2026-09-30.csv');
-    expect(headers[0]).toBe('Document');
-    const text = JSON.stringify(rows);
-    expect(text).toContain('What is in this pack');
-    expect(text).toContain('Adjusted Trial Balance');
+    // Both the period and the filename come from the PACK's own manifest,
+    // never from the date inputs: while a new period is being typed the two
+    // disagree, and a file named for a period it does not contain is worse
+    // than one with an awkward name.
+    expect(downloadArchiveMock).toHaveBeenCalledWith(
+      { startDate: '2026-09-01', endDate: '2026-09-30' },
+      'accountant-pack-2026-09-01-to-2026-09-30.zip',
+    );
+    // Nothing was assembled on this side.
+    expect(downloadCsvMock).not.toHaveBeenCalled();
+  });
+
+  it('says so when the archive could not be produced, rather than saving half a zip', async () => {
+    getAccountantPackMock.mockResolvedValue(pack());
+    const { ApiError } = await import('@/api');
+    downloadArchiveMock.mockRejectedValue(
+      new ApiError({ error: { code: 'INTERNAL_ERROR', message: 'Boom', requestId: 'r1' } }, 500),
+    );
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Adjusted Trial Balance')).toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: /Download the whole pack/ }));
+
+    // A truncated zip opens as a corrupt file rather than as an error, so a
+    // failure has to be said out loud.
+    await waitFor(() =>
+      expect(
+        screen.getByText('That did not work. Nothing was downloaded — try again.'),
+      ).toBeInTheDocument(),
+    );
   });
 
   it('carries the tie-outs the statements assert about each other', async () => {
@@ -304,66 +360,5 @@ describe('AccountantPackPage in Simple mode', () => {
     await screen.findByText('This one is written for bookkeepers');
     const violations = findTier1Violations(container);
     expect(violations, describeTier1Violations(violations)).toEqual([]);
-  });
-});
-
-describe('packToCombinedCsv', () => {
-  it('puts every document into one rectangular file, tagged by document', () => {
-    const { headers, rows } = packToCombinedCsv(pack());
-
-    expect(headers[0]).toBe('Document');
-    expect(headers[1]).toBe('Row');
-    // Every row is exactly as wide as the header: a short row in a CSV
-    // silently shifts every value after it into the wrong column.
-    for (const row of rows) {
-      expect(row).toHaveLength(headers.length);
-    }
-    expect(new Set(rows.map((row) => row[0]))).toEqual(
-      new Set(['What is in this pack', 'Adjusted Trial Balance']),
-    );
-  });
-
-  /**
-   * The documents genuinely have different columns. A single union header
-   * would put figures under headings they do not belong to, so each block
-   * restates its own column names instead.
-   */
-  it('restates each document’s own column names as a HEADER row', () => {
-    const { rows } = packToCombinedCsv(pack());
-    const header = rows.find((row) => row[0] === 'Adjusted Trial Balance' && row[1] === 'HEADER')!;
-    expect(header.slice(1)).toEqual(['HEADER', 'Code', 'Account', 'Debit', 'Credit']);
-  });
-
-  it('pads a narrower document rather than truncating a wider one', () => {
-    const wide = document({
-      id: 'general-ledger',
-      title: 'General Ledger',
-      filename: 'general-ledger.csv',
-      headers: ['Row', 'A', 'B', 'C', 'D', 'E', 'F'],
-      rows: [['Line', '1', '2', '3', '4', '5', '6']],
-    });
-    const combined = packToCombinedCsv({ ...pack(), documents: [document(), wide] });
-
-    expect(combined.headers).toHaveLength(8);
-    const narrow = combined.rows.find(
-      (row) => row[0] === 'Adjusted Trial Balance' && row[1] === 'Line',
-    )!;
-    expect(narrow).toEqual([
-      'Adjusted Trial Balance',
-      'Line',
-      '1100',
-      'Cash at Bank',
-      '7850.00',
-      '0.00',
-      '',
-      '',
-    ]);
-    const widest = combined.rows.find((row) => row[0] === 'General Ledger' && row[1] === 'Line')!;
-    expect(widest).toEqual(['General Ledger', 'Line', '1', '2', '3', '4', '5', '6']);
-  });
-
-  it('keeps the manifest first, so the pack is met before a figure is', () => {
-    const { rows } = packToCombinedCsv(pack());
-    expect(rows[0]![0]).toBe('What is in this pack');
   });
 });

@@ -3,6 +3,11 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { toAccountantPackDto, toDataExportDto } from '../api-contracts/export.js';
 import { exportService } from '../services/export-service/export.service.js';
+import {
+  ARCHIVE_CONTENT_TYPE,
+  archiveFilename,
+  streamPackArchive,
+} from '../services/export-service/pack-archive.js';
 import { AccountantPackDtoSchema, DataExportDtoSchema } from './shared-schemas.js';
 
 const DateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Expected YYYY-MM-DD');
@@ -42,9 +47,10 @@ export default async function exportRoutes(app: FastifyInstance) {
           '(the report failed while this pack was assembled, with the failure quoted) — so the ' +
           'pack can never quietly ship fewer documents than it claims, and never ships an ' +
           'empty schedule for an engine that does not exist. ' +
-          'Documents are returned as headers and rows rather than as files: a client writes ' +
-          'them with the CSV writer it already has, and an archive or PDF step can be added ' +
-          'later without re-assembling anything.',
+          'Documents are returned as headers and rows rather than as files, so a screen can ' +
+          'render the manifest and save any single document with the CSV writer it already ' +
+          'has. For the whole pack as one file, see the archive endpoint below — it is ' +
+          'assembled from exactly this object.',
         security: [{ bearerAuth: [] }],
         querystring: z.object({ startDate: DateOnly, endDate: DateOnly }),
         response: { 200: AccountantPackDtoSchema },
@@ -57,6 +63,70 @@ export default async function exportRoutes(app: FastifyInstance) {
           endDate: endOfUtcDay(request.query.endDate),
         }),
       ),
+  );
+
+  /**
+   * The same pack, as ONE file — FR-203's "one download", literally.
+   *
+   * The body is bytes, so there is no response schema: declaring one would
+   * hand the archive to a JSON serializer. The route computes nothing of
+   * its own either; it asks for the pack the endpoint above returns and
+   * hands it to the packaging step.
+   *
+   * The pack is assembled BEFORE a byte is sent, which is what lets a bad
+   * period still fail as a clean 400 rather than as a truncated download.
+   * Once the stream starts, no status code is available any more.
+   */
+  r.get(
+    '/exports/accountant-pack/archive',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['exports'],
+        summary: 'The Accountant Pack for a period, as one zip file (FR-203)',
+        description:
+          'A zip containing every INCLUDED document under its own filename — balance-sheet.csv, ' +
+          'general-ledger.csv, and so on — rather than one combined sheet, because that is what ' +
+          'an accountant asks for. ' +
+          'The manifest travels INSIDE the archive as manifest.csv, so the account the pack ' +
+          'gives of itself reaches whoever opens the files rather than only whoever called the ' +
+          'API: what it contains, what is deliberately absent and why, and what could not be ' +
+          'produced. READ-ME-FIRST.txt states the same thing in prose. ' +
+          'Every caveat also travels beside the file it is about as <name>.caveats.txt — a zip ' +
+          'is opened one file at a time, and the AR/AP aging in particular is dated at the ' +
+          'moment the pack was produced rather than at the period end, which is the difference ' +
+          'between a correct reading and a wrong one. ' +
+          'The archive is streamed as it is built and carries no Content-Length: its compressed ' +
+          'size is not known until the last byte.',
+        security: [{ bearerAuth: [] }],
+        querystring: z.object({ startDate: DateOnly, endDate: DateOnly }),
+      },
+    },
+    async (request, reply) => {
+      const pack = await exportService.getAccountantPack({
+        startDate: startOfUtcDay(request.query.startDate),
+        endDate: endOfUtcDay(request.query.endDate),
+      });
+
+      const archive = streamPackArchive(pack);
+      // A truncated zip opens as a corrupt file rather than as an error, so
+      // the failure has to reach the log even though it can no longer reach
+      // the client.
+      archive.on('error', (error) => {
+        request.log.error({ err: error }, 'The Accountant Pack archive failed while streaming');
+      });
+
+      return (
+        reply
+          .header('Content-Type', ARCHIVE_CONTENT_TYPE)
+          .header('Content-Disposition', `attachment; filename="${archiveFilename(pack.manifest)}"`)
+          // A pack is a pure function of the books at the moment it was
+          // produced; a cached copy would be a statement about a different
+          // moment than its own manifest claims.
+          .header('Cache-Control', 'no-store')
+          .send(archive)
+      );
+    },
   );
 
   r.get(

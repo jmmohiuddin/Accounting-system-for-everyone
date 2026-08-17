@@ -1286,7 +1286,9 @@ model Client {
 
   /// FR-70 — payment terms, in days from an invoice's issue date. Default
   /// 15 for the reason recorded on Vendor.paymentTermDays: it is what BR-10
-  /// has always done, and this column governs rows that already exist.
+  /// has always produced, so new invoices keep behaving as existing ones
+  /// do. It does NOT re-date anything already raised — nothing could, since
+  /// `invoices.due_date` is stored once and never recomputed.
   paymentTermDays Int @default(15) @map("payment_term_days")
 
   /// FR-70 — credit limit. NULL means NO LIMIT (see Vendor.creditLimit).
@@ -1696,13 +1698,19 @@ model Vendor {
 
   /// FR-70/FR-80 — payment terms, in days from the document date.
   ///
-  /// Default 15, not 30. Net 30 is the commoner commercial default and the
-  /// PRD's own illustration, but this column also decides what happens to
-  /// rows that already exist, and BR-10 has issued every invoice at issue +
-  /// 15 since the beginning. Ratified 2026-08-17: 15 preserves today's
-  /// behaviour, so no aging bucket moves and nothing currently overdue
-  /// silently stops being overdue. A business that wants Net 30 sets it;
-  /// nothing is re-dated retrospectively.
+  /// Default 15, not 30 — ratified 2026-08-17.
+  ///
+  /// NOT because a different default would have disturbed existing data: it
+  /// could not have. `invoices.due_date` is stored and never recomputed, so
+  /// no choice here can move an invoice already raised. (That WAS the first
+  /// reason given for 15, and it was wrong; the migration records the
+  /// correction so nobody reconstructs it.)
+  ///
+  /// The reason that holds is narrower: 15 is what BR-10 has always
+  /// produced, so NEW invoices go on behaving exactly as old ones do, and
+  /// terms change only when someone deliberately changes them — visibly,
+  /// on every invoice raised thereafter, rather than inherited from a
+  /// default nobody chose. Net 30 is a value to set, per party.
   paymentTermDays Int @default(15) @map("payment_term_days")
 
   /// FR-70/FR-80 — credit limit. NULL means NO LIMIT, which is why it is

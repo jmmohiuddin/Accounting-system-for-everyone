@@ -1,0 +1,431 @@
+import { describe, expect, it } from 'vitest';
+import { buildAccountantPack } from '../../../src/services/export-service/accountant-pack.js';
+import {
+  ARCHIVE_CONTENT_TYPE,
+  archiveFilename,
+  packArchiveEntries,
+  streamPackArchive,
+} from '../../../src/services/export-service/pack-archive.js';
+import type { AccountantPack } from '../../../src/services/export-service/types.js';
+import { PERIOD_END, PERIOD_START, packDeps, type FixtureOptions } from './pack-fixtures.js';
+import { readZipEntries, readZipEntryNames, readZipEntryText } from './zip-reader.js';
+
+/**
+ * FR-203's "one download" — the pack as a zip.
+ *
+ * ── What these tests are for ───────────────────────────────────────────
+ *
+ * The assembler's own suite proves WHAT is in a pack. This suite proves
+ * that all of it survives the packaging, which is a different failure and
+ * a quieter one: a zip that opens is not a zip that is complete, and a
+ * missing member looks from the outside exactly like a business with
+ * nothing to report.
+ *
+ * So every assertion below reads the produced BYTES back through
+ * `zip-reader.ts` — a central-directory walker that shares no code with
+ * `archiver` — rather than trusting the entry list we asked for. A test
+ * that checked the status code, or that re-read the archive with the
+ * library that wrote it, would prove nothing about either.
+ */
+
+const GENERATED_AT = new Date('2026-09-30T10:00:00.000Z');
+const PERIOD = { startDate: PERIOD_START, endDate: PERIOD_END };
+
+function build(options: FixtureOptions = {}): Promise<AccountantPack> {
+  return buildAccountantPack(packDeps(options), PERIOD, GENERATED_AT);
+}
+
+/** Streams the archive to completion and hands back the bytes a browser
+ * would have saved. */
+async function archiveOf(pack: AccountantPack): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of streamPackArchive(pack)) {
+    chunks.push(chunk as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * The entry list a complete pack must produce, in archive order.
+ *
+ * Written out by hand rather than derived from the pack, deliberately. A
+ * list computed from the same object the writer reads would agree with it
+ * however wrong both were; this one disagrees the moment a document stops
+ * being written or is written under a name an accountant is not expecting.
+ */
+const COMPLETE_PACK_ENTRIES = [
+  'READ-ME-FIRST.txt',
+  'manifest.csv',
+  'trial-balance-unadjusted.csv',
+  'trial-balance-adjusted.csv',
+  'general-ledger.csv',
+  'general-ledger.caveats.txt',
+  'balance-sheet.csv',
+  'income-statement.csv',
+  'retained-earnings.csv',
+  'ar-aging.csv',
+  'ar-aging.caveats.txt',
+  'ap-aging.csv',
+  'ap-aging.caveats.txt',
+  'adjusting-and-closing-entries.csv',
+  'adjusting-and-closing-entries.caveats.txt',
+  'verification-report.csv',
+];
+
+describe('The Accountant Pack as one archive (FR-203)', () => {
+  describe('what the archive actually contains', () => {
+    it('contains every expected entry, by name, read back out of the bytes', async () => {
+      const archive = await archiveOf(await build());
+      expect(readZipEntryNames(archive)).toEqual(COMPLETE_PACK_ENTRIES);
+    });
+
+    it('gives each document its own file rather than one combined sheet', async () => {
+      const archive = await archiveOf(await build());
+      // The whole point of the change. An accountant asks for
+      // balance-sheet.csv, not for row 412 of a sheet containing
+      // everything.
+      const balanceSheet = readZipEntryText(archive, 'balance-sheet.csv');
+      expect(balanceSheet.split('\r\n')[0]).toBe('Row,Section,Code,Account,Placement,Amount');
+      expect(balanceSheet).toContain('Total Assets');
+      // …and nothing else's rows.
+      expect(balanceSheet).not.toContain('Cash at Bank,7850.00');
+    });
+
+    it('writes no entry for a member that could not be produced', async () => {
+      const archive = await archiveOf(await build({ failing: ['verification'] }));
+      const names = readZipEntryNames(archive);
+
+      expect(names).not.toContain('verification-report.csv');
+      // Not silently, though: the fault is stated in both prose entries.
+      expect(readZipEntryText(archive, 'READ-ME-FIRST.txt')).toContain(
+        'WHAT COULD NOT BE PRODUCED',
+      );
+      expect(readZipEntryText(archive, 'READ-ME-FIRST.txt')).toContain('Verification blew up');
+      expect(readZipEntryText(archive, 'manifest.csv')).toContain('UNAVAILABLE');
+    });
+
+    it('writes every row of every document, none truncated by the packaging', async () => {
+      const pack = await build({ withAdjusting: true, withClosing: true });
+      const archive = await archiveOf(pack);
+
+      for (const document of pack.documents) {
+        const text = readZipEntryText(archive, document.filename);
+        // One header line plus one line per row. A packaging step that
+        // dropped a row would still produce a perfectly valid zip.
+        expect(text.trimEnd().split('\r\n'), document.filename).toHaveLength(
+          document.rows.length + 1,
+        );
+      }
+    });
+
+    it('escapes a cell containing a comma rather than splitting the row on it', async () => {
+      const archive = await archiveOf(await build());
+      const manifest = readZipEntryText(archive, 'manifest.csv');
+      // The absence reasons are long prose full of commas. A row that split
+      // on one would put a sentence fragment under the "Rows" heading.
+      expect(manifest).toContain('"');
+      for (const line of manifest.trimEnd().split('\r\n')) {
+        expect(countUnquotedCommas(line), line.slice(0, 60)).toBe(6);
+      }
+    });
+  });
+
+  describe('the manifest, inside the archive', () => {
+    it('travels as manifest.csv, unchanged from the pack the API returns', async () => {
+      const pack = await build();
+      const archive = await archiveOf(pack);
+      const manifest = pack.documents.find((document) => document.id === 'manifest')!;
+
+      const lines = readZipEntryText(archive, 'manifest.csv').trimEnd().split('\r\n');
+      expect(lines[0]).toBe(manifest.headers.join(','));
+      expect(lines).toHaveLength(manifest.rows.length + 1);
+    });
+
+    it('names what is deliberately absent, each with its reason', async () => {
+      const pack = await build();
+      const archive = await archiveOf(pack);
+      const readMe = readZipEntryText(archive, 'READ-ME-FIRST.txt');
+      const manifest = readZipEntryText(archive, 'manifest.csv');
+
+      expect(readMe).toContain('WHAT IS DELIBERATELY NOT IN THIS ARCHIVE');
+      for (const member of pack.manifest.members.filter((entry) => entry.status === 'ABSENT')) {
+        // The TITLE alone is not enough. A pack that listed three names
+        // with no reasons would leave the reader unable to tell a missing
+        // engine from a missing file.
+        expect(readMe, member.id).toContain(member.title);
+        expect(readMe, `${member.id} must carry its reason`).toContain(member.reason);
+        expect(manifest, `${member.id} in manifest.csv`).toContain(member.title);
+      }
+      expect(pack.manifest.members.filter((entry) => entry.status === 'ABSENT')).toHaveLength(3);
+    });
+
+    it('states the reason absence is named rather than shipped empty', async () => {
+      const readMe = readZipEntryText(await archiveOf(await build()), 'READ-ME-FIRST.txt');
+      expect(readMe).toContain(
+        'An empty schedule is not a neutral placeholder: it asserts that there is nothing to ' +
+          'report',
+      );
+    });
+
+    it('ships no file at all for an engine that does not exist', async () => {
+      const names = readZipEntryNames(await archiveOf(await build()));
+      for (const id of ['depreciation', 'inventory', 'cash-flow']) {
+        expect(names.filter((name) => name.includes(id))).toEqual([]);
+      }
+    });
+
+    it('carries the period, the basis and the completeness statement in prose', async () => {
+      const pack = await build();
+      const readMe = readZipEntryText(await archiveOf(pack), 'READ-ME-FIRST.txt');
+
+      expect(readMe).toContain('2026-09-01 to 2026-09-30');
+      expect(readMe).toContain('ACCRUAL');
+      expect(readMe).toContain('Status:    COMPLETE');
+      expect(readMe).toContain(pack.manifest.completenessStatement);
+    });
+
+    it('says INCOMPLETE in prose when a member failed', async () => {
+      const readMe = readZipEntryText(
+        await archiveOf(await build({ failing: ['arAging'] })),
+        'READ-ME-FIRST.txt',
+      );
+      expect(readMe).toContain('Status:    INCOMPLETE');
+      expect(readMe).toContain('a fault, not a limitation');
+    });
+  });
+
+  /**
+   * `getClientDueReport()` and `getVendorDueReport()` have no `asOf`
+   * parameter, so a pack for a closed period carries TODAY's aging. That is
+   * an API gap in the due-tracking services, and the honest thing an
+   * exporter can do about it is say so — loudly, and where the file is
+   * actually opened.
+   */
+  describe('the aging caveat, which a zip makes easier to lose', () => {
+    it('sits beside each aging file, not only in the manifest', async () => {
+      const archive = await archiveOf(await build());
+
+      for (const name of ['ar-aging.caveats.txt', 'ap-aging.caveats.txt']) {
+        const note = readZipEntryText(archive, name);
+        expect(note, name).toContain('NOT at the period end');
+        expect(note, name).toContain("read this as today's aging");
+      }
+      // A zip is opened one file at a time. A caveat that lived only in
+      // manifest.csv would be read by whoever opened manifest.csv, which is
+      // not who reads the aging.
+      expect(readZipEntryText(archive, 'ar-aging.caveats.txt')).toContain(
+        'READ THIS BEFORE YOU READ ar-aging.csv',
+      );
+    });
+
+    it('survives into the manifest and the prose note as well', async () => {
+      const archive = await archiveOf(await build());
+      expect(readZipEntryText(archive, 'manifest.csv')).toContain('NOT at the period end');
+      const readMe = readZipEntryText(archive, 'READ-ME-FIRST.txt');
+      expect(readMe).toContain('READ THESE BEFORE YOU READ THE FIGURES');
+      expect(readMe).toContain('NOT at the period end');
+    });
+
+    it('leaves the aging CSVs themselves exactly as the assembler wrote them', async () => {
+      const pack = await build();
+      const archive = await archiveOf(pack);
+      const document = pack.documents.find((entry) => entry.id === 'ar-aging')!;
+
+      // The caveat is packaging, not content. Writing it INTO the CSV would
+      // put prose in a money column, and would mean the file downloaded on
+      // its own from the screen differed from the one in the archive.
+      const lines = readZipEntryText(archive, 'ar-aging.csv').trimEnd().split('\r\n');
+      expect(lines).toHaveLength(document.rows.length + 1);
+      expect(lines[0]).toBe(document.headers.join(','));
+    });
+
+    it('writes no caveats file for a document that has none', async () => {
+      // The loan split was available here, so the Balance Sheet has nothing
+      // to warn about — and an empty note beside a file reads as a warning
+      // whose text went missing.
+      const names = readZipEntryNames(await archiveOf(await build({ loansAvailable: true })));
+      expect(names).not.toContain('balance-sheet.caveats.txt');
+    });
+
+    it('writes one when the loan split was unavailable', async () => {
+      const archive = await archiveOf(await build({ loansAvailable: false }));
+      expect(readZipEntryNames(archive)).toContain('balance-sheet.caveats.txt');
+      expect(readZipEntryText(archive, 'balance-sheet.caveats.txt')).toContain(
+        'flatters the current ratio',
+      );
+    });
+  });
+
+  describe('what the browser is told', () => {
+    it('names the file from the pack’s own period', async () => {
+      const pack = await build();
+      expect(archiveFilename(pack.manifest)).toBe('accountant-pack-2026-09-01-to-2026-09-30.zip');
+      expect(ARCHIVE_CONTENT_TYPE).toBe('application/zip');
+    });
+  });
+
+  describe('the packaging computes nothing', () => {
+    it('adds no figure that was not already in the pack', async () => {
+      const pack = await build();
+      const archive = await archiveOf(pack);
+      const known = new Set(pack.documents.flatMap((document) => document.rows.flat()));
+
+      for (const document of pack.documents) {
+        for (const line of readZipEntryText(archive, document.filename).trimEnd().split('\r\n')) {
+          for (const cell of parseCsvLine(line)) {
+            // Any money-shaped token in the archive must be one the report
+            // services already produced. A total invented by the packaging
+            // step would be a second implementation of a figure that has
+            // exactly one owner.
+            if (/^-?\d+\.\d{2}$/.test(cell)) {
+              expect(known.has(cell), `${cell} in ${document.filename}`).toBe(true);
+            }
+          }
+        }
+      }
+    });
+  });
+
+  describe('streaming', () => {
+    it('emits the archive in chunks rather than as one buffered result', async () => {
+      const chunks: number[] = [];
+      for await (const chunk of streamPackArchive(await build({ withAdjusting: true }))) {
+        chunks.push((chunk as Buffer).length);
+      }
+      // The pack's rows are the assembler's and already in memory; what
+      // must never be assembled whole is the archive itself, on a box with
+      // 1GB of RAM.
+      expect(chunks.length).toBeGreaterThan(1);
+    });
+
+    it('is deterministic — the same pack produces the same bytes twice', async () => {
+      const pack = await build();
+      const [first, second] = await Promise.all([archiveOf(pack), archiveOf(pack)]);
+      // Entries are stamped with the pack's own `generatedAt`, not with the
+      // moment each one happened to be written.
+      expect(first.equals(second)).toBe(true);
+    });
+
+    it('records each entry’s real uncompressed size in the central directory', async () => {
+      const entries = readZipEntries(await archiveOf(await build()));
+      for (const entry of entries) {
+        expect(entry.size, entry.name).toBe(Buffer.byteLength(entry.text, 'utf8'));
+      }
+    });
+  });
+
+  /**
+   * R-09 / TR-VER-02. An entry-list assertion that has only ever been seen
+   * passing is an assertion that today's code happens to be clean, not a
+   * check. These prove it goes red on the failure it exists to catch.
+   */
+  describe('the check itself can fail', () => {
+    /** A pack with one document removed — what a regression in the
+     * assembler, or a packaging step that skipped a member, would look
+     * like from the outside. */
+    function withoutDocument(pack: AccountantPack, id: string): AccountantPack {
+      return { ...pack, documents: pack.documents.filter((document) => document.id !== id) };
+    }
+
+    it('goes red when a document is missing from the archive', async () => {
+      const archive = await archiveOf(withoutDocument(await build(), 'balance-sheet'));
+      const names = readZipEntryNames(archive);
+
+      // The assertion the passing test makes, shown failing.
+      expect(() => expect(names).toEqual(COMPLETE_PACK_ENTRIES)).toThrow();
+      expect(names).not.toContain('balance-sheet.csv');
+      expect(names).toHaveLength(COMPLETE_PACK_ENTRIES.length - 1);
+    });
+
+    it('goes red when a document is written under the wrong name', async () => {
+      const pack = await build();
+      const renamed: AccountantPack = {
+        ...pack,
+        documents: pack.documents.map((document) =>
+          document.id === 'income-statement'
+            ? { ...document, filename: 'income statement (1).csv' }
+            : document,
+        ),
+      };
+      const names = readZipEntryNames(await archiveOf(renamed));
+
+      // Same number of entries, so a count-only check would pass. The names
+      // are the point: an accountant looking for income-statement.csv would
+      // not find one.
+      expect(names).toHaveLength(COMPLETE_PACK_ENTRIES.length);
+      expect(() => expect(names).toEqual(COMPLETE_PACK_ENTRIES)).toThrow();
+    });
+
+    it('goes red when a caveat is dropped on the way into the archive', async () => {
+      const pack = await build();
+      const uncaveated: AccountantPack = {
+        ...pack,
+        manifest: {
+          ...pack.manifest,
+          members: pack.manifest.members.map((member) =>
+            member.id === 'ar-aging' ? { ...member, caveats: [] } : member,
+          ),
+        },
+      };
+      const archive = await archiveOf(uncaveated);
+
+      expect(readZipEntryNames(archive)).not.toContain('ar-aging.caveats.txt');
+      expect(() =>
+        expect(readZipEntryText(archive, 'ar-aging.caveats.txt')).toContain(
+          'NOT at the period end',
+        ),
+      ).toThrow();
+    });
+
+    it('reports which entries the archive DID contain when one is missing', async () => {
+      const archive = await archiveOf(withoutDocument(await build(), 'general-ledger'));
+      // A failure that only said "not found" would cost an afternoon; this
+      // one names what was there instead.
+      expect(() => readZipEntryText(archive, 'general-ledger.csv')).toThrow(
+        /It contains: .*manifest\.csv/,
+      );
+    });
+  });
+
+  describe('the entry list, as a value', () => {
+    it('matches what was actually written, so the list is worth reading', async () => {
+      const pack = await build({ failing: ['ledger'] });
+      const planned = packArchiveEntries(pack).map((entry) => entry.name);
+      expect(readZipEntryNames(await archiveOf(pack))).toEqual(planned);
+    });
+  });
+});
+
+/** Splits a CSV line on its unquoted commas — enough for the pack's
+ * output, which has no embedded newlines in a cell. */
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index]!;
+    if (quoted) {
+      if (character === '"' && line[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        cell += character;
+      }
+    } else if (character === '"') {
+      quoted = true;
+    } else if (character === ',') {
+      cells.push(cell);
+      cell = '';
+    } else {
+      cell += character;
+    }
+  }
+  cells.push(cell);
+  return cells;
+}
+
+function countUnquotedCommas(line: string): number {
+  return parseCsvLine(line).length - 1;
+}

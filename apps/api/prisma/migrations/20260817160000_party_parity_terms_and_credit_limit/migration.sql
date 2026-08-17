@@ -24,29 +24,42 @@
 --
 -- ═══ DECISION 1: payment terms default to NET 15, not Net 30 ═══════════
 --
--- Net 30 is the commoner commercial default and it is the PRD's own
--- illustration. It is NOT what this column defaults to, and the reason is
--- that this default is retroactive: it lands on every client and vendor
--- that already exists, and their invoices' aging is computed from due
--- dates derived from it.
+-- Ruled 2026-08-17 and RE-CONFIRMED the same day on corrected facts. The
+-- correction is recorded here deliberately, because the argument that was
+-- first given for this default was WRONG, and a reader who reconstructs it
+-- would reach the right answer for a reason that does not hold.
 --
--- Aging buckets and overdue calculations are ALREADY IN USE. Re-deriving
--- due dates at Net 30 would change what the business has already been told
--- about data it has already recorded — invoices currently reported as
--- overdue would silently stop being overdue, and every AR aging figure the
--- owner has seen would move. That is not a better default; it is a
--- retrospective re-dating of history.
+-- ── The fact that governs it ───────────────────────────────────────────
 --
--- So: 15, which is exactly what BR-10 has done since the beginning, and
--- nothing moves. Net 30 remains available — it is a value to SET, per party,
--- for invoices raised from now on.
+-- `invoices.due_date` is a STORED column (see its own schema comment): it
+-- is computed once at creation and never recomputed. Nothing in this
+-- migration, and nothing in any later read, re-derives it.
 --
--- Note what this migration deliberately does NOT touch: `invoices.due_date`
--- is a STORED column, computed once at creation and never recomputed (see
--- its own schema comment). Existing invoices therefore keep the exact due
--- dates they already have with no backfill at all, which is the strongest
--- possible form of "nothing moves" — not a re-derivation that happens to
--- produce the same answer, but no re-derivation.
+-- Therefore NO CHOICE OF DEFAULT COULD HAVE MOVED AN EXISTING INVOICE.
+-- Not Net 15, not Net 30, not any other value. Every invoice already
+-- raised keeps the exact due date it was issued with, no backfill is
+-- performed, and no AR or AP aging figure the owner has already seen can
+-- shift as a consequence of this column existing.
+--
+-- ── What was claimed and is not true ───────────────────────────────────
+--
+-- The original reasoning for Net 15 was that Net 30 would silently re-date
+-- existing invoices and move aging buckets, making 15 the safe option for
+-- data already in use. That is FALSE, for the reason above. There was no
+-- historical risk on either side, so "safest for data already in use" was
+-- never a real distinction between the two values.
+--
+-- ── The reason that actually survives ──────────────────────────────────
+--
+-- Net 15 is what BR-10 has produced since the beginning, so defaulting to
+-- it means NEW invoices go on behaving exactly as old ones do. Terms
+-- change only when someone deliberately changes them, and when they do,
+-- the change is visible on every invoice raised thereafter rather than
+-- being inherited silently from a default nobody chose.
+--
+-- That is a smaller argument than the one it replaces, and it is the
+-- correct one. Net 30 remains available — it is a value to SET, per party,
+-- for invoices raised from that point on.
 --
 -- ═══ DECISION 2: a credit limit WARNS; it does not refuse ══════════════
 --

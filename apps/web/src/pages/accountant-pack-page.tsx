@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle2, Database, Download, FileText } from 'lucide-react';
 import type { AccountantPackDto, PackMemberDto } from '@nfos/shared';
+import { exportsApi } from '@/api';
 import { useAccountantPack, useDataExport } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Button } from '@/components/ui/button.js';
@@ -31,10 +32,17 @@ import { firstOfCurrentMonthIso, todayIso } from '@/lib/current-month.js';
  * One download, for any period, containing everything an accountant asks
  * for at period end. The assembly is entirely the backend's — which
  * documents, what is in them, and what is deliberately not — and this page
- * renders that account and writes the files. It computes nothing, and it
- * decides nothing about the pack's contents: a client that filtered the
- * pack would be a second, unowned answer to "what is in an accountant
- * pack".
+ * renders that account. It computes nothing, and it decides nothing about
+ * the pack's contents: a client that filtered the pack would be a second,
+ * unowned answer to "what is in an accountant pack".
+ *
+ * ── Two ways to save, and which writes what ────────────────────────────
+ *
+ * The whole pack is a ZIP the server writes and streams — this page only
+ * asks for it. A single document is written here with the CSV writer every
+ * other export in this app uses, from the `{ headers, rows }` already on
+ * screen. Both come from one assembler, so the file saved on its own and
+ * the one inside the archive are the same file.
  *
  * ── Why the manifest is the first thing on the screen ──────────────────
  *
@@ -78,63 +86,6 @@ function PackSkeleton() {
   );
 }
 
-/**
- * The whole pack as ONE rectangular CSV.
- *
- * ── Why one file, and why this shape ───────────────────────────────────
- *
- * FR-203 says "one download". Ten separate saves is not one download, and
- * a browser asked to write ten files in a row prompts or blocks. A zip
- * would be the right answer and needs an archiving dependency, which is
- * not this screen's decision to make — so this is the shape that needs
- * none and loses nothing.
- *
- * Every document in the pack already leads with a `Row` column naming what
- * each row IS (Line, Total, Note, Opening…), so one `Document` column in
- * front of it makes the whole pack filterable in a spreadsheet: pick a
- * document, and its own header row and data are contiguous beneath it.
- * Each block restates its real column names as a `HEADER` row, because the
- * documents genuinely have different columns and a single union header
- * would put figures under headings they do not belong to — which is the
- * one thing a financial export must never do.
- *
- * Rows are padded to the widest document, never truncated: a short row in
- * a CSV silently shifts every value after it into the wrong column.
- *
- * Nothing here computes. Every cell is a string the backend produced.
- */
-export function packToCombinedCsv(pack: AccountantPackDto): {
-  headers: string[];
-  rows: string[][];
-} {
-  const width = pack.documents.reduce(
-    (widest, document) => Math.max(widest, document.headers.length),
-    0,
-  );
-  const pad = (cells: string[]): string[] => [
-    ...cells,
-    ...Array.from({ length: width - cells.length }, () => ''),
-  ];
-
-  const headers = [
-    'Document',
-    'Row',
-    ...Array.from({ length: Math.max(width - 1, 0) }, (_, index) => `Value ${index + 1}`),
-  ];
-
-  const rows: string[][] = [];
-  for (const document of pack.documents) {
-    // The block's own column names, as data, so a reader scrolling to a
-    // document knows what its columns mean without leaving the file.
-    rows.push([document.title, 'HEADER', ...pad(document.headers).slice(1)]);
-    for (const row of document.rows) {
-      rows.push([document.title, ...pad(row)]);
-    }
-  }
-
-  return { headers, rows };
-}
-
 export function AccountantPackPage() {
   const { mode } = useMode();
   const isAccounting = mode === 'ACCOUNTING';
@@ -149,17 +100,40 @@ export function AccountantPackPage() {
     error,
   } = useAccountantPack(isAccounting ? { startDate, endDate } : { startDate: '', endDate: '' });
   const dataExport = useDataExport();
+  const [archiving, setArchiving] = useState(false);
+  const [archiveFailed, setArchiveFailed] = useState(false);
 
-  function downloadWholePack() {
+  /**
+   * FR-203's "one download". The server writes the zip and streams it —
+   * see `downloadAccountantPackArchive`. This screen does not assemble a
+   * file at all, which is the point: the archive contains the same
+   * documents under the same names as the manifest above, because one
+   * assembler produced both.
+   */
+  async function downloadWholePack() {
     if (!pack) return;
-    const csv = packToCombinedCsv(pack);
-    // Named from the PACK's own period, not from the date inputs. The two
-    // differ for as long as a new period is being typed and the previous
-    // pack is still on screen, and a file named for a period it does not
-    // contain is worse than one with an awkward name.
+    // Both the period asked for and the filename come from the PACK's own
+    // manifest, not from the date inputs. The two differ for as long as a
+    // new period is being typed and the previous pack is still on screen,
+    // and a file named for a period it does not contain is worse than one
+    // with an awkward name.
     const from = pack.manifest.periodStart.slice(0, 10);
     const to = pack.manifest.periodEnd.slice(0, 10);
-    downloadCsv(`accountant-pack-${from}-to-${to}.csv`, csv.headers, csv.rows);
+
+    setArchiving(true);
+    setArchiveFailed(false);
+    try {
+      await exportsApi.downloadAccountantPackArchive(
+        { startDate: from, endDate: to },
+        `accountant-pack-${from}-to-${to}.zip`,
+      );
+    } catch {
+      // A half-written zip does not open, so a failure has to be SAID.
+      // Nothing was saved, and the message says so.
+      setArchiveFailed(true);
+    } finally {
+      setArchiving(false);
+    }
   }
 
   function downloadDocument(id: string) {
@@ -245,15 +219,23 @@ export function AccountantPackPage() {
             <div className="space-y-6">
               <CompletenessNote pack={pack} />
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Button onClick={downloadWholePack}>
-                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                  Download the whole pack
-                </Button>
-                <span className="text-sm text-muted-foreground">
-                  One file, with every document in it. Each document can also be saved on its own
-                  from the table below.
-                </span>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button onClick={downloadWholePack} disabled={archiving}>
+                    <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    {archiving ? 'Preparing…' : 'Download the whole pack'}
+                  </Button>
+                  <span className="text-sm text-muted-foreground">
+                    One zip, with every document in it under its own name, and a note saying what is
+                    in it and what is not. Each document can also be saved on its own from the table
+                    below.
+                  </span>
+                </div>
+                {archiveFailed && (
+                  <p role="alert" className="text-sm text-destructive-foreground">
+                    That did not work. Nothing was downloaded — try again.
+                  </p>
+                )}
               </div>
 
               <ManifestTable pack={pack} onDownload={downloadDocument} />

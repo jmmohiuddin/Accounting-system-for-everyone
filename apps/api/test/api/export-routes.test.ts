@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { prisma } from '../../src/lib/prisma.js';
 import { getSeededFounders, isLiveDatabaseAvailable } from '../helpers/db-test.js';
+import { readZipEntryNames, readZipEntryText } from '../services/export-service/zip-reader.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
 
@@ -132,6 +133,86 @@ describe.skipIf(!dbAvailable)('Export routes (live database)', () => {
       // Not just a rejection: the message names the correction, so the
       // founder is not left guessing which of the two dates is wrong.
       expect(res.json().error.message).toContain('Swap the two');
+    });
+  });
+
+  /**
+   * FR-203's "one download", over HTTP.
+   *
+   * The packaging step has its own suite against fixtures; what only this
+   * one can prove is that the bytes survive Fastify — that the route is not
+   * handing a stream to a JSON serializer, and that a browser is told to
+   * save it as a file rather than render it.
+   */
+  describe('GET /exports/accountant-pack/archive', () => {
+    async function fetchArchive(query = PERIOD) {
+      const res = await app.inject({
+        url: `/api/v1/exports/accountant-pack/archive?${query}`,
+        headers: auth(),
+      });
+      return res;
+    }
+
+    it('sends a real zip a browser is told to save as one file', async () => {
+      const res = await fetchArchive();
+
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['content-type']).toBe('application/zip');
+      expect(res.headers['content-disposition']).toBe(
+        'attachment; filename="accountant-pack-2026-07-01-to-2026-08-31.zip"',
+      );
+      // The compressed size is not known until the last byte is written, so
+      // a Content-Length here would be a lie or a buffered archive.
+      expect(res.headers['content-length']).toBeUndefined();
+      // PK — read from the wire, not from anything this test constructed.
+      expect(res.rawPayload.subarray(0, 2).toString('latin1')).toBe('PK');
+    });
+
+    it('contains every document the pack claims, under its own filename', async () => {
+      const res = await fetchArchive();
+      const names = readZipEntryNames(res.rawPayload);
+
+      const body = await fetchPack();
+      const expected = [
+        'READ-ME-FIRST.txt',
+        ...body.documents.map((document: { filename: string }) => document.filename),
+      ];
+      // Every CSV the JSON endpoint returns is in the archive. Both sides
+      // come from one assembler, so the two downloads can never disagree
+      // about what a pack for this period contains.
+      for (const name of expected) {
+        expect(names, `${name} must be in the archive`).toContain(name);
+      }
+      expect(names[0]).toBe('READ-ME-FIRST.txt');
+      expect(names).toContain('manifest.csv');
+    });
+
+    it('carries the manifest and the aging caveat inside the archive', async () => {
+      const res = await fetchArchive();
+
+      // What reaches the accountant is files. A caveat that lived only in
+      // the JSON envelope would be read by nobody who opens the zip.
+      expect(readZipEntryText(res.rawPayload, 'manifest.csv')).toContain('Depreciation Schedule');
+      expect(readZipEntryText(res.rawPayload, 'READ-ME-FIRST.txt')).toContain(
+        'WHAT IS DELIBERATELY NOT IN THIS ARCHIVE',
+      );
+      expect(readZipEntryText(res.rawPayload, 'ar-aging.caveats.txt')).toContain(
+        'NOT at the period end',
+      );
+    });
+
+    it('fails as a clean 400 rather than as a truncated download', async () => {
+      // The pack is assembled BEFORE a byte is sent. Once the stream has
+      // started there is no status code left to send.
+      const res = await fetchArchive('startDate=2026-08-31&endDate=2026-07-01');
+      expect(res.statusCode).toBe(400);
+      expect(res.headers['content-type']).toContain('application/json');
+      expect(res.json().error.message).toContain('Swap the two');
+    });
+
+    it('requires authentication', async () => {
+      const res = await app.inject({ url: `/api/v1/exports/accountant-pack/archive?${PERIOD}` });
+      expect(res.statusCode).toBe(401);
     });
   });
 
