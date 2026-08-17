@@ -68,7 +68,7 @@ export async function computeMoneyAccountBalance(
 }
 
 /** ASSET and EXPENSE accounts are debit-normal; everything else (LIABILITY,
- * EQUITY, REVENUE, OTHER) is credit-normal — standard double-entry
+ * EQUITY, REVENUE) is credit-normal — standard double-entry
  * convention, not an N-FOS-specific rule. */
 function isDebitNormal(accountType: string): boolean {
   return accountType === 'ASSET' || accountType === 'EXPENSE';
@@ -77,7 +77,7 @@ function isDebitNormal(accountType: string): boolean {
 /**
  * Account balance in its own normal-balance sign: debit - credit for
  * debit-normal types (ASSET, EXPENSE), credit - debit for credit-normal
- * types (LIABILITY, EQUITY, REVENUE, OTHER). Used for Capital and Profit
+ * types (LIABILITY, EQUITY, REVENUE). Used for Capital and Profit
  * Share accounts (Architecture §6.2) as well as general Chart of Accounts
  * balances.
  */
