@@ -30,6 +30,12 @@ jobs:
       DATABASE_URL: postgresql://nfos_test:nfos_test_password@localhost:5432/nfos_test?schema=public
       JWT_ACCESS_SECRET: ci_access_secret_placeholder_1234567890
       JWT_REFRESH_SECRET: ci_refresh_secret_placeholder_1234567890
+      # Throwaway CI-only keys. Set explicitly rather than leaning on
+      # test/setup.ts's `??=` fallbacks: a fallback that silently supplies a
+      # key is a fallback nobody notices breaking. Both must be exactly 64
+      # hex characters (config/env.ts). Never used outside CI.
+      MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      BACKUP_ENCRYPTION_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
 
     steps:
       - name: Checkout
@@ -44,20 +50,32 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Must come before lint/typecheck: both compile source that imports
+      # `@prisma/client`, whose types only exist once the client is generated.
+      - name: Generate Prisma Client
+        run: npm run prisma:generate --workspace=apps/api
+
       - name: Lint
         run: npm run lint
 
       - name: Format check
         run: npm run format:check
 
+      # apps/api's `typecheck` runs tsconfig.json, tsconfig.test.json AND
+      # prisma/tsconfig.json — vitest itself never type-checks, so this step is
+      # the only thing standing between a type error in test/ and a green build.
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Generate Prisma Client
-        run: npm run prisma:generate --workspace=apps/api
-
       - name: Run database migrations
         run: npm run prisma:migrate:deploy --workspace=apps/api
+
+      # Without this the database-gated suites still RUN (isLiveDatabaseAvailable()
+      # is true the moment the service container answers) but every one of them
+      # blows up in getSeededFounders()/getSeededAccount() against empty tables.
+      # The seed is idempotent (upserts throughout), so re-running is safe.
+      - name: Seed database
+        run: npm run prisma:seed --workspace=apps/api
 
       - name: Run tests
         run: npm test

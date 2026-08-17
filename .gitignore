@@ -42,3 +42,12 @@ apps/api/storage/
 
 # Husky
 .husky/_/
+
+# Third-party reference material. `Accounting Made Simple` is a copyrighted
+# book used as a source while writing Documents 1-8; its ideas are cited and
+# its wording is deliberately never reproduced (FR-186). The file itself has
+# no business in this repository.
+*.pdf
+
+# A tarball of an earlier source tree, kept locally while migrating.
+_to_delete/

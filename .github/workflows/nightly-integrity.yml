@@ -1,0 +1,158 @@
+name: Nightly Integrity Gates
+
+# The four integrity drills that a financial system is only trustworthy
+# because it runs — the Rollback Verification Test, the Database Integrity
+# Audit, the Audit Trail Hash Chain Verification, and the Backup Restore
+# Drill — plus the Financial Health Report.
+#
+# Deliberately NOT part of the PR CI job: each one creates and drops its own
+# scratch database, restores a full backup bundle, or walks the entire
+# audit_events table. They are minutes-long guards, not per-commit gates, and
+# putting them on the PR path would make every PR pay for a check that only
+# ever fails because of drift over time rather than because of the diff.
+
+on:
+  schedule:
+    # 02:30 UTC nightly (08:30 Asia/Dhaka).
+    - cron: '30 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  integrity-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nfos_test
+          POSTGRES_PASSWORD: nfos_test_password
+          POSTGRES_DB: nfos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nfos_test -d nfos_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      # POSTGRES_USER is the image's superuser, which verify:rollback and
+      # backup:verify-drill both need: each derives a `/postgres` admin URL
+      # from this one to CREATE/DROP its own disposable scratch database.
+      DATABASE_URL: postgresql://nfos_test:nfos_test_password@localhost:5432/nfos_test?schema=public
+      JWT_ACCESS_SECRET: ci_access_secret_placeholder_1234567890
+      JWT_REFRESH_SECRET: ci_refresh_secret_placeholder_1234567890
+      # Throwaway CI-only keys, exactly 64 hex characters (config/env.ts).
+      MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      BACKUP_ENCRYPTION_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+      DOCUMENTS_STORAGE_DIR: storage/documents
+      BACKUP_STORAGE_DIR: storage/backups
+      LOG_LEVEL: warn
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Prisma Client
+        run: npm run prisma:generate --workspace=apps/api
+
+      - name: Run database migrations
+        run: npm run prisma:migrate:deploy --workspace=apps/api
+
+      - name: Seed database
+        run: npm run prisma:seed --workspace=apps/api
+
+      # Every integrity CLI is wired as `tsx --env-file=.env …`, and Node
+      # hard-fails with ENOENT when that file is absent — the job env above
+      # alone is not enough. Written from those same values so there is one
+      # source of truth. apps/api/.env is gitignored and this runner is
+      # thrown away with the job.
+      - name: Materialise apps/api/.env for the CLI entry points
+        working-directory: apps/api
+        run: |
+          cat > .env <<EOF
+          NODE_ENV=$NODE_ENV
+          DATABASE_URL=$DATABASE_URL
+          JWT_ACCESS_SECRET=$JWT_ACCESS_SECRET
+          JWT_REFRESH_SECRET=$JWT_REFRESH_SECRET
+          MFA_ENCRYPTION_KEY=$MFA_ENCRYPTION_KEY
+          BACKUP_ENCRYPTION_KEY=$BACKUP_ENCRYPTION_KEY
+          DOCUMENTS_STORAGE_DIR=$DOCUMENTS_STORAGE_DIR
+          BACKUP_STORAGE_DIR=$BACKUP_STORAGE_DIR
+          LOG_LEVEL=$LOG_LEVEL
+          EOF
+
+      # `!cancelled()` on every gate below: one failing drill must not hide the
+      # state of the other four. The job still fails if any of them fails.
+      - name: 'Gate 1/7 — Rollback Verification Test (verify:rollback)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run verify:rollback
+
+      - name: 'Gate 2/7 — Database Integrity Audit (audit:db)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run audit:db
+
+      - name: 'Gate 3/7 — Audit Trail Hash Chain (verify:audit-trail)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run verify:audit-trail
+
+      - name: 'Gate 4/7 — Financial Health Report (verify:ledger)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run verify:ledger
+
+      # backup:verify-drill restores the most recent bundle under
+      # BACKUP_STORAGE_DIR, so a bundle has to exist first. Creating one here
+      # also means the drill exercises the write path and the restore path in
+      # the same run, which is the only way a round trip proves anything.
+      - name: 'Prepare — Create a backup bundle for the drill (backup:create)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run backup:create
+
+      - name: 'Gate 5/7 — Backup Restore Drill (backup:verify-drill)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        run: npm run backup:verify-drill
+
+      # ── The two opt-in suites that had NEVER run ────────────────────────
+      #
+      # Both were gated behind env vars that nothing ever set, so they sat in
+      # the repository proving nothing — the same failure mode as a
+      # verification function that is never called.
+      #
+      # `api-ledger-write` was opt-in because it COMMITS real journal entries
+      # and the journal is immutable, so it needed a disposable database.
+      # Per-worker test isolation now gives every run exactly that, so the
+      # original reason to keep it off no longer holds.
+      #
+      # The stress suite takes ~7s and posts 10,000 entries; nightly is the
+      # right home for it, not the per-PR gate.
+      - name: 'Gate 6/7 — Committing ledger writes (RUN_API_LEDGER_TESTS)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        env:
+          RUN_API_LEDGER_TESTS: '1'
+        run: npx vitest run test/api/api-ledger-write.test.ts --reporter=basic
+
+      - name: 'Gate 7/7 — Stress: 10,000 entries, no drift (RUN_STRESS_TESTS)'
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        env:
+          RUN_STRESS_TESTS: '1'
+        run: npx vitest run test/stress/stress-test.test.ts --reporter=basic

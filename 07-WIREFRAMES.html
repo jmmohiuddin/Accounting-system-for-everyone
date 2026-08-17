@@ -1,0 +1,1789 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Nimikh Books — Wireframe Kit (Document 7)</title>
+<style>
+/* ============================================================
+   WIREFRAME TOKENS — deliberately greyscale.
+   The single accent is reserved for ANNOTATION MARKERS only, so
+   nothing in a wireframe can be mistaken for a visual design
+   decision. Real colour lives in Document 8.
+   ============================================================ */
+:root{
+  --ink:#111; --ink-2:#4a4a4a; --ink-3:#6b6b6b; --ink-4:#7d7d7d;
+  --line:#d6d3ce; --line-2:#e8e5e0; --line-strong:#9a958e;
+  --bg:#f7f5f2; --surface:#fff; --fill:#efece7; --fill-2:#f4f2ef;
+  --note:#A8431E;              /* annotation markers only — a darkened brand terracotta,
+                               chosen so white 10px text on it clears 4.5:1 */
+  --r:6px; --r-lg:10px;
+  --f: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --m: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --shell-w: 260px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:400 14px/1.5 var(--f);
+}
+:where(button,a){font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--note); outline-offset:2px; border-radius:3px}
+
+/* ---------- app chrome ---------- */
+.app{display:grid;grid-template-columns:var(--shell-w) 1fr;min-height:100vh}
+.side{
+  border-right:1px solid var(--line); background:var(--surface);
+  position:sticky; top:0; height:100vh; overflow-y:auto; padding:18px 0 40px;
+}
+.brandline{padding:0 18px 14px;border-bottom:1px solid var(--line-2);margin-bottom:12px}
+.brandline b{display:block;font-size:14px;letter-spacing:-.01em}
+.brandline span{display:block;font-size:11.5px;color:var(--ink-3);margin-top:3px}
+.navgrp{padding:14px 18px 4px;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.side nav button{
+  display:flex;gap:8px;align-items:baseline;width:100%;text-align:left;
+  padding:6px 18px;background:none;border:0;cursor:pointer;font-size:13px;color:var(--ink-2);
+  border-left:2px solid transparent;line-height:1.35
+}
+.side nav button:hover{background:var(--fill-2);color:var(--ink)}
+.side nav button[aria-current="true"]{background:var(--fill);color:var(--ink);font-weight:600;border-left-color:var(--ink)}
+.side nav button i{font-style:normal;color:var(--ink-4);font:11px/1.4 var(--m);min-width:20px}
+.side nav button[aria-current="true"] i{color:var(--ink-2)}
+
+.main{min-width:0;display:flex;flex-direction:column}
+.bar{
+  position:sticky;top:0;z-index:20;background:rgba(247,245,242,.92);backdrop-filter:blur(6px);
+  border-bottom:1px solid var(--line);padding:11px 26px;display:flex;gap:14px;align-items:center;flex-wrap:wrap
+}
+.bar .grow{flex:1}
+.seg{display:flex;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--surface)}
+.seg button{padding:5px 11px;background:none;border:0;cursor:pointer;font-size:12px;color:var(--ink-2)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"],.seg button[aria-checked="true"]{background:var(--ink);color:#fff}
+.barlbl{font-size:11px;color:var(--ink-3);letter-spacing:.04em;text-transform:uppercase;font-weight:600}
+
+.wrap{padding:26px 26px 90px;max-width:1180px}
+.screenhead{margin-bottom:18px}
+.screenhead .kicker{font:600 10.5px/1 var(--m);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.screenhead h1{margin:8px 0 6px;font-size:23px;letter-spacing:-.02em;font-weight:650}
+.screenhead p{margin:0;color:var(--ink-2);max-width:70ch;font-size:13.5px}
+.meta{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}
+.tag{font:500 11px/1 var(--f);padding:4px 8px;border:1px solid var(--line);border-radius:99px;color:var(--ink-2);background:var(--surface)}
+.tag.k{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tag.p2{background:var(--fill);border-style:dashed}
+
+/* ---------- the wireframe frame ---------- */
+.frame{
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-lg);
+  overflow:hidden;container-type:inline-size;
+}
+.frame.mob{max-width:390px;margin:0 auto}
+.chrome{display:flex;gap:6px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--fill-2)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line-strong);opacity:.55}
+.url{flex:1;margin-left:8px;font:11px/1 var(--m);color:var(--ink-3);background:var(--surface);border:1px solid var(--line-2);border-radius:99px;padding:5px 10px}
+
+/* app layout inside the frame */
+.wf{display:grid;grid-template-columns:190px 1fr;min-height:520px}
+.frame.mob .wfhead .pill,.frame.mob .wfhead .ms{display:none}
+.frame.mob .wf,.wf.nonav{grid-template-columns:1fr}
+.wfnav{border-right:1px solid var(--line-2);background:var(--fill-2);padding:12px 0;font-size:12px}
+.frame.mob .wfnav{display:none}
+.wfnav .g{padding:11px 13px 3px;font-size:9.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);font-weight:700}
+.wfnav a{display:block;padding:5px 13px;color:var(--ink-2);text-decoration:none}
+.wfnav a.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:inset 2px 0 0 var(--ink)}
+.wfbody{padding:16px 18px 26px;min-width:0}
+.wfhead{display:flex;align-items:center;gap:9px;padding:8px 18px;border-bottom:1px solid var(--line-2);background:var(--surface);flex-wrap:wrap}
+.wfhead .logo{width:15px;height:15px;border-radius:4px;background:var(--ink);flex:none}
+.wfhead .sr{flex:1;min-width:90px;border:1px solid var(--line);border-radius:99px;padding:3px 9px;font-size:11px;color:var(--ink-4)}
+.wfhead .pill{border:1px solid var(--line);border-radius:var(--r);padding:3px 8px;font-size:11px;color:var(--ink-2);white-space:nowrap}
+.wfhead .ms{display:flex;border:1px solid var(--line-strong);border-radius:var(--r);overflow:hidden;font-size:10.5px;white-space:nowrap}
+.wfhead .ms span{padding:3px 7px}
+.wfhead .ms span.on{background:var(--ink);color:#fff}
+.wfhead .rec{background:var(--ink);color:#fff;border-radius:var(--r);padding:4px 10px;font-size:11px;font-weight:600;white-space:nowrap}
+.wfhead .av{width:19px;height:19px;border-radius:50%;border:1px solid var(--line-strong);flex:none}
+.wfcol{display:flex;flex-direction:column;min-width:0}
+
+/* ---------- wireframe primitives ---------- */
+.ph{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+.ph h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
+.ph .sub{margin:3px 0 0;font-size:12px;color:var(--ink-3)}
+.ph .acts{display:flex;gap:7px;flex-wrap:wrap}
+
+.b{border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.b>.bt{padding:9px 12px;border-bottom:1px solid var(--line-2);font-size:12px;font-weight:650;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.b>.bt .mini{font-weight:400;color:var(--ink-3);font-size:11px}
+.b>.bb{padding:12px}
+
+.g2,.g3,.g4{display:grid;gap:12px;margin-bottom:12px}
+.g2{grid-template-columns:1fr}.g3{grid-template-columns:1fr}.g4{grid-template-columns:repeat(2,1fr)}
+@container (min-width:640px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}}
+.g23{display:grid;gap:12px;grid-template-columns:1fr;margin-bottom:12px}
+@container (min-width:760px){.g23{grid-template-columns:1.6fr 1fr}}
+.stack{display:grid;gap:12px}
+
+.st{border:1px solid var(--line);border-radius:var(--r);padding:11px 12px;background:var(--surface)}
+.st .l{font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.st .v{font-size:19px;font-weight:650;margin-top:3px;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.st .s{font-size:11px;color:var(--ink-3);margin-top:3px}
+.st.q .v{font-size:15px}
+
+table.t{width:100%;border-collapse:collapse;font-size:12px}
+table.t th{text-align:left;font-weight:650;color:var(--ink-2);padding:7px 9px;border-bottom:1px solid var(--line);font-size:11px;letter-spacing:.02em}
+table.t td{padding:7px 9px;border-bottom:1px solid var(--line-2);color:var(--ink-2);vertical-align:top}
+table.t tr:last-child td{border-bottom:0}
+table.t .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--ink);white-space:nowrap;width:1%}
+table.t .tot td{font-weight:650;color:var(--ink);border-top:1.5px solid var(--line-strong);border-bottom:0}
+table.t .tot.dbl td{border-bottom:3px double var(--line-strong)}
+table.t .ind td:first-child{padding-left:22px}
+table.t .sec td{font-weight:650;color:var(--ink);background:var(--fill-2)}
+
+.f{display:grid;gap:11px}
+.fl{font-size:11.5px;font-weight:600;color:var(--ink-2);display:block;margin-bottom:4px}
+.fi{border:1px solid var(--line);border-radius:var(--r);padding:8px 10px;font-size:12.5px;color:var(--ink-4);background:var(--surface)}
+.fi.sel::after{content:"▾";float:right;color:var(--ink-3)}
+.fi.val{color:var(--ink)}
+.fh{font-size:11px;color:var(--ink-3);margin-top:4px}
+.frow{display:grid;gap:11px;grid-template-columns:1fr}
+@container (min-width:560px){.frow{grid-template-columns:1fr 1fr}}
+
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line-strong);border-radius:var(--r);padding:6px 12px;font-size:12px;background:var(--surface);color:var(--ink)}
+.btn.pri{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:600}
+.btn.gho{border-color:transparent;color:var(--ink-2)}
+.btn.sm{padding:4px 9px;font-size:11.5px}
+
+.chip{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 9px;font-size:11px;color:var(--ink-2);background:var(--surface)}
+.chip.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+
+.msg{border:1px solid var(--line);border-left-width:3px;border-radius:var(--r);padding:10px 12px;font-size:12px;color:var(--ink-2);background:var(--fill-2)}
+.msg b{color:var(--ink);display:block;margin-bottom:2px;font-size:12.5px}
+.msg.hard{border-left-color:var(--ink);background:var(--surface)}
+.msg.dash{border-style:dashed;border-left-style:solid}
+
+.empty{border:1px dashed var(--line-strong);border-radius:var(--r);padding:26px 18px;text-align:center;color:var(--ink-3)}
+.empty .ic{width:26px;height:26px;border:1.5px solid var(--line-strong);border-radius:6px;margin:0 auto 10px;opacity:.6}
+.empty b{display:block;color:var(--ink);font-size:13px;margin-bottom:4px}
+.empty p{margin:0 0 12px;font-size:12px;max-width:44ch;margin-inline:auto}
+
+.sk{background:var(--fill);border-radius:4px;height:11px}
+.img{border:1px dashed var(--line-strong);border-radius:var(--r);background:
+  repeating-linear-gradient(45deg,transparent,transparent 7px,var(--fill-2) 7px,var(--fill-2) 14px);
+  display:grid;place-items:center;color:var(--ink-4);font-size:11px;min-height:76px}
+
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:13px;flex-wrap:wrap}
+.tabs span{padding:7px 12px;font-size:12px;color:var(--ink-3);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs span.on{color:var(--ink);font-weight:650;border-bottom-color:var(--ink)}
+
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 14px;font-size:12px}
+.kv dt{color:var(--ink-3)}.kv dd{margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.wfbody{font-variant-numeric:tabular-nums}
+.wfbody :is(h2,.fl,.bt,p,span,div){font-variant-numeric:inherit}
+
+.steps{display:grid;gap:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.step{display:grid;grid-template-columns:26px 1fr auto;gap:11px;padding:11px 12px;align-items:start;border-bottom:1px solid var(--line-2);font-size:12px}
+.step:last-child{border-bottom:0}
+.step .num{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line-strong);display:grid;place-items:center;font:600 10px/1 var(--m);color:var(--ink-2)}
+.step.done .num{background:var(--ink);color:#fff;border-color:var(--ink)}
+.step.done{color:var(--ink-3)}
+.step .t{font-weight:600;color:var(--ink)}
+.step.done .t{font-weight:500;color:var(--ink-3);text-decoration:line-through;text-decoration-thickness:1px}
+.step .d{color:var(--ink-3);margin-top:2px}
+.step.block{background:var(--fill-2)}
+
+.tacct{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line-strong);font-size:12px}
+.tacct .hd{grid-column:1/-1;text-align:center;font-weight:650;padding:7px;border-bottom:1.5px solid var(--line-strong)}
+.tacct .sd{padding:9px 11px;min-height:120px}
+.tacct .sd:first-of-type{border-right:1.5px solid var(--line-strong)}
+.tacct .cap{font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-3);margin-bottom:7px;font-weight:700}
+.tacct .ln{display:flex;justify-content:space-between;gap:12px;padding:2px 0;font-variant-numeric:tabular-nums}
+.tacct .bal{border-top:1px solid var(--line);margin-top:7px;padding-top:5px;font-weight:650}
+
+.picker{display:grid;gap:9px;grid-template-columns:1fr}
+@container (min-width:560px){.picker{grid-template-columns:1fr 1fr}}
+@container (min-width:860px){.picker{grid-template-columns:1fr 1fr 1fr}}
+.pick{border:1px solid var(--line);border-radius:var(--r);padding:11px 12px;background:var(--surface)}
+.pick b{display:block;font-size:13px;margin-bottom:3px}
+.pick span{font-size:11.5px;color:var(--ink-3);line-height:1.45}
+.pick.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.pgrp{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);font-weight:700;margin:14px 0 7px}
+.pgrp:first-child{margin-top:0}
+
+/* ---------- annotations ---------- */
+.anno{
+  display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;
+  background:var(--note);color:#fff;font:700 10px/1 var(--m);vertical-align:middle;
+  margin:0 4px;flex:none
+}
+body.noannot .anno{display:none}
+.notes{margin-top:16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:hidden}
+.notes h3{margin:0;padding:9px 13px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);border-bottom:1px solid var(--line-2);font-weight:700}
+.notes ol{margin:0;padding:6px 0;list-style:none;counter-reset:n}
+.notes li{display:grid;grid-template-columns:24px 1fr;gap:10px;padding:8px 13px;font-size:12.5px;color:var(--ink-2);align-items:start}
+.notes li+li{border-top:1px solid var(--line-2)}
+.notes li::before{
+  counter-increment:n;content:counter(n);
+  display:grid;place-items:center;width:17px;height:17px;border-radius:50%;
+  background:var(--note);color:#fff;font:700 10px/1 var(--m);margin-top:1px
+}
+.notes li b{color:var(--ink)}
+.notes li code{font:11.5px var(--m);background:var(--fill);padding:1px 5px;border-radius:3px;color:var(--ink)}
+body.noannot .notes{display:none}
+
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.modeonly{display:none !important}
+body[data-mode="simple"] .simple-only{display:block !important}
+body[data-mode="acct"] .acct-only{display:block !important}
+body[data-mode="acct"] span.acct-only{display:inline !important}
+body[data-mode="simple"] .acct-note{display:none}
+
+.legend{margin-top:34px;border-top:1px solid var(--line);padding-top:18px;font-size:12.5px;color:var(--ink-2)}
+.legend h4{margin:0 0 8px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.legend ul{margin:0;padding-left:18px}
+.legend li{margin-bottom:4px}
+
+@media print{
+  .side,.bar{display:none}
+  .app{display:block}
+  .wrap{max-width:none;padding:0}
+  .frame{break-inside:avoid;border-color:#999}
+  .screenhead{break-after:avoid}
+  body{background:#fff}
+}
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}
+  .side{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line)}
+  .wrap{padding:18px 14px 60px}
+}
+</style>
+</head>
+<body data-mode="simple">
+<div class="app">
+  <aside class="side">
+    <div class="brandline">
+      <b>Nimikh Books — Wireframes</b>
+      <span>Document 7 · low fidelity · v1.0</span>
+    </div>
+    <nav id="nav" aria-label="Screens"></nav>
+  </aside>
+
+  <div class="main">
+    <div class="bar">
+      <span class="barlbl">Mode</span>
+      <div class="seg" role="radiogroup" aria-label="Product mode">
+        <button role="radio" data-mode="simple" aria-checked="true">Simple Business</button>
+        <button role="radio" data-mode="acct" aria-checked="false">Accounting</button>
+      </div>
+      <span class="barlbl">Frame</span>
+      <div class="seg" role="radiogroup" aria-label="Viewport">
+        <button role="radio" data-vp="desk" aria-checked="true">Desktop</button>
+        <button role="radio" data-vp="mob" aria-checked="false">Mobile</button>
+      </div>
+      <span class="grow"></span>
+      <div class="seg" role="group" aria-label="Annotations">
+        <button id="tgAnnot" aria-pressed="true">Annotations</button>
+      </div>
+      <button class="btn sm" id="btnPrint">Print all 47</button>
+    </div>
+
+    <div class="wrap">
+      <div id="stage" role="region" aria-live="polite" aria-label="Wireframe"></div>
+      <div class="legend">
+        <h4>How to read these wireframes</h4>
+        <ul>
+          <li><b>Greyscale is deliberate.</b> The only colour is the annotation marker, so nothing here can be mistaken for a visual design decision. Colour, type and spacing are specified in Document 8.</li>
+          <li><b>The copy is real, not placeholder.</b> For this product the words <em>are</em> the design — "Paid from", "you already counted this sale" — so every label is the intended production copy, ready to be critiqued.</li>
+          <li><b>The Mode switch is the product's central mechanic,</b> not a display option. Screens that differ between Simple Business and Accounting mode change when you switch it.</li>
+          <li><b>Numbers are illustrative</b> and come from the PRD personas — Rafiq's electronics shop and Nusrat's consultancy — so the screens can be judged with realistic data shapes.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ============ tiny wireframe helpers ============ */
+const n = i => `<span class="anno">${i}</span>`;
+const btn = (l,k='') => `<span class="btn ${k}">${l}</span>`;
+const chip = (l,on) => `<span class="chip${on?' on':''}">${l}</span>`;
+const st = (l,v,s='',q='') => `<div class="st ${q}"><div class="l">${l}</div><div class="v">${v}</div>${s?`<div class="s">${s}</div>`:''}</div>`;
+const fi = (l,ph,h='',cls='') => `<div><span class="fl">${l}</span><div class="fi ${cls}">${ph}</div>${h?`<div class="fh">${h}</div>`:''}</div>`;
+const box = (t,b,mini='') => `<div class="b"><div class="bt"><span>${t}</span>${mini?`<span class="mini">${mini}</span>`:''}</div><div class="bb">${b}</div></div>`;
+let TCAP=0;
+const T = (heads,rows,cls='',cap='') => `<table class="t ${cls}"><caption class="vh">${cap||('Table '+(++TCAP))}</caption><thead><tr>${heads.map(h=>`<th scope="col"${/^~/.test(h)?' style="text-align:right;white-space:nowrap"':''}>${h.replace(/^~/,'')}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>{
+  if(r._sec) return `<tr class="sec"><td colspan="${heads.length}">${r._sec}</td></tr>`;
+  const c = (r._c||'');
+  return `<tr class="${c}">${r.cells.map((x,i)=>`<td class="${/^~/.test(heads[i])?'n':''}">${x}</td>`).join('')}</tr>`;
+}).join('')}</tbody></table>`;
+const ph = (title,sub,acts='') => `<div class="ph"><div><h2>${title}</h2>${sub?`<p class="sub">${sub}</p>`:''}</div><div class="acts">${acts}</div></div>`;
+const nav = (on) => {
+  const simple = document.body.dataset.mode !== 'acct';
+  const groups = [
+    ['',[['Dashboard','Dashboard']]],
+    ['Record',[['Record','What happened?'],['Recent','Recent actions']]],
+    ['Sales',[['Customers','Customers'],['Invoices','Invoices'],['AR','Money owed to you']]],
+    ['Purchases',[['Vendors','Suppliers'],['Bills','Bills'],['AP','Money you owe']]],
+    ['Inventory',[['Products','Products'],['Stock','Stock counts'],['Val','Stock value']]],
+    ['Assets',[['Assets','Equipment'],['Dep', simple?'Wear &amp; write-off':'Depreciation']]],
+    ['Money',[['Money','Accounts'],['Recon','Bank matching'],['Loans','Loans']]],
+    ...(simple
+      ? [['Month end',[['Close','Closing the month']]]]
+      : [['Accounting',[['CoA','Chart of accounts'],['Journal','Journal'],['Ledger','General ledger'],['TB','Trial balance'],['Close','Period close']]]]),
+    ['Reports', simple
+      ? [['BS','What you own &amp; owe'],['IS','What you made'],['RE','Profit kept in'],['CF','Where cash went'],['Ratios','How you\'re doing']]
+      : [['BS','Balance Sheet'],['IS','Income Statement'],['RE','Retained Earnings'],['CF','Cash Flow'],['Ratios','Ratios']]],
+    ['',[['Learn','Learn'],['Settings','Settings']]]
+  ];
+  return `<div class="wfnav">${groups.map(([g,items])=>
+    (g?`<div class="g">${g}</div>`:'')+items.map(([k,l])=>`<a class="${k===on?'on':''}">${l}</a>`).join('')
+  ).join('')}</div>`;
+};
+let VP_MOB=false;
+const appHead = () => {
+  const simple = document.body.dataset.mode !== 'acct';
+  return `<div class="wfhead">
+    <span class="logo"></span>
+    <span class="sr">Search anything ${'\u2318'}K</span>
+    <span class="pill">September 2026 ▾</span>
+    <span class="ms"><span class="${simple?'on':''}">Simple</span><span class="${simple?'':'on'}">Accounting</span></span>
+    <span class="rec">+ Record</span>
+    <span class="av"></span>
+  </div>`;
+};
+const frame=(url,inner,opts={})=>`<div class="frame ${(opts.mob||VP_MOB)?'mob':''}">
+  <div class="chrome"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">${url}</span></div>
+  <div class="wf ${opts.nonav?'nonav':''}">${opts.nonav?'':nav(opts.on)}<div class="wfcol">${opts.bare?'':appHead()}<div class="wfbody">${inner}</div></div></div></div>`;
+const notes = list => `<div class="notes"><h3>Annotations</h3><ol>${list.map(x=>`<li><span>${x}</span></li>`).join('')}</ol></div>`;
+
+const SCREENS = [
+
+/* ═══════════════ A · ONBOARDING & SETUP ═══════════════ */
+{
+ id:'signup', no:'01', sec:'Onboarding', t:'Sign up & create a business',
+ d:'The first screen. Nothing about accounting appears here — a business name, a type, and one honest sentence about why the type matters.',
+ tags:['!MVP','FR-01','FR-07','M01'],
+ body:()=>frame('books.nimikh.com/start', `
+  <div style="max-width:520px;margin:0 auto;padding:14px 0">
+    ${ph('Let\'s set up your books','This takes about three minutes. You can start recording before you finish.')}
+    <div class="f">
+      ${fi('What\'s your business called?','Rafiq Electronics','','val')}
+      <div>
+        <span class="fl">What kind of business is it? ${n(1)}</span>
+        <div class="picker" style="grid-template-columns:1fr">
+          <div class="pick on"><b>I sell physical products</b><span>You buy stock and sell it. We'll track what you hold and what each sale actually cost you.</span></div>
+          <div class="pick"><b>I sell services</b><span>Your time or expertise. No stock to track, so we'll keep those parts hidden.</span></div>
+          <div class="pick"><b>Both</b><span>Some products, some services.</span></div>
+        </div>
+      </div>
+      ${fi('Where are you?','Bangladesh — Taka (৳)','Sets your currency and date format. You can change it later.','sel val')}
+      <div class="msg dash">${n(2)}<b>Your business year</b>We'll assume July to June, which is standard in Bangladesh. Change it in Settings if yours is different.</div>
+      <div style="display:flex;gap:8px;margin-top:4px">${btn('Continue','pri')}${btn('I already keep books somewhere else','gho')}${n(3)}</div>
+    </div>
+  </div>`, {nonav:true,bare:true}),
+ notes:[
+  '<b>Business type is asked first and drives everything downstream.</b> Choosing "services" hides the entire Inventory and COGS surface for that tenant (PRD §11.3) — a service business never sees an empty stock report or a zero COGS line.',
+  'The fiscal-year default is <b>stated, not asked</b>. Most owners do not know the answer and a required field here would stall the flow. It is shown so it is not a surprise later.',
+  '<b>The migration path is a link, not a fork.</b> "I already keep books somewhere else" routes to the opening-balances wizard (screen 04) rather than making every new user answer a question only some of them have.'
+ ]
+},
+{
+ id:'setup', no:'02', sec:'Onboarding', t:'Setup checklist',
+ d:'The post-signup home. Every step is skippable and resumable, and nothing blocks recording the first transaction.',
+ tags:['!MVP','FR-07','M01'],
+ body:()=>frame('books.nimikh.com/setup', `
+  ${ph('Getting set up','3 of 6 done — you can start recording any time')}
+  <div class="g23">
+    <div class="steps">
+      <div class="step done"><span class="num">✓</span><div><div class="t">Business details</div><div class="d">Rafiq Electronics · retail · Taka</div></div><span class="btn sm gho">Edit</span></div>
+      <div class="step done"><span class="num">✓</span><div><div class="t">Your categories</div><div class="d">Started from the Shop &amp; Retail set — 38 categories ${n(1)}</div></div><span class="btn sm gho">Edit</span></div>
+      <div class="step done"><span class="num">✓</span><div><div class="t">Where you keep money</div><div class="d">City Bank · bKash · Cash drawer</div></div><span class="btn sm gho">Edit</span></div>
+      <div class="step"><span class="num">4</span><div><div class="t">What you started with</div><div class="d">Only if you were already trading before today ${n(2)}</div></div><span class="btn sm">Start</span></div>
+      <div class="step"><span class="num">5</span><div><div class="t">Your products</div><div class="d">Add them now, or as you first sell them</div></div><span class="btn sm">Start</span></div>
+      <div class="step"><span class="num">6</span><div><div class="t">Invite someone</div><div class="d">A bookkeeper or your accountant</div></div><span class="btn sm">Start</span></div>
+    </div>
+    <div class="stack">
+      <div class="msg hard">${n(3)}<b>You don't have to finish this first</b>Record what happened today and come back. Nothing here blocks you.
+        <div style="margin-top:9px">${btn('Record something','pri')}</div></div>
+      ${box('Once you\'re set up you\'ll be able to','<div style="font-size:12px;color:var(--ink-2);display:grid;gap:6px"><div>See whether you actually made money</div><div>See what you own and what you owe</div><div>See who owes you and how late they are</div><div>Hand your accountant one file at year end</div></div>')}
+    </div>
+  </div>`, {on:'Dashboard'}),
+ notes:[
+  'The word <b>"categories", never "chart of accounts"</b>, in Simple mode. The same accounts are shown by name and grouped by purpose, with no codes (FR-15). Switch to Accounting mode and this same step reads "Chart of accounts — 38 accounts".',
+  '<b>Opening balances are framed conditionally.</b> A brand-new business should be able to skip step 4 without wondering what it missed, which is why the description states who it is for rather than what it does.',
+  '<b>Non-blocking setup is a requirement, not a courtesy</b> (FR-07). The single most common failure of accounting onboarding is demanding a complete chart of accounts before the user can do the thing they came to do.'
+ ]
+},
+{
+ id:'coa-template', no:'03', sec:'Onboarding', t:'Category template',
+ d:'Choosing a starting chart of accounts without ever saying "chart of accounts". The accounting reality is one toggle away.',
+ tags:['!MVP','FR-02','FR-15','M02'],
+ body:()=>frame('books.nimikh.com/setup/categories', `
+  ${ph('Your categories','We\'ve suggested a set for a shop. Add, rename or remove anything.')}
+  <div class="g2">
+    ${box('Money coming in','<div class="chips">'+['Product sales','Repair &amp; service income','Delivery charges','Other income'].map(x=>chip(x)).join('')+'</div>')}
+    ${box('What you spend on','<div class="chips">'+['Shop rent','Staff wages','Electricity &amp; utilities','Transport','Packaging','Phone &amp; internet','Marketing','Bank charges','Repairs','Other'].map(x=>chip(x)).join('')+'</div>')}
+  </div>
+  <div class="g2">
+    ${box('What you own','<div class="chips">'+['Bank','bKash','Cash drawer','Stock','Money customers owe you','Shop equipment'].map(x=>chip(x)).join('')+'</div>','set up for you '+n(1))}
+    ${box('What you owe','<div class="chips">'+['Money you owe suppliers','Loans','VAT'].map(x=>chip(x)).join('')+'</div>','set up for you')}
+  </div>
+  <div class="msg dash acct-note">${n(2)}<b>Switch to Accounting mode</b>to see the same list as a numbered chart of accounts with types, parents and normal balances.</div>
+  <div style="margin-top:12px;display:flex;gap:8px">${btn('Use these','pri')}${btn('Add a category')}${btn('Start from a blank list','gho')}</div>`, {on:'Dashboard'}),
+ notes:[
+  'Structural accounts — receivables, payables, stock, VAT — are created <b>silently and marked "set up for you"</b>. The user is not asked to decide something they cannot evaluate, but the accounts are visible so nothing feels hidden.',
+  'Every category here maps to an account with a <b>semantic role</b> (AC-039). Renaming "Shop rent" to anything at all cannot break a posting rule, because no rule references it by name or number.'
+ ]
+},
+{
+ id:'opening', no:'04', sec:'Onboarding', t:'Opening balances',
+ d:'The migration path. The hardest screen in onboarding, because it is where a wrong number silently poisons every report that follows.',
+ tags:['!MVP','FR-06','AC-189','M01'],
+ body:()=>frame('books.nimikh.com/setup/opening-balances', `
+  ${ph('What you started with','As of 1 July 2026 — the day you\'re starting on Nimikh Books')}
+  <div class="g23">
+   <div class="stack">
+    ${box('What you own','<div class="f">'+
+      fi('In the bank','৳ 3,20,000','','val')+fi('In bKash','৳ 48,000','','val')+fi('Cash in the drawer','৳ 20,000','','val')+
+      fi('Stock you\'re holding','৳ 6,85,000','At what you paid for it, not what you\'ll sell it for '+n(1),'val')+
+      fi('Money customers owe you','৳ 1,15,000','You\'ll list each customer next','val')+
+      fi('Rent paid in advance','৳ 70,000','August and September, paid up front','val')+
+      fi('Equipment and fittings','৳ 8,36,000','What it\'s worth now, after the years you\'ve used it','val')+'</div>')}
+    ${box('What you owe','<div class="f">'+
+      fi('Money you owe suppliers','৳ 3,10,000','','val')+fi('Loans outstanding','৳ 5,60,000','','val')+fi('VAT you owe','৳ 28,100','','val')+fi('Used but not yet billed','৳ 9,200','','val')+'</div>')}
+   </div>
+   <div class="stack">
+    ${box('Check','<dl class="kv"><dt>You own</dt><dd>৳ 20,94,000</dd><dt>You owe</dt><dd>৳ 9,07,300</dd><dt><b>Your share</b></dt><dd><b>৳ 11,86,700</b></dd></dl>')}
+    <div class="msg hard">${n(2)}<b>These need to balance</b>Right now they do. If they don't, we'll park the difference somewhere obvious and give you a task to sort it out — we won't refuse to continue.</div>
+    <div class="msg dash">${n(3)}<b>Not sure about a number?</b>Put in your best figure. Everything here can be corrected later, and the correction will be visible in your records rather than overwriting history.</div>
+    ${btn('Save opening balances','pri')}
+   </div>
+  </div>`, {on:'Dashboard'}),
+ notes:[
+  '<b>"At what you paid for it, not what you\'ll sell it for."</b> Valuing stock at retail is the single most common opening-balance error a non-accountant makes, and it overstates both assets and profit. The hint pre-empts it at the exact moment of entry.',
+  'An unbalanced opening posts to a <b>clearly named suspense account</b> with a task attached, rather than blocking (FR-06). Blocking here means the user abandons setup; a visible suspense balance means they finish and fix it.',
+  'The framing is <b>"your share", not "owner\'s equity"</b> — the plain-language reading of the accounting equation (AC-016) at the one moment the user is looking directly at all three of its terms.'
+ ]
+},
+
+/* ═══════════════ B · DASHBOARD & SHELL ═══════════════ */
+{
+ id:'dash', no:'05', sec:'Dashboard', t:'Dashboard',
+ d:'The home screen. Switch mode in the toolbar above — Simple shows plain-language framings, Accounting adds the position summary and links into the ledger.',
+ tags:['!MVP','FR-170…178','M18'],
+ body:()=>frame('books.nimikh.com/', `
+  ${ph('Wednesday, 17 September','Rafiq Electronics',btn('Record what happened','pri'))}
+  <div class="g4">
+    ${st('Money on hand','৳ 4,70,500','bank, bKash and cash '+n(1))}
+    ${st('Profit so far','৳ 51,000','17 days in · August was ৳ 58,000')}
+    ${st('Owed to you','৳ 1,46,465','৳ 54,500 is overdue')}
+    ${st('You owe','৳ 2,26,000','৳ 88,000 due this week')}
+  </div>
+  <div class="g23">
+    <div class="stack">
+      ${box('Needs attention '+n(2),
+        `<div style="display:grid;gap:8px;font-size:12.5px">
+          <div style="display:flex;justify-content:space-between;gap:10px"><span>3 invoices are more than 30 days overdue</span><span class="btn sm">Chase</span></div>
+          <div style="display:flex;justify-content:space-between;gap:10px"><span>Bank statement for August not matched yet</span><span class="btn sm">Match</span></div>
+          <div style="display:flex;justify-content:space-between;gap:10px"><span>August isn't closed — it's 17 days past</span><span class="btn sm">Close it</span></div>
+        </div>`)}
+      ${box('This month so far',
+        '<div class="g3">'+st('Sales','৳ 3,84,000','','q')+st('Cost of those sales','৳ 2,61,120','','q')+st('Left after cost','৳ 1,22,880','32.0% '+n(3),'q')+'</div>')}
+      ${box('Recent','<div style="display:grid;gap:7px;font-size:12.5px;color:var(--ink-2)">'+
+        ['Sold 2 × Walton 32" TV to a walk-in customer — ৳ 47,000',
+         'Paid Sharif Traders ৳ 85,000 against their bill',
+         'Bought 12 × ceiling fan from Rahim Enterprise on credit',
+         'Nusrat Rahman paid invoice INV-2026-000118'].map(x=>`<div>${x}</div>`).join('')+'</div>','last 4')}
+    </div>
+    <div class="stack">
+      <div class="acct-only modeonly">
+        ${box('Position '+n(4),'<dl class="kv"><dt>Assets</dt><dd>৳ 21,15,465</dd><dt>Liabilities</dt><dd>৳ 7,73,367</dd><dt>Equity</dt><dd>৳ 13,42,098</dd><dt>—</dt><dd>A = L + E ✓</dd></dl>')}
+        ${box('Health','<dl class="kv"><dt>Current ratio</dt><dd>3.4</dd><dt>Quick ratio</dt><dd>1.6</dd><dt>Left after cost</dt><dd>32.0%</dd><dt>Stock turns</dt><dd>6.9×</dd></dl>','vs last quarter')}
+      </div>
+      <div class="simple-only modeonly">
+        ${box('What you\'d have left '+n(4),'<div class="st" style="border:0;padding:0"><div class="v">৳ 13,42,098</div><div class="s">if you sold everything and paid everyone off today</div></div>')}
+      </div>
+      ${box('Stock','<div class="st" style="border:0;padding:0"><div class="v">৳ 7,12,000</div><div class="s">at what you paid · 2 items low</div></div>')}
+      ${box('Coming up','<div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:6px"><div>Shop rent — ৳ 35,000 · Fri</div><div>Rahim Enterprise bill — ৳ 53,000 · 28 Sep</div></div>')}
+    </div>
+  </div>`, {on:'Dashboard'}),
+ notes:[
+  '<b>Money on hand is the first figure on the page</b> because it is the number every owner checks first. Getting the ordering wrong here means they check their bank app instead and the product loses the daily habit.',
+  '<b>"Needs attention" is the only actionable list</b> and every row has a verb. An alert without a next step trains the user to ignore alerts.',
+  '<b>Gross margin is shown separately from net profit</b>, in words a retailer can act on ("left after cost"). It is the number that tells Rafiq whether his pricing works — net profit alone cannot distinguish a pricing problem from an overhead problem.',
+  '<b>The one genuinely different tile between modes.</b> Simple mode states the residual in plain language (AC-016); Accounting mode states the equation and asserts it. Same figure, same query — different reader.'
+ ]
+},
+{
+ id:'search', no:'06', sec:'Dashboard', t:'Global search',
+ d:'Command palette across every entity. N-FOS has no global search at all today — four screens have their own box and nothing else is findable.',
+ tags:['MVP','FR-38 gap','SR-01…06'],
+ body:()=>frame('books.nimikh.com/ · ⌘K', `
+  ${ph('Dashboard','')}
+  <div style="max-width:560px;margin:8px auto 0" class="b">
+    <div class="bb" style="padding:0">
+      <div style="padding:11px 13px;border-bottom:1px solid var(--line-2);font-size:13px">rahim<span style="color:var(--ink-4)">|</span></div>
+      <div style="padding:8px 0;font-size:12.5px">
+        <div style="padding:5px 13px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);font-weight:700">Suppliers</div>
+        <div style="padding:6px 13px;background:var(--fill-2)">Rahim Enterprise <span style="color:var(--ink-3)">· you owe ৳ 53,000</span></div>
+        <div style="padding:5px 13px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);font-weight:700;margin-top:5px">Bills</div>
+        <div style="padding:6px 13px">BILL-2026-000241 — Rahim Enterprise <span style="color:var(--ink-3)">· ৳ 53,000 · due 28 Sep</span></div>
+        <div style="padding:6px 13px">BILL-2026-000198 — Rahim Enterprise <span style="color:var(--ink-3)">· paid</span></div>
+        <div class="simple-only modeonly"><div style="padding:5px 13px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);font-weight:700;margin-top:5px">Things you recorded ${n(1)}</div>
+        <div style="padding:6px 13px">Bought 12 × ceiling fan from Rahim Enterprise <span style="color:var(--ink-3)">· 14 Sep</span></div></div>
+        <div class="acct-only modeonly"><div style="padding:5px 13px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-4);font-weight:700;margin-top:5px">Entries</div>
+        <div style="padding:6px 13px">JE-2026-001938 — Bought 12 × ceiling fan <span style="color:var(--ink-3)">· 14 Sep</span></div></div>
+      </div>
+      <div style="padding:8px 13px;border-top:1px solid var(--line-2);font-size:11px;color:var(--ink-3)">↑↓ move · ↵ open · try an amount, a date, or a reference number ${n(2)}</div>
+    </div>
+  </div>`, {on:'Dashboard'}),
+ notes:[
+  '<b>The same records, labelled for the reader.</b> Simple mode groups them as "Things you recorded" and shows the plain-language description; Accounting mode groups them as "Entries" and leads with the reference number. Both are rendered from the same result set — this is a presentation split, not a filter.',
+  '<b>Searching by amount is the behaviour that earns trust.</b> "৳ 53,000" finds the bill, the payment and the entry — the way a real person looks for a transaction they half-remember.'
+ ]
+},
+
+/* ═══════════════ C · THE RECORD FLOW ═══════════════ */
+{
+ id:'record', no:'07', sec:'Record flow', t:'"What happened?" picker',
+ d:'The product\'s central mechanic. The user describes an event in their own words; the engine derives the accounting. No debit, no credit, no account codes.',
+ tags:['!MVP','FR-30','AC-007','AC-055','M04'],
+ body:()=>frame('books.nimikh.com/record', `
+  ${ph('What happened?','Pick the thing that\'s closest. We\'ll work out the bookkeeping.')}
+  <div style="margin-bottom:12px"><div class="fi" style="max-width:340px">Search — e.g. "customer paid"</div></div>
+  <div class="pgrp">Money came in</div>
+  <div class="picker">
+    <div class="pick"><b>I sold something and got paid</b><span>Cash, card or bKash, right away</span></div>
+    <div class="pick on"><b>I sold something, they'll pay later</b><span>You've delivered; the money is still owed ${n(1)}</span></div>
+    <div class="pick"><b>A customer paid an invoice</b><span>Money arriving for something already invoiced</span></div>
+    <div class="pick"><b>A customer paid in advance</b><span>Money for something you haven't delivered yet</span></div>
+    <div class="pick"><b>I put my own money in</b><span>Your money going into the business</span></div>
+    <div class="pick"><b>I took out a loan</b><span>Borrowed money you'll repay</span></div>
+  </div>
+  <div class="pgrp">Money went out</div>
+  <div class="picker">
+    <div class="pick"><b>I paid for something</b><span>Rent, wages, transport, anything</span></div>
+    <div class="pick"><b>I got a bill to pay later</b><span>Received now, paying later</span></div>
+    <div class="pick"><b>I paid a supplier's bill</b><span>Settling something already recorded</span></div>
+    <div class="pick"><b>I paid ahead for something</b><span>Rent or insurance for months to come</span></div>
+    <div class="pick"><b>I took money out for myself</b><span>Your personal draw from the business</span></div>
+  </div>
+  <div class="pgrp">Stock &amp; equipment</div>
+  <div class="picker">
+    <div class="pick"><b>I bought stock</b><span>Goods you intend to sell</span></div>
+    <div class="pick"><b>I bought equipment</b><span>Something that'll last more than a year</span></div>
+    <div class="pick"><b>I moved money</b><span>Between your bank, bKash and cash</span></div>
+  </div>
+  <div class="msg dash acct-note" style="margin-top:14px">${n(2)}<b>Something that doesn't fit?</b>Accounting mode adds a free-form option for anything outside these shapes.</div>`, {on:'Record'}),
+ notes:[
+  '<b>Grouped by what the money did, not by accounting category.</b> "Money came in / went out / stock &amp; equipment" is how an owner narrates their day. Grouping by revenue-expense-asset would be the same list, sorted uselessly.',
+  '<b>Simple mode has no free-form journal entry, deliberately.</b> Every write to the ledger is a named action with a tested posting rule (TR-TXN-01), which is what makes it impossible for a beginner to post something unbalanced or nonsensical. N-FOS already works this way and it should not be relaxed.'
+ ]
+},
+{
+ id:'form-credit-sale', no:'08', sec:'Record flow', t:'Form — sold on credit',
+ d:'A guided form collecting business facts only. The user is never asked which account, which side, or how to balance it.',
+ tags:['!MVP','FR-31','AC-104','M04'],
+ body:()=>frame('books.nimikh.com/record/sold-on-credit', `
+  ${ph('You sold something and they\'ll pay later','')}
+  <div class="g23">
+   <div class="f">
+    ${fi('Who bought it?','Nusrat Rahman','Or type a new name','sel val')}
+    ${fi('What did you sell?','Samsung 43" TV, wall mount, delivery','','val')}
+    <div class="frow">${fi('How much?','৳ 60,165','incl. ৳ 2,865 VAT','val')}${fi('When?','17 Sep 2026','Defaults to today','val')}</div>
+    ${fi('When should they pay by?','15 days — 2 Oct 2026','From Nusrat\'s usual terms '+n(1),'sel val')}
+    ${fi('What kind of sale is it?','Product sales','','sel val')}
+    <div><span class="fl">Proof (optional)</span><div class="img">Drop a photo or file · or take a photo ${n(2)}</div></div>
+    <div style="display:flex;gap:8px">${btn('Record it','pri')}${btn('Cancel','gho')}</div>
+   </div>
+   <div class="stack">
+     <div class="msg dash">${n(3)}<b>First time recording one of these?</b>Selling on credit means you've <em>earned</em> the money even though it hasn't arrived. We'll count it as income now and track it as owed to you until it's paid.
+       <div style="margin-top:8px">${btn('Got it','sm')}</div></div>
+     ${box('Nusrat Rahman','<dl class="kv"><dt>Owes you now</dt><dd>৳ 34,000</dd><dt>Oldest</dt><dd>22 days</dd><dt>Usually pays in</dt><dd>18 days</dd></dl>','')}
+   </div>
+  </div>`, {on:'Record'}),
+ notes:[
+  '<b>Due date is derived and shown, not asked.</b> It comes from the customer\'s stored terms, is stated in plain date form as well as in days, and remains editable. Asking for it would be asking the user to remember their own policy.',
+  '<b>Proof capture is in the form, not a separate step.</b> Attaching a receipt after the fact is a thing nobody does; attaching it while the receipt is in your hand is a thing people do.',
+  '<b>The concept explanation appears once, on first use of this action</b> (FR-183) — at the exact moment the idea becomes load-bearing, not in a manual. Afterwards it is only in the glossary.'
+ ]
+},
+{
+ id:'form-stock', no:'09', sec:'Record flow', t:'Form — bought stock',
+ d:'Where the biggest beginner misconception lives: buying stock is not an expense. The form and the confirmation both say so.',
+ tags:['2Phase 2','FR-94','AC-132','M10'],
+ body:()=>frame('books.nimikh.com/record/bought-stock', `
+  ${ph('You bought stock','')}
+  <div class="g23">
+   <div class="f">
+    ${fi('Who from?','Rahim Enterprise','','sel val')}
+    <div class="b"><div class="bt"><span>What did you buy?</span><span class="mini">+ add line</span></div><div class="bb" style="padding:0">
+      ${T(['Item','~Qty','~Unit cost','~Total'],[
+        {cells:['Ceiling fan — Vision 56"','12','৳ 3,150','৳ 37,800']},
+        {cells:['Wall switch — 2-gang','40','৳ 145','৳ 5,800']},
+        {cells:['<b>Total</b>','','','<b>৳ 43,600</b>'],_c:'tot'}
+      ])}
+    </div></div>
+    <div class="frow">${fi('When?','14 Sep 2026','','val')}${fi('How did you pay?','I\'ll pay later','','sel val')}</div>
+    ${fi('When is it due?','28 Sep 2026','Rahim\'s bill says 14 days','val')}
+    <div style="display:flex;gap:8px">${btn('Record it','pri')}${btn('Cancel','gho')}</div>
+   </div>
+   <div class="stack">
+     <div class="msg hard">${n(1)}<b>This isn't a cost yet</b>Buying stock swaps money (or a promise to pay) for goods. It only becomes a cost when you sell it — that's what keeps your monthly profit honest.</div>
+     ${box('After this you\'ll hold','<dl class="kv"><dt>Ceiling fan</dt><dd>12 → 19</dd><dt>Wall switch</dt><dd>40 → 63</dd><dt>Stock value</dt><dd>৳ 7,55,600</dd></dl>','preview '+n(2))}
+   </div>
+  </div>`, {on:'Record'}),
+ notes:[
+  '<b>The most valuable sentence in the product.</b> Treating a stock purchase as an expense is the error that makes a profitable shop look like it is losing money every time it restocks. It is stated at the point of entry, not left for the user to discover from a strange P&amp;L.',
+  '<b>A live preview of the resulting position</b> before committing. Cheap to compute, and it turns an abstract action into something the user can sanity-check against the boxes actually sitting in their shop.'
+ ]
+},
+{
+ id:'confirm', no:'10', sec:'Record flow', t:'★ Plain-language confirmation',
+ d:'The single largest UX gap in N-FOS today — after posting, the app drops a beginner straight into a debit/credit table its own source calls "the accountant-facing view".',
+ tags:['!MVP','!FR-32','!Closes AUD-32','M04'],
+ body:()=>frame('books.nimikh.com/record/done', `
+  <div style="max-width:600px;margin:6px auto">
+    <div style="text-align:center;margin-bottom:16px">
+      <div style="width:34px;height:34px;border:2px solid var(--ink);border-radius:50%;display:grid;place-items:center;margin:0 auto 10px;font-size:15px">✓</div>
+      <h2 style="margin:0 0 5px;font-size:19px;font-weight:650">Recorded</h2>
+      <p style="margin:0;color:var(--ink-3);font-size:12.5px">Sold a Samsung 43" TV to Nusrat Rahman</p>
+    </div>
+    ${box('What this changed '+n(1),
+      `<div style="display:grid;gap:10px;font-size:13px">
+        <div style="display:flex;justify-content:space-between;gap:12px"><span>Your sales this month</span><span style="font-variant-numeric:tabular-nums">৳ 3,84,000 → <b>৳ 4,41,300</b></span></div>
+        <div style="display:flex;justify-content:space-between;gap:12px"><span>Nusrat now owes you</span><span style="font-variant-numeric:tabular-nums">৳ 34,000 → <b>৳ 94,165</b></span></div>
+        <div style="display:flex;justify-content:space-between;gap:12px"><span>Money on hand</span><span style="font-variant-numeric:tabular-nums;color:var(--ink-3)">no change ${n(2)}</span></div>
+      </div>`)}
+    <div class="msg" style="margin-top:12px">${n(3)}<b>Why didn't my money go up?</b>Because you haven't been paid yet. You've earned ৳ 57,300 (plus ৳ 2,865 of VAT you'll owe) and the whole ৳ 60,165 is now tracked as owed to you. When Nusrat pays, your bank goes up and what she owes goes down — it won't be counted as a sale twice.</div>
+    <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap">
+      ${btn('Record something else','pri')}${btn('Send the invoice')}${btn('Show me the accounting','gho')}${n(4)}${btn('Undo this','gho')}
+    </div>
+  </div>`, {on:'Record'}),
+ notes:[
+  '<b>Generated from the posted entry, never from the form input</b> (TR-TXN-03). If the engine did something other than what the form implied, this screen says what the engine actually did. A confirmation derived from the input is a confirmation that can lie.',
+  '<b>Stating what did <em>not</em> change is as important as what did.</b> "No change" on money on hand is the fact that pre-empts the support ticket.',
+  '<b>This paragraph is the product\'s thesis in one box.</b> It teaches accrual — the concept the source book spends a chapter on — in four sentences, at the only moment the user actually cares about it.',
+  '<b>"Show me the accounting" is opt-in, one click, and never the default destination.</b> That inversion is the whole fix for AUD-32.'
+ ]
+},
+{
+ id:'explain', no:'11', sec:'Record flow', t:'"Show me the accounting"',
+ d:'The bridge between the two modes. The same event, shown as the entry it produced, with every line explained in words.',
+ tags:['MVP','FR-33','FR-182','M19'],
+ body:()=>frame('books.nimikh.com/record/done?explain=1', `
+  <div style="max-width:640px;margin:6px auto">
+    ${ph('What this did to your books','Sold to Nusrat Rahman · 17 Sep 2026 · JE-2026-001947 · INV-2026-000131')}
+    ${box('The entry','<div style="padding:0 0 4px">'+T(['Account','Description','~Debit','~Credit'],[
+      {cells:['<b>1200</b> Accounts Receivable','Nusrat Rahman now owes you this','৳ 60,165','']},
+      {cells:['<b>4100</b> Product Sales','You earned this — it counts as income now','','৳ 57,300']},
+      {cells:['<b>2300</b> VAT Payable','Collected on her behalf — you owe it on','','৳ 2,865']},
+      {cells:['<b>Totals</b>','','<b>৳ 60,165</b>','<b>৳ 60,165</b>'],_c:'tot'}
+    ])+'</div>')}
+    <div class="msg dash" style="margin-top:12px">${n(1)}<b>Why three lines?</b>Most events need two, but this one splits: what Nusrat owes you went up by the full ৳ 60,165, while only ৳ 57,300 is yours — the rest is VAT you're holding for the government. What matters is that both sides still total the same.</div>
+    <div class="g2" style="margin-top:12px">
+      ${box('If it had been a cash sale','<div style="font-size:12px;color:var(--ink-2)">The first line would have been <b>your bank</b> instead of money owed. Everything else is identical. ' + n(2) + '</div>')}
+      ${box('Where this shows up','<div style="font-size:12px;color:var(--ink-2);display:grid;gap:5px"><div>Income Statement — under Sales</div><div>Balance Sheet — under Money customers owe you</div><div>Cash Flow — nowhere yet, no cash has moved</div></div>')}
+    </div>
+    <div style="margin-top:13px;display:flex;gap:8px">${btn('Open the full entry')}${btn('Back','gho')}</div>
+  </div>`, {on:'Record'}),
+ notes:[
+  '<b>Each line carries a plain-language description of its own effect</b>, not just an account name. "Accounts Receivable · ৳60,165 DR" teaches nothing; "Nusrat Rahman now owes you this" teaches the concept the account exists for.',
+  '<b>The counterfactual is the teaching device.</b> Showing what would have differed for a cash sale isolates the one variable, which is how the source book explains everything and why it works in 100 pages.'
+ ]
+},
+{
+ id:'mobile-capture', no:'12', sec:'Record flow', t:'Mobile capture',
+ d:'Recording happens in a shop, on a phone, one-handed. This is the primary interface for the highest-frequency action in the product.',
+ tags:['MVP','FR-34','U8','M04'], mobOnly:true,
+ body:()=>frame('books.nimikh.com/record', `
+  ${ph('I paid for something','')}
+  <div class="f">
+    <div class="img" style="min-height:120px">Tap to photograph the receipt ${n(1)}</div>
+    <div class="frow" style="grid-template-columns:1fr 1fr">
+      <div><span class="fl">How much?</span><div class="fi val" style="font-size:17px">৳ 1,850</div></div>
+      <div><span class="fl">When?</span><div class="fi val">Today</div></div>
+    </div>
+    ${fi('What for?','Transport','','sel val')}
+    ${fi('Paid from','Cash drawer','','sel val')}
+    <div class="chips" style="margin-top:2px">${n(2)}${chip('Transport',1)}${chip('Packaging')}${chip('Utilities')}${chip('Repairs')}</div>
+    ${btn('Record it','pri')}
+  </div>
+  <div class="msg dash" style="margin-top:14px">${n(3)}<b>Repeat of a recent one?</b>Tap any of your last few and just change the amount.</div>`, {mob:true, nonav:true, bare:true}),
+ notes:[
+  '<b>Amount first and largest.</b> On a phone the user is standing in their shop holding a receipt; the amount is the thing they are looking at. Every other field has a sensible default.',
+  '<b>Recent categories as one-tap chips</b>, ordered by this user\'s own frequency. The tenth transport expense should take three taps, not eight (U10).',
+  '<b>The repeat path is surfaced, not buried.</b> Most small-business transactions are near-duplicates of previous ones, and the product should exploit that rather than making every entry a fresh form.'
+ ]
+},
+{
+ id:'recent', no:'13', sec:'Record flow', t:'Recent actions & undo',
+ d:'Correction without fear. Nothing is deleted; a correction is a reversal, and the plain-language framing says so honestly.',
+ tags:['MVP','FR-35','FR-36','AC-064'],
+ body:()=>frame('books.nimikh.com/record/recent', `
+  ${ph('What you\'ve recorded','Tap any to record a similar one',btn('Record something','pri'))}
+  ${box('Today','<div style="padding:0">'+T(['','What happened','~Amount',''],[
+    {cells:['09:40','Sold a Samsung 43" TV to Nusrat Rahman <span style="color:var(--ink-3)">· she\'ll pay later</span>','৳ 52,000','<span class="btn sm gho">Repeat</span>']},
+    {cells:['09:12','Paid for transport <span style="color:var(--ink-3)">· from cash drawer</span>','৳ 1,850','<span class="btn sm gho">Repeat</span>']},
+    {cells:['08:55','Sharif Traders bill paid <span style="color:var(--ink-3)">· from bank</span>','৳ 85,000','<span class="btn sm gho">Repeat</span>']}
+  ])+'</div>')}
+  <div style="height:12px"></div>
+  ${box('Yesterday','<div style="padding:0">'+T(['','What happened','~Amount',''],[
+    {cells:['16:20','Bought 12 × ceiling fan from Rahim Enterprise','৳ 43,600','<span class="btn sm gho">Repeat</span>']},
+    {cells:['11:05','<s style="color:var(--ink-3)">Sold 1 × rice cooker — ৳ 4,200</s><br><span style="color:var(--ink-3);font-size:11.5px">Corrected the same day · wrong customer ' + n(1) + '</span>','৳ 4,200','<span class="btn sm gho">View</span>']}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:13px">${n(2)}<b>Made a mistake?</b>Open it and choose <em>Undo</em>. We'll record a correction — the original stays in your records so your history is always honest, which is what your accountant will expect to see.</div>`, {on:'Recent'}),
+ notes:[
+  '<b>A corrected item stays visible, struck through, with the reason.</b> Hiding it would be friendlier and would also be a lie about what the books contain. The reversal is a first-class thing the user can see and understand.',
+  '<b>"Undo" is the user\'s word; "reversal" is the accountant\'s.</b> Both are true of the same operation, and the explanation gives the user the accountant\'s reason for why undo works this way — which is what makes the constraint feel like integrity rather than obstruction.'
+ ]
+},
+];
+
+SCREENS.push(
+
+/* ═══════════════ D · SALES & RECEIVABLES ═══════════════ */
+{
+ id:'customers', no:'14', sec:'Sales', t:'Customers',
+ d:'The list, sorted by what the owner actually needs to know: who owes the most, for the longest.',
+ tags:['MVP','FR-70','M08'],
+ body:()=>frame('books.nimikh.com/customers', `
+  ${ph('Customers','12 customers · ৳ 1,46,465 owed to you',btn('Add customer','pri'))}
+  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+    <div class="fi" style="max-width:280px;flex:1">Search by name, phone or company</div>
+    <div class="chips">${chip('All',1)}${chip('Owes you')}${chip('Overdue')}</div>
+  </div>
+  ${box('','<div style="padding:0">'+T(['Customer','~Owes you','~Oldest','Terms',''],[
+    {cells:['<b>Karim Traders</b><br><span style="color:var(--ink-3);font-size:11px">01819-xxxxxx</span>','৳ 42,000','<span style="color:var(--ink)">47 days ' + n(1) + '</span>','30 days','<span class="btn sm">Send reminder</span>']},
+    {cells:['<b>Bengal Interiors</b>','৳ 52,300','12 days','15 days','<span class="btn sm">Send reminder</span>']},
+    {cells:['<b>Nusrat Rahman</b><br><span style="color:var(--ink-3);font-size:11px">Rahman Consulting · 01711-xxxxxx</span>','৳ 34,165','<span style="color:var(--ink-3)">not due</span>','15 days','<span class="btn sm gho">Statement</span>']},
+    {cells:['<b>Shahid Ahmed</b>','৳ 18,000','<span style="color:var(--ink-3)">not due</span>','15 days','<span class="btn sm gho">Statement</span>']},
+    {cells:['<b>Walk-in customers</b><br><span style="color:var(--ink-3);font-size:11px">cash sales, no account</span>','—','—','—',''] },
+    {cells:['<b>Total</b>','<b>৳ 1,46,465</b>','','',''],_c:'tot'}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(2)}<b>A note on the list order</b>Sorted by how overdue, then by how much — not alphabetically. Alphabetical is only useful when you already know who you're looking for.</div>`, {on:'Customers'}),
+ notes:[
+  '<b>Age is shown in days, not as a bucket name.</b> "47 days" is immediately actionable; "31–60" requires the reader to translate. The buckets appear on the aging report, where comparison across customers is the point.',
+  'The default sort is a product decision with a reason, and it is worth writing down: this list is opened to answer "who should I chase", not "where is Karim".'
+ ]
+},
+{
+ id:'invoice-edit', no:'15', sec:'Sales', t:'Invoice editor',
+ d:'Line items with per-line revenue category — N-FOS today allows only one revenue account for a whole invoice.',
+ tags:['MVP','FR-71','FR-79','M08'],
+ body:()=>frame('books.nimikh.com/invoices/new', `
+  ${ph('New invoice','INV-2026-000131 · will be numbered when you issue it',btn('Save draft','')+btn('Issue &amp; send','pri'))}
+  <div class="g23">
+   <div class="stack">
+    <div class="frow">${fi('Bill to','Nusrat Rahman','','sel val')}${fi('Job / reference','Office refit — phase 2','')}</div>
+    <div class="frow">${fi('Issue date','17 Sep 2026','','val')}${fi('Due','2 Oct 2026 · 15 days','From this customer\'s terms','sel val')}</div>
+    <div class="b"><div class="bt"><span>Items</span><span class="mini">+ add line</span></div><div class="bb" style="padding:0">
+     ${T(['Description','Category','~Qty','~Price','~Amount'],[
+       {cells:['Samsung 43" TV','Product sales','1','52,000','52,000']},
+       {cells:['Wall mount + installation','Repair &amp; service income ' + n(1),'1','4,500','4,500']},
+       {cells:['Delivery','Delivery charges','1','800','800']}
+     ])}
+    </div></div>
+    ${fi('Note on the invoice','Thank you for your business. Payment by bKash or bank transfer.','')}
+   </div>
+   <div class="stack">
+    ${box('Totals','<dl class="kv"><dt>Subtotal</dt><dd>৳ 57,300</dd><dt>VAT 5%</dt><dd>৳ 2,865</dd><dt><b>Total</b></dt><dd><b>৳ 60,165</b></dd></dl>')}
+    <div class="msg dash">${n(2)}<b>Issuing this counts it as income</b>even though nothing has been paid yet. It'll show as owed to you until Nusrat pays.</div>
+    ${box('Look','<div style="font-size:12px;color:var(--ink-2);display:grid;gap:6px"><div>Logo — <span class="btn sm gho">upload</span></div><div>Colour, terms and footer</div><div>' + btn('Preview PDF','sm') + '</div></div>')}
+   </div>
+  </div>`, {on:'Invoices'}),
+ notes:[
+  '<b>Category is per line, not per invoice.</b> This invoice mixes product revenue, service revenue and delivery — three different revenue accounts on one document. N-FOS models one revenue account per invoice, which would force this real and ordinary invoice to be misclassified.',
+  '<b>The accrual consequence is stated at the point of issue</b>, because "I invoiced them" and "I got paid" are the same event in most owners\' heads until something tells them otherwise.'
+ ]
+},
+{
+ id:'receipt', no:'16', sec:'Sales', t:'Record a receipt',
+ d:'Allocation across several invoices, and the sentence that stops revenue being counted twice.',
+ tags:['!MVP','FR-73','AC-106','M08'],
+ body:()=>frame('books.nimikh.com/customers/nusrat/receipt', `
+  ${ph('Nusrat Rahman paid you','')}
+  <div class="g23">
+   <div class="f">
+    <div class="frow">${fi('How much?','৳ 60,000','','val')}${fi('When?','17 Sep 2026','','val')}</div>
+    ${fi('Into','City Bank — current account','','sel val')}
+    <div class="b"><div class="bt"><span>What is it paying for?</span><span class="mini">auto-matched oldest first ' + n(1) + '</span></div><div class="bb" style="padding:0">
+     ${T(['Invoice','Issued','~Outstanding','~Applying'],[
+       {cells:['INV-2026-000118','26 Aug','৳ 34,000','<b>৳ 34,000</b>']},
+       {cells:['INV-2026-000131','17 Sep','৳ 60,165','<b>৳ 26,000</b>']},
+       {cells:['<b>Total applied</b>','','','<b>৳ 60,000</b>'],_c:'tot'}
+     ])}
+    </div></div>
+    <div class="msg">${n(2)}<b>Leaves ৳ 34,165 still owed on INV-2026-000131</b>That invoice will show as part-paid.</div>
+    <div style="display:flex;gap:8px">${btn('Record the payment','pri')}${btn('Cancel','gho')}</div>
+   </div>
+   <div class="stack">
+    <div class="msg hard">${n(3)}<b>This isn't new income</b>You counted these sales when you invoiced them. This is the money arriving — your bank goes up, what Nusrat owes goes down. Your profit doesn't change.</div>
+   </div>
+  </div>`, {on:'Customers'}),
+ notes:[
+  '<b>Oldest-first allocation is the default and is stated.</b> It is what most businesses do and what most customers intend, but it is a real accounting decision, so it is visible and editable rather than silent.',
+  '<b>The remainder is spelled out before committing.</b> Part-payment is where allocation errors hide, and stating the consequence in advance is cheaper than an aging report that looks wrong a month later.',
+  '<b>The double-counting misconception, addressed head-on.</b> This and screen 10 are the two places the product earns the right to be trusted with the concept of accrual.'
+ ]
+},
+{
+ id:'ar-aging', no:'17', sec:'Sales', t:'Money owed to you (AR aging)',
+ d:'A real report page. N-FOS already computes buckets on this shape and renders them as one line of dashboard text with nowhere to go (AUD-33).',
+ tags:['MVP','FR-75','Closes AUD-33','M08'],
+ body:()=>frame('books.nimikh.com/reports/ar-aging', `
+  ${ph('Money owed to you','As at 17 September 2026 · accrual basis', btn('Export')+btn('Print')) }
+  <div class="g4">${st('Total owed','৳ 1,46,465')}${st('Not due yet','৳ 91,965')}${st('Overdue','৳ 54,500','37% of the total ' + n(1))}${st('Over 90 days','৳ 0','')}</div>
+  ${box('','<div style="padding:0">'+T(['Customer','~Not due','~1–30','~31–60','~61–90','~90+','~Total'],[
+    {cells:['Karim Traders','—','—','৳ 42,000','—','—','৳ 42,000']},
+    {cells:['Bengal Interiors','৳ 39,800','৳ 12,500','—','—','—','৳ 52,300']},
+    {cells:['Nusrat Rahman','৳ 34,165','—','—','—','—','৳ 34,165']},
+    {cells:['Shahid Ahmed','৳ 18,000','—','—','—','—','৳ 18,000']},
+    {cells:['<b>Total</b>','<b>৳ 91,965</b>','<b>৳ 12,500</b>','<b>৳ 42,000</b>','<b>—</b>','<b>—</b>','<b>৳ 1,46,465</b>'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(2)}<b>How to read this</b>Anything to the right of "not due" is late. Money in the 61–90 and 90+ columns is the money most likely never to arrive — chase it before it gets there. Your average customer takes <b>26 days</b> to pay; last quarter it was 21. ${n(3)}</div>`, {on:'AR'}),
+ notes:[
+  '<b>Every bucket cell drills through</b> to the invoices behind it (FR-52). A total the user cannot open is a total the user cannot act on.',
+  '<b>"How to read this" ships with every report</b> (RS-07). The reading is specific to this report and states the action, not the definition.',
+  '<b>The collection-period trend is the actual insight,</b> and it links straight to the ratio (AC-180a). The source book makes exactly this point — a steadily rising collection period means the credit policy needs revisiting.'
+ ]
+},
+{
+ id:'statement', no:'18', sec:'Sales', t:'Customer statement',
+ d:'A sendable document: opening balance, movements, closing balance. Does not exist in N-FOS.',
+ tags:['MVP','FR-76','M08'],
+ body:()=>frame('books.nimikh.com/customers/nusrat/statement', `
+  ${ph('Statement — Nusrat Rahman','1 Aug – 17 Sep 2026', btn('Email')+btn('Download PDF','pri'))}
+  ${box('','<div style="padding:0">'+T(['Date','Reference','What','~Charged','~Paid','~Balance'],[
+    {cells:['1 Aug','','Opening balance','','','৳ 12,000']},
+    {cells:['26 Aug','INV-2026-000118','Ceiling fans × 6','৳ 34,000','','৳ 46,000']},
+    {cells:['3 Sep','RCP-2026-000402','Payment received','','৳ 12,000','৳ 34,000']},
+    {cells:['17 Sep','INV-2026-000131','TV, mount, delivery','৳ 60,165','','৳ 94,165']},
+    {cells:['17 Sep','RCP-2026-000441','Payment received','','৳ 60,000','৳ 34,165']},
+    {cells:['<b>Closing balance</b>','','','','','<b>৳ 34,165</b>'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+   <div class="msg">${n(1)}<b>Ageing of the ৳ 34,165</b>All of it relates to INV-2026-000131, due 2 October. Nothing on this account is overdue.</div>
+   <div class="msg dash">${n(2)}<b>Sending this is the polite first chase.</b>A statement is a record, not a demand — most late payments are administrative, not financial.</div>
+  </div>`, {on:'Customers'}),
+ notes:[
+  '<b>The running balance column is what makes a statement a statement.</b> A list of invoices and a list of payments is data; the running balance is the argument.',
+  '<b>The aging note is generated, not written by the user.</b> Sending a statement without knowing whether anything on it is actually overdue is how a business annoys a customer who paid on time.'
+ ]
+},
+
+/* ═══════════════ E · PURCHASES & PAYABLES ═══════════════ */
+{
+ id:'vendors', no:'19', sec:'Purchases', t:'Suppliers',
+ d:'The mirror of customers, ordered by what is due soonest rather than by size.',
+ tags:['MVP','FR-80','M09'],
+ body:()=>frame('books.nimikh.com/vendors', `
+  ${ph('Suppliers','8 suppliers · ৳ 2,26,000 owed by you',btn('Add supplier','pri'))}
+  ${box('','<div style="padding:0">'+T(['Supplier','~You owe','~Next due','What you buy',''],[
+    {cells:['<b>Rahim Enterprise</b>','৳ 53,000','<span style="color:var(--ink)">28 Sep · 11 days</span>','Fans, switches, fittings','<span class="btn sm">Pay</span>']},
+    {cells:['<b>Sharif Traders</b>','৳ 88,000','<span style="color:var(--ink)">Thu · 3 days</span>','TVs, appliances','<span class="btn sm">Pay</span>']},
+    {cells:['<b>City Landlord</b>','৳ 35,000','<span style="color:var(--ink)">Fri · 4 days</span>','Shop rent','<span class="btn sm">Pay</span>']},
+    {cells:['<b>Padma Logistics</b>','৳ 50,000','2 Oct · 15 days','Delivery','<span class="btn sm gho">View</span>']},
+    {cells:['<b>Total</b>','<b>৳ 2,26,000</b>','','',''],_c:'tot'}
+  ])+'</div>')}
+  <div style="height:12px"></div>
+  ${box('Payment calendar '+n(1),
+    '<div class="g4">'+st('This week','৳ 1,23,000','2 bills · Thu, Fri','q')+st('Next week','৳ 53,000','1 bill · 28 Sep','q')+st('Early October','৳ 50,000','1 bill','q')+st('Money on hand','৳ 4,70,500','','q')+'</div>')}`, {on:'Vendors'}),
+ notes:[
+  '<b>Sorted by urgency, not by amount</b> — the inverse of the customer list, because the question is different. Customers: who should I chase. Suppliers: what must I pay next.',
+  '<b>Money on hand sits inside the payment calendar</b> so the comparison the owner is actually making — can I cover this — is on one line without arithmetic.'
+ ]
+},
+{
+ id:'bill', no:'20', sec:'Purchases', t:'Bill entry',
+ d:'Where a bill line goes to expense, to stock, or to equipment — determined per line, because a real supplier invoice mixes them.',
+ tags:['MVP','FR-81','M09'],
+ body:()=>frame('books.nimikh.com/bills/new', `
+  ${ph('Bill from a supplier','')}
+  <div class="g23">
+   <div class="stack">
+    <div class="frow">${fi('Supplier','Rahim Enterprise','','sel val')}${fi('Their invoice number','RE/2026/0912','As printed on their bill '+n(1),'val')}</div>
+    <div class="frow">${fi('Bill date','14 Sep 2026','','val')}${fi('Due','28 Sep 2026','','val')}</div>
+    <div class="b"><div class="bt"><span>What\'s on it</span><span class="mini">+ add line</span></div><div class="bb" style="padding:0">
+     ${T(['Description','Goes to','~Amount'],[
+       {cells:['Ceiling fan × 12','<span class="chip">Stock</span> Vision 56"','৳ 37,800']},
+       {cells:['Wall switch × 40','<span class="chip">Stock</span> 2-gang','৳ 5,800']},
+       {cells:['Delivery to shop','<span class="chip">Cost of stock</span> ' + n(2),'৳ 900']},
+       {cells:['Counter display stand','<span class="chip">Equipment</span> ' + n(3),'৳ 8,500']},
+       {cells:['<b>Total</b>','','<b>৳ 53,000</b>'],_c:'tot'}
+     ])}
+    </div></div>
+   </div>
+   <div class="stack">
+    <div class="msg dash">${n(4)}<b>Three different things on one bill</b>Two lines become stock, one adds to what that stock cost you, and one is equipment you'll use for years. We handle each correctly — you just say what it is.</div>
+    <div><span class="fl">Attach the bill</span><div class="img">Photo or PDF</div></div>
+    ${btn('Record the bill','pri')}
+   </div>
+  </div>`, {on:'Bills'}),
+ notes:[
+  '<b>Their reference number is captured separately from ours.</b> The supplier quotes their number when chasing; the books need our own gap-free sequence. N-FOS generates the internal <code>BILL-YYYY-NNNNNN</code> series correctly; the supplier-side reference is a new field.',
+  '<b>Freight-in attaches to the cost of stock, not to expenses.</b> It is a real cost of getting the goods sellable, and treating it as an expense understates COGS and overstates margin.',
+  '<b>The capitalize-or-expense decision surfaces here too</b>, not only in the "bought equipment" flow — because in practice equipment arrives on an ordinary supplier bill.',
+  'The explanation names all three treatments in one sentence. This is a case where saying more is clearer than saying less, because the user is about to see three different outcomes from one document.'
+ ]
+},
+
+/* ═══════════════ F · INVENTORY (PHASE 2) ═══════════════ */
+{
+ id:'products', no:'21', sec:'Inventory', t:'Products & stock',
+ d:'Live quantity and value per item. Requires the perpetual inventory engine.',
+ tags:['2Phase 2','FR-90','FR-97','M10'],
+ body:()=>frame('books.nimikh.com/products', `
+  ${ph('Products','48 products · ৳ 7,12,000 of stock at cost',btn('Add product','pri'))}
+  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+    <div class="fi" style="max-width:260px;flex:1">Search products</div>
+    <div class="chips">${chip('All',1)}${chip('Low stock (2)')}${chip('Out of stock')}${chip('Not moving')}</div>
+  </div>
+  ${box('','<div style="padding:0">'+T(['Product','~In stock','~Value at cost','~Sells for','~Left after cost','Movement'],[
+    {cells:['<b>Ceiling fan</b> — Vision 56"','19','৳ 59,850','৳ 4,200','25%','12 sold this month']},
+    {cells:['<b>Samsung 43" TV</b>','4','৳ 1,68,000','৳ 52,000','19%','3 sold this month']},
+    {cells:['<b>Wall switch</b> — 2-gang','63','৳ 9,135','৳ 240','40%','40 sold this month']},
+    {cells:['<b>Rice cooker</b> — Walton 1.8L','2 <span style="color:var(--ink)">· low</span> ' + n(1),'৳ 4,900','৳ 3,400','28%','8 sold this month']},
+    {cells:['<b>Extension board</b> — 4 socket','31','৳ 6,510','৳ 320','34%','<span style="color:var(--ink-3)">none in 60 days</span> ' + n(2)]},
+    {cells:['<b>All 48 products</b>','','<b>৳ 7,12,000</b>','','',''],_c:'tot'}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(3)}<b>Costing method: first in, first out</b>When you sell, we assume the oldest stock goes first. That's the most common choice and usually the closest to what physically happens. <span class="btn sm gho">See what the other methods would give</span></div>`, {on:'Products'}),
+ notes:[
+  '<b>Margin per product is the number a shop owner can act on</b>, and it is only computable once COGS exists. Until the inventory engine lands, this column cannot honestly be shown.',
+  '<b>"None in 60 days" is a stronger signal than low stock</b> — dead stock is money sitting on a shelf. Surfacing it turns the inventory module from record-keeping into advice.',
+  '<b>The costing method is stated in plain language on the page it affects</b>, with a route to compare. The source book\'s central point about FIFO/LIFO/average is that the same facts give different answers, so the choice must never be invisible.'
+ ]
+},
+{
+ id:'layers', no:'22', sec:'Inventory', t:'Cost layers — why COGS is what it is',
+ d:'The full cost history of one product. Every taka of what a sale cost you traces to the specific purchase it came from.',
+ tags:['2Phase 2','TR-INV-01','AC-144','M10'],
+ body:()=>frame('books.nimikh.com/products/ceiling-fan', `
+  ${ph('Ceiling fan — Vision 56"','19 in stock · ৳ 59,850 at cost')}
+  <div class="tabs"><span>Overview</span><span class="on">Cost layers</span><span>Movements</span><span>Sales</span></div>
+  <div class="g23">
+   <div class="stack">
+    ${box('What you\'re holding, and what it cost '+n(1),'<div style="padding:0">'+T(['Bought','From','~Qty left','~Unit cost','~Value'],[
+      {cells:['14 Sep','Rahim Enterprise','12','৳ 3,150','৳ 37,800']},
+      {cells:['28 Aug','Rahim Enterprise','7','৳ 3,150','৳ 22,050']},
+      {cells:['<b>Total</b>','','<b>19</b>','','<b>৳ 59,850</b>'],_c:'tot'}
+    ])+'</div>')}
+    ${box('Last sale — 6 units on 16 Sep','<div style="padding:0">'+T(['Taken from','~Qty','~Unit cost','~Cost'],[
+      {cells:['Bought 12 Aug @ ৳ 2,980','6','৳ 2,980','৳ 17,880']},
+      {cells:['<b>Cost of that sale</b>','','','<b>৳ 17,880</b>'],_c:'tot'},
+      {cells:['<span style="color:var(--ink-3)">Sold for</span>','','','৳ 25,200']},
+      {cells:['<b>You made</b>','','','<b>৳ 7,320</b>'],_c:'tot'}
+    ])+'</div>','oldest first · FIFO '+n(2))}
+   </div>
+   <div class="stack">
+    ${box('If you used a different method '+n(3),'<dl class="kv"><dt>FIFO <span style="color:var(--ink-3)">(yours)</span></dt><dd>৳ 17,880</dd><dt>Last in, first out</dt><dd>৳ 18,900</dd><dt>Average cost</dt><dd>৳ 18,655</dd></dl><div style="font-size:11.5px;color:var(--ink-3);margin-top:8px">Same six fans, same shelf. Three different costs, three different stock values, three different reported profits.</div>')}
+    <div class="msg dash">${n(4)}<b>LIFO and Bangladesh</b>IFRS — which Bangladesh follows — doesn't permit last in, first out. It's here because it's a standard method, but we'll warn you before you pick it.</div>
+   </div>
+  </div>`, {on:'Products'}),
+ notes:[
+  '<b>Layer consumption is recorded, not just computed</b> (TR-INV-01). Without it a COGS figure is an assertion; with it, every taka traces to a specific purchase — which is what makes the number defensible to an accountant.',
+  '<b>Gross profit is shown per sale</b>, right where the cost was determined. This is the moment a shop owner learns what margin actually means.',
+  '<b>The method comparison is the source book\'s Chapter 13 made concrete.</b> Showing three answers to the same physical facts is the only way the choice stops feeling arbitrary.',
+  '<b>An honest jurisdiction warning.</b> The book presents LIFO as freely available, which is true under US GAAP and false where this product will mostly be used. Recorded as conflict C-02 in Document 1.'
+ ]
+},
+{
+ id:'stock-count', no:'23', sec:'Inventory', t:'Stock count',
+ d:'Counting what is actually there, and being honest about what the variance means.',
+ tags:['2Phase 2','FR-96','AC-143','M10'],
+ body:()=>frame('books.nimikh.com/stock-counts/new', `
+  ${ph('Stock count — 30 September','Count what\'s on the shelf. We\'ll tell you where it differs.',btn('Save progress')+btn('Finish count','pri'))}
+  ${box('','<div style="padding:0">'+T(['Product','~Should be','~Counted','~Difference','~Value effect'],[
+    {cells:['Ceiling fan — Vision 56"','19','19','—','—']},
+    {cells:['Samsung 43" TV','4','4','—','—']},
+    {cells:['Wall switch — 2-gang','63','59','<span style="color:var(--ink)">−4</span> ' + n(1),'−৳ 580']},
+    {cells:['Rice cooker — Walton 1.8L','2','2','—','—']},
+    {cells:['Extension board — 4 socket','31','32','+1','+৳ 210']},
+    {cells:['<b>Net</b>','','','','<b>−৳ 370</b>'],_c:'tot'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+   <div class="msg hard">${n(2)}<b>What a shortfall means</b>Four switches are missing — breakage, theft, or a sale that never got recorded. We'll book it as a stock loss so your stock figure matches reality. It'll show as its own line, not buried inside what your sales cost you.</div>
+   <div class="msg dash">${n(3)}<b>Because you track stock continuously</b>we can tell you the difference at all. A business that only counts at period end can't separate losses from sales — they're both just "gone".</div>
+  </div>`, {on:'Stock'}),
+ notes:[
+  '<b>"Should be" versus "counted" is the entire screen.</b> Naming the expected figure before the user enters theirs is what makes a count a check rather than a data-entry chore.',
+  '<b>Shrinkage gets its own account and its own line</b>, rather than being absorbed into cost of sales. An owner losing ৳370 a month to breakage should be able to see that as a number.',
+  '<b>An honest statement of a real limitation of the alternative</b> (AC-143). The source book makes exactly this point about the periodic method, and the product should not imply a precision it does not have when a business chooses periodic.'
+ ]
+},
+{
+ id:'cogs', no:'24', sec:'Inventory', t:'★ Cost of sales worksheet',
+ d:'The periodic COGS equation, shown term by term. The corrected version — including the four accounts an earlier draft of Document 1 forgot to clear.',
+ tags:['2Phase 2','FR-101','AC-141','F-13'],
+ body:()=>frame('books.nimikh.com/reports/cogs', `
+  ${ph('What your sales cost you','September 2026 · counted at period end',btn('Export')+btn('Print'))}
+  <div class="g23">
+   <div class="stack">
+   ${box('The working '+n(1),'<div style="padding:0">'+T(['','~Amount'],[
+     {cells:['Stock you started with, 1 Sep','৳ 6,85,000']},
+     {cells:['Stock you bought','৳ 4,35,000']},
+     {cells:['<span style="color:var(--ink-3)">less</span> returned to suppliers','(৳ 8,600)']},
+     {cells:['<span style="color:var(--ink-3)">less</span> supplier discounts','(৳ 4,200)']},
+     {cells:['<span style="color:var(--ink-3)">plus</span> delivery in ' + n(2),'৳ 6,900']},
+     {cells:['<b>Stock you could have sold</b>','<b>৳ 11,14,100</b>'],_c:'tot'},
+     {cells:['<span style="color:var(--ink-3)">less</span> stock still on the shelf, 30 Sep','(৳ 7,12,000)']},
+     {cells:['<b>So your sales cost you</b>','<b>৳ 4,02,100</b>'],_c:'tot dbl'}
+   ])+'</div>')}
+   </div>
+   <div class="stack">
+    ${box('Which means','<dl class="kv"><dt>Sales</dt><dd>৳ 5,91,300</dd><dt>Cost of those sales</dt><dd>৳ 4,02,100</dd><dt><b>Left after cost</b></dt><dd><b>৳ 1,89,200</b></dd><dt>Which is</dt><dd>32.0%</dd></dl>')}
+    <div class="msg dash">${n(3)}<b>One thing this can't tell you</b>Anything lost or stolen is bundled into the figure above, because it isn't on the shelf and there's no way to tell it apart from a sale. If that matters to you, switch to continuous stock tracking.</div>
+   </div>
+  </div>`, {on:'Val'}),
+ notes:[
+  '<b>Every term of the equation is a visible line, in the order the source book presents it.</b> The user can check the arithmetic themselves, which is the difference between a figure they trust and a figure they accept.',
+  '<b>Returns, discounts and delivery-in are separate lines because they are separate accounts</b> that the period-end entry must clear. Omitting them — as an earlier draft of the domain map did — leaves those balances sitting on the trial balance double-counting cost.',
+  '<b>The limitation is stated on the report, with the remedy.</b> The book is explicit that the periodic equation silently absorbs shrinkage; a product that presents this number without that caveat is overstating its own precision.'
+ ]
+}
+);
+
+SCREENS.push(
+
+/* ═══════════════ G · ASSETS (PHASE 2) ═══════════════ */
+{
+ id:'assets', no:'25', sec:'Assets', t:'Equipment register',
+ d:'Cost, what has been written off so far, and what it is worth on the books. N-FOS holds every asset at cost forever.',
+ tags:['2Phase 2','FR-110','AC-120','M12'],
+ body:()=>frame('books.nimikh.com/assets', `
+  ${ph('Equipment','5 items · ৳ 7,86,500 on the books',btn('Add equipment','pri'))}
+  ${box('','<div style="padding:0">'+T(['Item','In use from','~Cost','~Written off so far','~Worth on your books','Spread over'],[
+    {cells:['<b>Delivery van</b> — Suzuki','1 Apr 2025','৳ 8,50,000','৳ 2,40,000','৳ 6,10,000','5 years']},
+    {cells:['<b>Shop fittings</b>','1 Aug 2024','৳ 2,40,000','৳ 1,04,000','৳ 1,36,000','5 years']},
+    {cells:['<b>Laptop</b> — Dell','1 Feb 2025','৳ 72,000','৳ 40,000','৳ 32,000','3 years']},
+    {cells:['<b>Counter display stand</b>','1 Oct 2026 ' + n(1),'৳ 8,500','৳ 0','৳ 8,500','3 years']},
+    {cells:['<b>Signage</b> <span style="color:var(--ink-3)">· fully written off</span>','8 Jan 2023','৳ 45,000','৳ 45,000','৳ 0 ' + n(2),'3 years']},
+    {cells:['<b>Total</b>','','<b>৳ 12,15,500</b>','<b>৳ 4,29,000</b>','<b>৳ 7,86,500</b>',''],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(3)}<b>Why "written off so far" is its own column</b>We never reduce what you paid — that stays on record. The write-off accumulates alongside it, so you can always see both the original price and how much of it you've used up.</div>`, {on:'Assets'}),
+ notes:[
+  '<b>"In use from", not "bought".</b> Depreciation starts when an asset goes into service, not when the invoice is dated. The display stand was bought on 14 September and goes into service on 1 October, so it carries no charge yet — showing the purchase date here would make its zero look like a bug.',
+  '<b>A fully written-off asset stays on the register at zero</b>, not removed. It is still in the shop, it is still insurable, and removing it would make the register disagree with reality.',
+  '<b>The contra-account concept, explained without the word "contra".</b> AC-118 and AC-119 exist because keeping cost and accumulated depreciation separate preserves information; that reason is what the user is told. The two totals here tie exactly to the Balance Sheet: ৳ 12,15,500 less ৳ 4,29,000.'
+ ]
+},
+{
+ id:'dep-schedule', no:'26', sec:'Assets', t:'Depreciation schedule',
+ d:'The full schedule shown before anything posts, so the user can see the plan rather than discover it monthly.',
+ tags:['2Phase 2','FR-113','AC-114','AC-117','F-21','M12'],
+ body:()=>frame('books.nimikh.com/assets/delivery-van', `
+  ${ph('Delivery van — Suzuki','Bought 12 Mar 2025 for ৳ 8,50,000 · in use since 1 Apr 2025',btn('Sell or scrap it')+btn('Edit'))}
+  <div class="g23">
+   <div class="stack">
+    ${box('The plan '+n(1),'<div style="padding:0">'+T(['Year','~Opening value','~Written off','~Running total','~Closing value'],[
+      {cells:['2024–25 <span style="color:var(--ink-3)">· 3 months</span> ' + n(2),'৳ 8,50,000','৳ 40,000','৳ 40,000','৳ 8,10,000']},
+      {cells:['2025–26','৳ 8,10,000','৳ 1,60,000','৳ 2,00,000','৳ 6,50,000']},
+      {cells:['2026–27 <span style="color:var(--ink-3)">· now</span>','৳ 6,50,000','৳ 1,60,000','৳ 3,60,000','৳ 4,90,000']},
+      {cells:['2027–28','৳ 4,90,000','৳ 1,60,000','৳ 5,20,000','৳ 3,30,000']},
+      {cells:['2028–29','৳ 3,30,000','৳ 1,60,000','৳ 6,80,000','৳ 1,70,000']},
+      {cells:['2029–30 <span style="color:var(--ink-3)">· 9 months</span>','৳ 1,70,000','৳ 1,20,000','৳ 8,00,000','৳ 50,000']}
+    ])+'</div>','posts monthly · ৳ 13,333')}
+   </div>
+   <div class="stack">
+    ${box('Settings','<div class="f">'+
+      fi('Method','Spread evenly','Same amount each month','sel val')+
+      fi('Useful life','5 years','','val')+
+      fi('Worth at the end','৳ 50,000','What you expect to sell it for '+n(3),'val')+
+      '<div class="fh">৳ 8,50,000 less ৳ 50,000, spread over 60 months = <b>৳ 13,333 a month</b></div></div>')}
+    <div class="msg dash">${n(4)}<b>Why bother?</b>The van will earn you money for five years, so charging its whole cost to March 2025 would make that one month look terrible and the next 59 look better than they were.</div>
+   </div>
+  </div>`, {on:'Dep'}),
+ notes:[
+  '<b>The whole schedule is visible before the first entry posts.</b> Depreciation is the one accounting mechanism that runs on its own for years; showing the plan up front is what makes automatic posting acceptable rather than alarming.',
+  '<b>Part-year periods at both ends are shown, not hidden.</b> The van entered service in April, three months into a July–June year, and it will finish nine months into another. A schedule that silently starts at a full year is off by a quarter for its whole life — and the register would then disagree with it.',
+  '<b>Only the depreciable cost is spread</b> — ৳ 8,00,000, not ৳ 8,50,000 (F-20). Spreading the full cost would write the van down to zero and then book a phantom gain on a sale everyone already expected.',
+  '<b>Salvage value asked in the user\'s terms</b>: "what you expect to sell it for", not "residual value".',
+  '<b>The matching principle, in one sentence, at the point it applies</b> (AC-101, AC-102). This is the source book\'s own justification for depreciation, paraphrased into the owner\'s situation.'
+ ]
+},
+{
+ id:'disposal', no:'27', sec:'Assets', t:'Selling equipment',
+ d:'Gain or loss derived from what makes the entry balance — shown as the reasoning, not just the answer. Nothing here has been recorded yet; this is the form, which is why the laptop is still on the register.',
+ tags:['2Phase 2','FR-115','AC-123','AC-124','F-27','M12'],
+ body:()=>frame('books.nimikh.com/assets/laptop/dispose', `
+  ${ph('Selling the Dell laptop','')}
+  <div class="g23">
+   <div class="f">
+    <div class="frow">${fi('What did you get for it?','৳ 25,000','','val')}${fi('When?','17 Sep 2026','','val')}</div>
+    ${fi('Money went into','City Bank — current account','','sel val')}
+    ${box('What happens '+n(1),'<dl class="kv"><dt>You paid</dt><dd>৳ 72,000</dd><dt>Written off so far</dt><dd>৳ 33,000</dd><dt><b>Worth on your books</b></dt><dd><b>৳ 39,000</b></dd><dt>You\'re selling for</dt><dd>৳ 32,000</dd><dt><b>Shortfall</b></dt><dd><b>৳ 7,000</b> ' + n(2) + '</dd></dl>')}
+    <div class="msg hard">${n(3)}<b>This ৳ 7,000 is a loss, and that's normal</b>It doesn't mean you were cheated. It means the laptop wore out slightly faster than the five-year plan assumed. It'll show separately from your trading profit so it doesn't distort how the shop looks.</div>
+    <div style="display:flex;gap:8px">${btn('Record the sale','pri')}${btn('Cancel','gho')}</div>
+   </div>
+   <div class="stack acct-only modeonly">
+    ${box('The entry','<div style="padding:0">'+T(['Account','~Debit','~Credit'],[
+      {cells:['1100 Bank','৳ 25,000','']},
+      {cells:['1520 Accumulated depreciation','৳ 40,000','']},
+      {cells:['6800 Loss on disposal','৳ 7,000','']},
+      {cells:['1500 Equipment at cost','','৳ 72,000']},
+      {cells:['<b>Totals</b>','<b>৳ 72,000</b>','<b>৳ 72,000</b>'],_c:'tot'}
+    ])+'</div>','why the loss is ৳ 7,000 '+n(4))}
+   </div>
+  </div>`, {on:'Assets'}),
+ notes:[
+  '<b>The arithmetic is laid out as a derivation, not a result.</b> The user can see that book value is cost less what has been written off, and that the loss is simply the gap.',
+  '<b>N-FOS gets this wrong today</b> and would report a ৳ 47,000 loss here, because with no depreciation it measures proceeds against original cost (AUD-07). The error is invisible until an asset is sold, and then it lands entirely in one month\'s P&amp;L.',
+  '<b>Reassurance is part of the design.</b> A loss on a routine disposal reads as a mistake to a non-accountant, and an owner who thinks the software is accusing them will stop recording disposals.',
+  '<b>In Accounting mode the entry appears alongside</b>, and it demonstrates AC-124 concretely: the loss is whatever debit makes the entry balance. That is both the correct rule and the easiest way to think about it.'
+ ]
+},
+
+/* ═══════════════ H · ACCOUNTING MODE ═══════════════ */
+{
+ id:'coa', no:'28', sec:'Accounting', t:'Chart of accounts',
+ d:'Full CRUD with hierarchy and semantic roles. N-FOS exposes this read-only, fixed at seed time.',
+ tags:['MVP','FR-10','FR-11','Closes AUD-26','M02'],
+ body:()=>frame('books.nimikh.com/accounting/chart-of-accounts', `
+  ${ph('Chart of accounts','38 accounts · Bangladesh retail template',btn('Import')+btn('Add account','pri'))}
+  ${box('','<div style="padding:0">'+T(['Code','Account','Type','Section','Role','~Balance'],[
+    {_sec:'Assets'},
+    {cells:['1100','Bank','Asset','Current','<span class="chip">Bank</span> ' + n(1),'৳ 4,20,000']},
+    {cells:['1120','bKash','Asset','Current','<span class="chip">Mobile wallet</span>','৳ 38,500']},
+    {cells:['1150','Cash drawer','Asset','Current','<span class="chip">Cash</span>','৳ 12,000']},
+    {cells:['1200','Money customers owe you','Asset','Current','<span class="chip">Receivables</span>','৳ 1,46,465']},
+    {cells:['1300','Stock','Asset','Current','<span class="chip">Inventory</span>','৳ 7,12,000']},
+    {cells:['1500','Equipment at cost','Asset','Non-current','<span class="chip">Fixed asset</span>','৳ 12,15,500']},
+    {cells:['1520','&nbsp;&nbsp;↳ Accumulated depreciation','Asset','Non-current','<span class="chip">Contra</span> ' + n(2),'(৳ 4,29,000)']},
+    {_sec:'Liabilities'},
+    {cells:['2100','Money you owe suppliers','Liability','Current','<span class="chip">Payables</span>','৳ 2,26,000']},
+    {cells:['2300','VAT','Liability','Current','<span class="chip">Tax payable</span>','৳ 34,800']},
+    {cells:['2500','Loans','Liability','<span style="color:var(--ink)">split</span> ' + n(3),'<span class="chip">Notes payable</span>','৳ 5,00,000']}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(4)}<b>Rename and renumber freely</b>Nothing in the engine refers to an account by its number or its name. Every posting rule asks for a <em>role</em> — "the receivables account" — so your chart is yours to organise.</div>`, {on:'CoA'}),
+ notes:[
+  '<b>The Role column is the architectural fix made visible</b> (AC-039). N-FOS hard-codes eight account-code strings inside its services, which is precisely why no business with a different chart can be onboarded.',
+  '<b>Contra accounts are indented under their companion</b> and shown in parentheses, following the standard convention the source book uses for negatives throughout.',
+  '<b>The loan\'s section reads "split"</b> because the next twelve months of principal is a current liability and the rest is long-term (AC-154). The split is computed at each reporting date, not stored.',
+  '<b>This paragraph is the promise that makes the chart editable at all.</b> Without role resolution, letting a user rename an account is letting them break their own books.'
+ ]
+},
+{
+ id:'journal', no:'29', sec:'Accounting', t:'Journal',
+ d:'Every entry, filterable, with its origin. Adjusting and closing entries are separately identifiable — N-FOS cannot distinguish them today.',
+ tags:['MVP','FR-43','FR-46','M05'],
+ body:()=>frame('books.nimikh.com/accounting/journal', `
+  ${ph('Journal','1,947 entries · Sep 2026',btn('Export')+btn('New entry','pri'))}
+  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+    <div class="fi" style="max-width:220px;flex:1">Search description or reference</div>
+    <div class="chips">${chip('All',1)}${chip('Ordinary')}${chip('Adjusting')}${chip('Closing')}${chip('Reversals')}${n(1)}</div>
+  </div>
+  ${box('','<div style="padding:0">'+T(['Reference','Date','Description','Origin','~Amount',''],[
+    {cells:['JE-2026-001947','17 Sep','Sold Samsung 43" TV to Nusrat Rahman','<span class="chip">Sold on credit</span> ' + n(2),'৳ 52,000','']},
+    {cells:['JE-2026-001946','17 Sep','Transport','<span class="chip">Paid for something</span>','৳ 1,850','']},
+    {cells:['JE-2026-001945','17 Sep','Sharif Traders — bill payment','<span class="chip">Paid a bill</span>','৳ 85,000','']},
+    {cells:['JE-2026-001944','16 Sep','Cost of 6 ceiling fans sold','<span class="chip">Cost of sale</span> ' + n(3),'৳ 17,880','']},
+    {cells:['JE-2026-001943','16 Sep','Sold 6 ceiling fans — walk-in','<span class="chip">Sold for cash</span>','৳ 25,200','']},
+    {cells:['<span style="color:var(--ink-3)">JE-2026-001902</span>','14 Sep','<s style="color:var(--ink-3)">Rice cooker sale — wrong customer</s>','<span class="chip">Reversed</span>','৳ 4,200','<span class="btn sm gho">See correction</span>']}
+  ])+'</div>')}`, {on:'Journal'}),
+ notes:[
+  '<b>Filtering by entry class is what makes a period review possible.</b> An accountant reviewing a close needs to see the adjusting entries as a set, separately from 1,900 ordinary transactions.',
+  '<b>Every entry names the business action that produced it</b> (ER-06). Tracing a ledger line back to the human act it came from is the difference between auditable and merely recorded.',
+  '<b>The two-entry sale is visible as two entries.</b> In Simple mode the user recorded one sale; here the revenue entry and the cost entry both appear, linked. Neither view is a simplification of the other — they are the same data at different resolutions.'
+ ]
+},
+{
+ id:'entry-new', no:'30', sec:'Accounting', t:'Manual journal entry',
+ d:'Accounting mode only. Balance checked live; posting is refused until debits equal credits.',
+ tags:['MVP','FR-40','INV-01','M05'],
+ body:()=>frame('books.nimikh.com/accounting/journal/new', `
+  ${ph('New journal entry','')}
+  <div class="stack">
+    <div class="frow" style="grid-template-columns:1fr 1fr 1fr">
+      ${fi('Date','30 Sep 2026','','val')}${fi('Type','Adjusting','','sel val')}${fi('Period','Sep 2026 · open','','sel val')}
+    </div>
+    ${fi('Description','Accrue September electricity — bill not yet received','','val')}
+    <div class="b"><div class="bt"><span>Lines</span><span class="mini">+ add line</span></div><div class="bb" style="padding:0">
+      ${T(['Account','Description','~Debit','~Credit'],[
+        {cells:['<span class="fi sel val" style="padding:5px 8px">6110 Electricity &amp; utilities</span>','September usage','<span class="fi val" style="padding:5px 8px;text-align:right">8,400</span>','<span class="fi" style="padding:5px 8px">—</span>']},
+        {cells:['<span class="fi sel val" style="padding:5px 8px">2600 Accrued expenses</span>','Owed, not billed','<span class="fi" style="padding:5px 8px">—</span>','<span class="fi val" style="padding:5px 8px;text-align:right">8,400</span>']},
+        {cells:['<b>Totals</b>','','<b>৳ 8,400</b>','<b>৳ 8,400</b>'],_c:'tot'}
+      ])}
+    </div></div>
+    <div class="msg hard">${n(1)}<b>Balanced — ready to post</b>Debits and credits agree to the paisa.</div>
+    <div class="msg dash">${n(2)}<b>Why record this at all?</b>You used the electricity in September. Without this entry, September's profit looks ৳ 8,400 better than it was and October's looks worse.</div>
+    <div style="display:flex;gap:8px">${btn('Post entry','pri')}${btn('Save as template')}${btn('Cancel','gho')}</div>
+  </div>`, {on:'Journal'}),
+ notes:[
+  '<b>The balance indicator is a live state, not a validation error on submit.</b> While unbalanced it reads "Out of balance by ৳ 8,400" and the post button is disabled — the user should never be able to attempt an invalid post.',
+  '<b>Even the accountant-facing screen explains the <em>why</em></b> (FR-135). Every adjusting entry states what would be wrong about the period without it — useful to a bookkeeper, and essential to the owner reviewing what their bookkeeper did.'
+ ]
+},
+{
+ id:'ledger', no:'31', sec:'Accounting', t:'Account ledger & T-account',
+ d:'Opening, movements, running balance, closing — plus the T-account view the source book uses to teach the single-account picture.',
+ tags:['MVP','FR-50','FR-51','AC-069','M06'],
+ body:()=>frame('books.nimikh.com/accounting/ledger/1200', `
+  ${ph('1200 · Money customers owe you','1 – 30 September 2026 · asset, debit normal',btn('Export')+btn('Print'))}
+  <div class="tabs"><span class="on">Ledger</span><span>T-account</span><span>Chart</span></div>
+  <div class="g23">
+   <div class="stack">
+    ${box('','<div style="padding:0">'+T(['Date','Reference','Description','~Debit','~Credit','~Balance'],[
+      {cells:['1 Sep','','<b>Opening balance</b>','','','৳ 1,28,000']},
+      {cells:['3 Sep','RCP-…402','Nusrat Rahman — payment','','৳ 12,000','৳ 1,16,000']},
+      {cells:['8 Sep','INV-…127','Bengal Interiors','৳ 52,300','','৳ 1,68,300']},
+      {cells:['12 Sep','RCP-…418','Shahid Ahmed — payment','','৳ 22,000','৳ 1,46,300']},
+      {cells:['17 Sep','INV-…131','Nusrat Rahman','৳ 60,165','','৳ 2,06,465']},
+      {cells:['17 Sep','RCP-…441','Nusrat Rahman — payment','','৳ 60,000','৳ 1,46,465']},
+      {cells:['<b>Movement</b>','','','<b>৳ 1,12,465</b>','<b>৳ 94,000</b>',''],_c:'tot'},
+      {cells:['<b>Closing balance</b>','','','','','<b>৳ 1,46,465</b>'],_c:'tot dbl'}
+    ])+'</div>')}
+   </div>
+   <div class="stack">
+    <div class="tacct">
+      <div class="hd">1200 · Money customers owe you ${n(1)}</div>
+      <div class="sd">
+        <div class="cap">Debit</div>
+        <div class="ln"><span>Opening</span><span>1,28,000</span></div>
+        <div class="ln"><span>8 Sep</span><span>52,300</span></div>
+        <div class="ln"><span>17 Sep</span><span>60,165</span></div>
+        <div class="ln bal"><span>2,40,465</span><span></span></div>
+      </div>
+      <div class="sd">
+        <div class="cap">Credit</div>
+        <div class="ln"><span>3 Sep</span><span>12,000</span></div>
+        <div class="ln"><span>12 Sep</span><span>22,000</span></div>
+        <div class="ln"><span>17 Sep</span><span>60,000</span></div>
+        <div class="ln bal"><span>94,000</span><span></span></div>
+      </div>
+    </div>
+    <div class="msg dash">${n(2)}<b>Balance ৳ 1,46,465 on the debit side</b>which is what you'd expect — this account records money owed <em>to</em> you, so it normally sits on the left.</div>
+   </div>
+  </div>`, {on:'Ledger'}),
+ notes:[
+  '<b>The T-account is not decoration.</b> It is the one visual that makes debit-left / credit-right stick, and it is how the source book teaches the single-account view. It belongs beside the ledger, not instead of it.',
+  '<b>The normal-balance explanation appears where an abnormal balance would be alarming.</b> When this account goes into credit — a customer overpays — the same panel explains why, rather than leaving a negative number looking like a bug.'
+ ]
+},
+{
+ id:'tb', no:'32', sec:'Accounting', t:'Trial balance',
+ d:'As at any date, adjusted or unadjusted, with an explicit verdict — and an honest statement of what it cannot catch.',
+ tags:['MVP','FR-60…63','AC-078','M07'],
+ body:()=>frame('books.nimikh.com/accounting/trial-balance', `
+  ${ph('Trial balance','As at 30 September 2026',btn('Export')+btn('Print'))}
+  <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+    <div class="chips">${chip('Unadjusted')}${chip('Adjusted',1)}${n(1)}</div>
+    <div class="fi" style="max-width:180px">30 Sep 2026</div>
+  </div>
+  ${box('','<div style="padding:0">'+T(['Code','Account','~Debit','~Credit'],[
+    {cells:['1100','Bank','৳ 4,20,000','']},
+    {cells:['1120','bKash','৳ 38,500','']},
+    {cells:['1150','Cash drawer','৳ 12,000','']},
+    {cells:['1200','Money customers owe you','৳ 1,46,465','']},
+    {cells:['1300','Stock','৳ 7,12,000','']},
+    {cells:['1500','Equipment at cost','৳ 12,15,500','']},
+    {cells:['1520','Accumulated depreciation','','৳ 4,29,000']},
+    {cells:['2100','Money you owe suppliers','','৳ 2,26,000']},
+    {cells:['2300','VAT','','৳ 34,800']},
+    {cells:['2500','Loans','','৳ 5,00,000']},
+    {cells:['2600','Accrued expenses','','৳ 12,567']},
+    {cells:['3100','Owner capital','','৳ 10,00,000']},
+    {cells:['3200','Owner drawings','৳ 40,000','']},
+    {cells:['3300','Retained earnings <span style="color:var(--ink-3)">· brought forward</span> ' + n(2),'','৳ 1,86,700']},
+    {cells:['4100','Sales <span style="color:var(--ink-3)">· quarter to date</span>','','৳ 17,61,300']},
+    {cells:['5100','Cost of sales','৳ 11,97,700','']},
+    {cells:['6xxx','Running costs <span style="color:var(--ink-3)">· 9 accounts</span>','৳ 3,55,701','']},
+    {cells:['6950','Loan interest','৳ 12,501','']},
+    {cells:['<b>Totals</b>','','<b>৳ 41,50,367</b>','<b>৳ 41,50,367</b>'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+    <div class="msg hard">${n(3)}<b>In balance</b>Total debits equal total credits exactly — ৳ 41,50,367 each side.</div>
+    <div class="msg dash">${n(4)}<b>What this doesn't prove</b>A trial balance only checks that both sides add up. It can't tell you an amount went to the wrong account, or that a transaction was left out entirely, or entered twice — none of those unbalance it. <span class="btn sm gho">Run the full check</span></div>
+  </div>`, {on:'TB'}),
+ notes:[
+  '<b>The adjusted/unadjusted toggle is what makes this useful at close.</b> Reviewing the effect of the adjusting entries means seeing both versions, which N-FOS cannot do — it has one trial balance, at the current moment only.',
+  '<b>Retained earnings is the balance brought forward, not the closing figure.</b> A trial balance is taken <em>before</em> closing, so the quarter\'s profit is still sitting in the revenue and expense accounts below. Showing the closing figure here — a mistake that looks harmless — would double-count the profit.',
+  '<b>The verdict is stated, not left as an exercise.</b> Two totals that happen to match require the reader to compare them; a sentence does not.',
+  '<b>The honest limitation, with the remedy attached</b> (AC-078). The source book is explicit that a trial balance is a weak check, and the product links to the verification engine, which catches several of the things it cannot.'
+ ]
+},
+
+/* ═══════════════ I · PERIOD CLOSE ═══════════════ */
+{
+ id:'close', no:'33', sec:'Close', t:'★ Period close checklist',
+ d:'The guided month-end. Dependency-ordered, blockers named, and — critically — only listing steps whose engines actually exist.',
+ tags:['!MVP','FR-140','FR-143','M15'],
+ body:()=>frame('books.nimikh.com/accounting/close/2026-09', `
+  ${ph('Closing September 2026','4 of 6 done · 2 things left',btn('Close &amp; lock September','pri'))}
+  <div class="g23">
+   <div class="steps">
+     <div class="step done"><span class="num">✓</span><div><div class="t">Match your bank statements</div><div class="d">City Bank ✓ · bKash ✓ · cash counted ✓</div></div><span class="btn sm gho">View</span></div>
+     <div class="step done"><span class="num">✓</span><div><div class="t">Count your stock</div><div class="d">30 Sep · ৳ 7,12,000 · shortfall ৳ 370 written off</div></div><span class="btn sm gho">View</span></div>
+     <div class="step block"><span class="num">3</span><div><div class="t">Review the adjustments we've prepared ${n(1)}</div><div class="d"><b>5 waiting for you</b> — accrued electricity, prepaid rent released, depreciation on 4 items, loan interest, deferred revenue recognised</div></div><span class="btn sm">Review</span></div>
+     <div class="step done"><span class="num">✓</span><div><div class="t">Check everything adds up</div><div class="d">Both sides agree · ৳ 41,50,367 each ${n(5)}</div></div><span class="btn sm gho">View</span></div>
+     <div class="step done"><span class="num">✓</span><div><div class="t">Look over your statements</div><div class="d">September profit ৳ 62,400 · everything ties out</div></div><span class="btn sm gho">View</span></div>
+     <div class="step block"><span class="num">6</span><div><div class="t">Close and lock</div><div class="d">Waiting on step 3 ${n(2)}</div></div><span class="btn sm gho">Blocked</span></div>
+   </div>
+   <div class="stack">
+    <div class="msg hard">${n(3)}<b>What locking does</b>September stops accepting new entries — from you, from an import, from anything automatic. That's what makes the statements you sign today still true next year. You can unlock it later with a reason, and we'll record that you did.</div>
+    <div class="msg dash">${n(4)}<b>Not yet in this checklist</b>Steps for stock and equipment appear once you're using those parts of the product. We don't show a step that can't actually do anything.</div>
+   </div>
+  </div>`, {on:'Close'}),
+ notes:[
+  '<b>Dependency order is the whole value of the checklist.</b> Reconcile before adjusting, adjust before reviewing, review before closing — the sequence is what an accountant knows and an owner does not.',
+  '<b>A blocked step names its blocker.</b> "Blocked" alone is a dead end; "waiting on step 3" is navigation.',
+  '<b>Locking is explained in terms of what it buys the user</b>, not what it prevents them from doing. N-FOS models locked periods and never checks them (AUD-04), which means its published statements are not reproducible.',
+  '<b>The checklist grows with the engines.</b> A step that appears before the engine behind it exists is worse than an absent one, because the user believes it ran.',
+  '<b>Simple mode never says "trial balance".</b> The step is real and the figure is the same; the label is "check everything adds up", and the accounting name is one tap away in the learning layer. Switch mode and this step renames itself.'
+ ]
+},
+{
+ id:'adjustments', no:'34', sec:'Close', t:'Adjustments to review',
+ d:'The system proposes; the user approves. Every proposal states what would be wrong without it.',
+ tags:['MVP','FR-141','FR-135','M14'],
+ body:()=>frame('books.nimikh.com/accounting/close/2026-09/adjustments', `
+  ${ph('Adjustments for September','5 prepared · approve, edit or skip each',btn('Approve all')+btn('Post approved','pri'))}
+  <div class="stack">
+   ${box('Electricity you\'ve used but not been billed for','<div style="font-size:12.5px;color:var(--ink-2)"><b style="color:var(--ink)">৳ 8,400</b> — based on your last three bills.<br><span style="color:var(--ink-3)">Without this, September\'s profit looks ৳ 8,400 better than it was and October\'s looks worse.</span> ' + n(1) + '</div><div style="margin-top:9px;display:flex;gap:7px">'+btn('Approve','sm pri')+btn('Edit amount','sm')+btn('Skip','sm gho')+'</div>')}
+   ${box('One month of the rent you paid in advance','<div style="font-size:12.5px;color:var(--ink-2)"><b style="color:var(--ink)">৳ 35,000</b> — you paid Jul–Sep on 1 July; September\'s share moves from prepaid to expense.<br><span style="color:var(--ink-3)">This is the last of the three. The prepaid balance goes to zero.</span></div><div style="margin-top:9px;display:flex;gap:7px">'+btn('Approve','sm pri')+btn('Edit amount','sm')+btn('Skip','sm gho')+'</div>')}
+   ${box('This month\'s wear on your equipment','<div style="font-size:12.5px;color:var(--ink-2)"><b style="color:var(--ink)">৳ 19,333</b> across 3 items — van ৳ 13,333, shop fittings ৳ 4,000, laptop ৳ 2,000. The display stand goes into service on 1 October, so it carries no charge yet. ' + n(2) + '</div><div style="margin-top:9px;display:flex;gap:7px">'+btn('Approve','sm pri')+btn('See the breakdown','sm')+btn('Skip','sm gho')+'</div>')}
+   ${box('Interest on your loan','<div style="font-size:12.5px;color:var(--ink-2)"><b style="color:var(--ink)">৳ 4,167</b> — accrued for September, payable with the December instalment.</div><div style="margin-top:9px;display:flex;gap:7px">'+btn('Approve','sm pri')+btn('Edit amount','sm')+btn('Skip','sm gho')+'</div>')}
+   ${box('Advance you\'ve now earned','<div style="font-size:12.5px;color:var(--ink-2)"><b style="color:var(--ink)">৳ 15,000</b> — Bengal Interiors paid for three months of maintenance in August; one month is now yours.</div><div style="margin-top:9px;display:flex;gap:7px">'+btn('Approve','sm pri')+btn('Edit amount','sm')+btn('Skip','sm gho')+'</div>')}
+  </div>
+  <div class="msg dash" style="margin-top:12px">${n(3)}<b>Skipping is allowed and recorded</b>If you skip one we'll note it against the period, so you and your accountant can both see what was left out and why.</div>`, {on:'Close'}),
+ notes:[
+  '<b>Every proposal carries its consequence-if-omitted</b> (FR-135). This is what turns an adjusting entry from an accounting ritual into something the owner can evaluate — they can judge whether ৳8,400 matters to them.',
+  '<b>The list is complete, including what is deliberately absent.</b> The display stand was bought on 14 September but goes into service in October, so it carries no charge — and the proposal says so rather than leaving the owner to wonder why a new asset is missing.',
+  '<b>Skipping is a first-class outcome, not a failure.</b> A checklist that only permits approval is a checklist people click through. Recording the skip preserves the audit trail and gives the accountant something to review.'
+ ]
+},
+
+/* ═══════════════ J · STATEMENTS & ANALYSIS ═══════════════ */
+{
+ id:'bs', no:'35', sec:'Statements', t:'Balance Sheet',
+ d:'What you own, what you owe, what is left. Does not exist in N-FOS, and cannot until the ledger is accrual-native.',
+ tags:['!MVP','FR-150','AC-148','M16'],
+ body:()=>frame('books.nimikh.com/reports/balance-sheet', `
+  ${ph('Balance Sheet','As at 30 September 2026 · accrual basis',btn('Export')+btn('Print')+btn('Compare','pri'))}
+  ${box('','<div style="padding:0">'+T(['','~30 Sep 2026','~30 Jun 2026','~Change'],[
+    {_sec:'What you own'},
+    {cells:['Bank, bKash and cash','৳ 4,70,500','৳ 3,88,000','+82,500']},
+    {cells:['Money customers owe you','৳ 1,46,465','৳ 1,15,000','+31,465']},
+    {cells:['Stock','৳ 7,12,000','৳ 6,85,000','+27,000']},
+    {cells:['Prepaid rent','৳ 0','৳ 70,000','−70,000']},
+    {cells:['<b>Due within a year</b>','<b>৳ 13,28,965</b>','<b>৳ 12,58,000</b>',''],_c:'tot'},
+    {cells:['Equipment at cost','৳ 12,15,500','৳ 12,07,000','']},
+    {cells:['Written off so far','(৳ 4,29,000)','(৳ 3,71,000)',''],_c:'ind'},
+    {cells:['<b>Equipment, net</b>','<b>৳ 7,86,500</b>','<b>৳ 8,36,000</b>',''],_c:'tot'},
+    {cells:['<b>Total</b>','<b>৳ 21,15,465</b>','<b>৳ 20,94,000</b>','+21,465'],_c:'tot'},
+    {_sec:'What you owe'},
+    {cells:['Money you owe suppliers','৳ 2,26,000','৳ 3,10,000','−84,000']},
+    {cells:['VAT','৳ 34,800','৳ 28,100','']},
+    {cells:['Used but not yet billed','৳ 12,567','৳ 9,200','']},
+    {cells:['Loan — due within a year ' + n(1),'৳ 1,20,000','৳ 1,20,000','']},
+    {cells:['<b>Due within a year</b>','<b>৳ 3,93,367</b>','<b>৳ 4,67,300</b>',''],_c:'tot'},
+    {cells:['Loan — due later','৳ 3,80,000','৳ 4,40,000','(60,000)']},
+    {cells:['<b>Total</b>','<b>৳ 7,73,367</b>','<b>৳ 9,07,300</b>','−1,33,933'],_c:'tot'},
+    {_sec:'What\'s left — your share'},
+    {cells:['What you put in','৳ 10,00,000','৳ 10,00,000','']},
+    {cells:['Profit kept in the business','৳ 3,42,098','৳ 1,86,700','+1,55,398']},
+    {cells:['<b>Total</b>','<b>৳ 13,42,098</b>','<b>৳ 11,86,700</b>','+1,55,398'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+    <div class="msg hard">${n(2)}<b>৳ 21,15,465 = ৳ 7,73,367 + ৳ 13,42,098</b>What you own equals what you owe plus what's left. This is checked every time the report runs.</div>
+    <div class="msg dash">${n(3)}<b>What changed</b>Debt is down ৳ 1,33,933 while assets rose ৳ 21,465 — the business is paying itself out of debt. Money owed to you rose ৳ 31,465, which could mean more sales or slower collection; the aging report will tell you which. (Here it's both: sales grew, and average collection went from 21 days to 26.)</div>
+  </div>`, {on:'BS'}),
+ notes:[
+  '<b>The loan splits into current and long-term automatically</b> (AC-154). Presenting a term loan wholly as long-term understates current liabilities and flatters the current ratio — which is why the loan register had to move ahead of this screen in the roadmap.',
+  '<b>The equation is asserted with real numbers, not left implicit.</b> The reader is not asked to add three totals to check the report is sound.',
+  '<b>Both readings of a movement are offered, not one.</b> The source book makes exactly this point about rising receivables — it can mean collection trouble or simply more sales, and the statement alone cannot say which. Asserting one would be a guess dressed as an insight.'
+ ]
+},
+{
+ id:'is', no:'36', sec:'Statements', t:'Income Statement',
+ d:'Sales, what they cost, what is left, running costs, profit — with "left after cost" as a first-class subtotal, because for a shop it is the number that says whether the pricing works.',
+ tags:['MVP','FR-152','AC-158','M16'],
+ body:()=>frame('books.nimikh.com/reports/income-statement', `
+  ${ph('Profit &amp; Loss','September 2026 · accrual basis',btn('Export')+btn('Print')+btn('Compare','pri'))}
+  <div class="chips" style="margin-bottom:12px">${chip('Month',1)}${chip('Quarter')}${chip('Year')}${chip('Custom')}<span style="width:10px"></span>${chip('Accrual',1)}${chip('Cash')}${n(1)}</div>
+  ${box('','<div style="padding:0">'+T(['','~Sep 2026','~Aug 2026','~% of sales'],[
+    {cells:['Sales','৳ 5,91,300','৳ 5,50,000','100.0%']},
+    {cells:['What those sales cost you','(৳ 4,02,100)','(৳ 3,74,000)','68.0%']},
+    {cells:['<b>Left after cost</b> ' + n(2),'<b>৳ 1,89,200</b>','<b>৳ 1,76,000</b>','<b>32.0%</b>'],_c:'tot'},
+    {_sec:'Running costs'},
+    {cells:['Shop rent','৳ 35,000','৳ 35,000','5.9%']},
+    {cells:['Staff wages','৳ 42,000','৳ 42,000','7.1%']},
+    {cells:['Electricity &amp; utilities','৳ 8,400','৳ 7,900','1.4%']},
+    {cells:['Wear on your equipment ' + n(3),'৳ 19,333','৳ 19,333','3.3%']},
+    {cells:['Transport','৳ 6,200','৳ 5,400','1.0%']},
+    {cells:['Other','৳ 11,700','৳ 4,200','2.0%']},
+    {cells:['<b>Total</b>','<b>৳ 1,22,633</b>','<b>৳ 1,13,833</b>','<b>20.7%</b>'],_c:'tot'},
+    {cells:['<b>Profit from trading</b>','<b>৳ 66,567</b>','<b>৳ 62,167</b>','11.3%'],_c:'tot'},
+    {_sec:'Other'},
+    {cells:['Interest on your loan','(৳ 4,167)','(৳ 4,167)','0.7%']},
+    {cells:['<b>Profit for the month</b>','<b>৳ 62,400</b>','<b>৳ 58,000</b>','10.6%'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(4)}<b>September in one line</b>Sales grew 7.5% and your margin held at exactly 32%, so almost all of the extra came through to profit. Running costs rose ৳ 8,800, most of it in the "other" line — worth a look at what's in there before it becomes a habit.</div>`, {on:'IS'}),
+ notes:[
+  '<b>The cash/accrual toggle sits on the report, not in settings</b>, because the comparison is the teaching moment. Every report states the basis it was produced on (INV-18).',
+  '<b>"Left after cost" is a subtotal, not a derived curiosity.</b> For a retailer it is the number that says whether the business model works; running costs are a separate question. In Accounting mode this line reads "Gross profit".',
+  '<b>Depreciation appears under its Simple name here too.</b> It is a running cost like any other — the fact that no cash moved is a Cash Flow Statement question, not a reason to hide it from the P&amp;L.',
+  '<b>The summary distinguishes trend from noise</b> — the actual analytical job. A month that swung negative on a single disposal is a different story from a month that swung negative on trading.'
+ ]
+},
+{
+ id:'re', no:'37', sec:'Statements', t:'Retained earnings — the bridge',
+ d:'The statement that connects the other two. Presented as the bridge, because that is the idea that turns four tables into an understanding.',
+ tags:['MVP','FR-153','AC-164','AC-165','M16'],
+ body:()=>frame('books.nimikh.com/reports/retained-earnings', `
+  ${ph('Profit kept in the business','Quarter to 30 September 2026',btn('Export')+btn('Print'))}
+  <div class="g23">
+   <div class="stack">
+    ${box('','<div style="padding:0">'+T(['','~Amount'],[
+      {cells:['Profit kept in the business at 1 July','৳ 1,86,700']},
+      {cells:['Profit for the quarter <span style="color:var(--ink-3)">· from the P&amp;L</span> ' + n(1),'৳ 1,95,398']},
+      {cells:['<span style="color:var(--ink-3)">less</span> what you took out for yourself','(৳ 40,000)']},
+      {cells:['<b>At 30 September</b> <span style="color:var(--ink-3)">· goes to the Balance Sheet</span>','<b>৳ 3,42,098</b>'],_c:'tot dbl'}
+    ])+'</div>')}
+    <div class="msg hard">${n(2)}<b>Money you take out isn't a cost</b>It never appears on your profit &amp; loss. It's you taking a share of profit you've already made — which is why it shows up here instead.</div>
+   </div>
+   <div class="stack">
+    ${box('How the three fit together '+n(3),
+      `<div style="font-size:12px;color:var(--ink-2);display:grid;gap:9px">
+        <div><b style="color:var(--ink)">Profit &amp; Loss</b><br>tells you what you made over the quarter</div>
+        <div style="text-align:center;color:var(--ink-4)">↓ profit flows down</div>
+        <div><b style="color:var(--ink)">This statement</b><br>adds it to what you'd already kept, takes off what you drew</div>
+        <div style="text-align:center;color:var(--ink-4)">↓ the closing figure flows down</div>
+        <div><b style="color:var(--ink)">Balance Sheet</b><br>shows it as part of your share of the business</div>
+      </div>`)}
+    <div class="msg dash">${n(4)}<b>It isn't sitting in the bank</b>৳ 3,42,098 of profit has been kept in the business over the years, but most of it is in stock and equipment, not cash. Your bank, bKash and cash together come to ৳ 4,70,500.</div>
+   </div>
+  </div>`, {on:'RE'}),
+ notes:[
+  '<b>Both source figures are labelled with where they came from and where they go.</b> The bridge is only a bridge if both ends are named on the page.',
+  '<b>Distributions are not an expense</b> (AC-166), stated at the one place a user would look for the drawing they took and not find it on the P&amp;L.',
+  '<b>The flow diagram is the single most valuable teaching object in the product.</b> The relationship between the three statements is what separates reading a number from understanding a business, and the source book devotes a chapter to it.',
+  '<b>Retained earnings is not cash</b> — the other half of the same chapter, and a genuinely common misconception among owners who see a large retained-earnings figure and wonder where the money is.'
+ ]
+},
+{
+ id:'cf', no:'38', sec:'Statements', t:'Cash Flow Statement',
+ d:'Direct presentation by default — the form the source book uses and the one a non-accountant can read. Indirect is one toggle away.',
+ tags:['2Phase 2','FR-154','AC-167h','AC-167i','M16'],
+ body:()=>frame('books.nimikh.com/reports/cash-flow', `
+  ${ph('Where your cash went','Quarter to 30 September 2026',btn('Export')+btn('Print'))}
+  <div class="chips" style="margin-bottom:12px">${chip('Plain (direct)',1)}${chip('Reconciled to profit (indirect)')}${n(1)}</div>
+  ${box('','<div style="padding:0">'+T(['','~Amount'],[
+    {_sec:'From trading'},
+    {cells:['Cash in from customers','৳ 11,80,000']},
+    {cells:['Cash out to suppliers','(৳ 7,18,400)']},
+    {cells:['Cash out to staff','(৳ 1,26,000)']},
+    {cells:['Rent, utilities and other running costs','(৳ 1,44,600)']},
+    {cells:['<b>Net from trading</b>','<b>৳ 1,91,000</b>'],_c:'tot'},
+    {_sec:'Buying and selling things you keep'},
+    {cells:['Bought a counter display stand','(৳ 8,500)']},
+    {cells:['<b>Net</b>','<b>(৳ 8,500)</b>'],_c:'tot'},
+    {_sec:'Money in and out of the business itself'},
+    {cells:['Loan repayments','(৳ 60,000)']},
+    {cells:['What you took out for yourself','(৳ 40,000)']},
+    {cells:['<b>Net</b>','<b>(৳ 1,00,000)</b>'],_c:'tot'},
+    {cells:['<b>Change in cash over the quarter</b>','<b>৳ 82,500</b>'],_c:'tot'},
+    {cells:['Cash you started with, 1 July','৳ 3,88,000']},
+    {cells:['<b>Cash you have now</b>','<b>৳ 4,70,500</b>'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+    <div class="msg hard">${n(2)}<b>This ties out</b>৳ 4,70,500 is exactly what's in your bank, bKash and cash drawer, and exactly what the Balance Sheet says. Checked automatically.</div>
+    <div class="msg dash">${n(3)}<b>Profit ৳ 1,95,398 · cash up only ৳ 82,500</b>Not a contradiction. You put ৳ 27,000 more into stock, customers owe you ৳ 31,465 more than before, you paid down ৳ 84,000 of supplier bills, repaid ৳ 60,000 of loan and drew ৳ 40,000 — none of those is a cost, all of them are cash. Pulling the other way, ৳ 58,000 of wear on equipment was a cost with no cash at all. <span class="btn sm gho">See it reconciled</span></div>
+  </div>`, {on:'CF'}),
+ notes:[
+  '<b>Direct is the default because it is legible.</b> "Cash in from customers, cash out to suppliers" is a sentence an owner can read; a reconciliation starting from net income is not. The source book presents it this way too. Indirect exists for lenders and accountants.',
+  '<b>The three-way tie-out is asserted</b> (INV-10): ending cash on this statement, cash on the Balance Sheet, and the sum of the money locations must agree. It is verified continuously, not checked by eye.',
+  '<b>This box is why the statement exists.</b> "I made a profit but I have less money" is the question that sends owners to their accountant, and it is answered here in one paragraph with the four specific numbers that explain it.'
+ ]
+},
+{
+ id:'basis', no:'39', sec:'Statements', t:'Cash vs. accrual, side by side',
+ d:'The screen that teaches the distinction the source book spends a chapter on — by showing the same period both ways.',
+ tags:['MVP','FR-156','AC-082','M16'],
+ body:()=>frame('books.nimikh.com/reports/basis-comparison', `
+  ${ph('Two ways of looking at September','Same transactions, two different questions')}
+  ${box('','<div style="padding:0">'+T(['','~When the work happened','~When the money moved','~Effect on the result'],[
+    {cells:['Sales','৳ 5,91,300','৳ 5,42,300','+৳ 49,000']},
+    {cells:['What those sales cost you','(৳ 4,02,100)','(৳ 4,35,000)','+৳ 32,900']},
+    {cells:['Running costs','(৳ 1,22,633)','(৳ 97,198)','(৳ 25,435)']},
+    {cells:['Loan interest','(৳ 4,167)','—','(৳ 4,167)']},
+    {cells:['<b>Result</b>','<b>৳ 62,400</b>','<b>৳ 10,102</b>','<b>+৳ 52,298</b>'],_c:'tot dbl'}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+   ${box('Why they differ '+n(1),'<div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:6px"><div>৳ 49,000 of September sales hadn\'t been paid for by the 30th</div><div>You paid for ৳ 32,900 more stock than you sold</div><div>৳ 8,400 of electricity you used but weren\'t billed for</div><div>৳ 19,333 of wear on equipment — a real cost, no cash</div><div>৳ 35,000 of rent paid back in July, used up in September</div></div>')}
+   <div class="msg hard">${n(2)}<b>Which one is right?</b>Both, for different questions. "When the work happened" tells you whether the month was actually any good. "When the money moved" tells you what was in the bank. Your books are kept the first way, because that's the one that compares fairly month to month — and it's what your accountant will expect.</div>
+  </div>`, {on:'IS'}),
+ notes:[
+  '<b>The column headers avoid the words "accrual" and "cash".</b> "When the work happened" and "when the money moved" are the actual distinction; the technical terms sit under each header in Accounting mode, so the user meets them by association rather than by definition.',
+  '<b>The third column is "effect on the result", not "difference".</b> A raw difference between two negative figures reverses sign against the reader\'s intuition — a lower cost is a <em>positive</em> effect. Labelling the column by what it does to the bottom line makes every row read the same direction.',
+  '<b>"Both, for different questions" is the honest answer</b> and a better one than picking a side. The source book\'s critique of the cash method is that it distorts comparison between periods, not that it is wrong — and that is exactly what the reasoning here says.'
+ ]
+},
+{
+ id:'ratios', no:'40', sec:'Statements', t:'Financial ratios',
+ d:'All eleven from the source, plus the average-inventory and average-receivables inputs. Each renders with its value, its inputs, a reading and its limitation — or it does not render at all.',
+ tags:['2Phase 2','FR-160…166','M17'],
+ body:()=>frame('books.nimikh.com/reports/ratios', `
+  ${ph('How the business is doing','As at 30 September 2026 · compared with 30 June',btn('Export')+btn('Print'))}
+  <div class="g2">
+   ${box('Can you cover what\'s due?','<div class="stack">'+
+    `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><div><b style="font-size:15px">Current ratio 3.4</b><div style="font-size:11.5px;color:var(--ink-3)">was 2.7</div></div><div style="font-size:11px;color:var(--ink-3);text-align:right">Due within a year ৳ 13,28,965<br>÷ owed within a year ৳ 3,93,367 ${n(1)}</div></div>`+
+    `<div style="font-size:12px;color:var(--ink-2)">Comfortably able to meet the next twelve months. <span style="color:var(--ink-3)">A high figure isn't automatically good — it can also mean cash sitting idle.</span> ${n(2)}</div>`+
+    `<div style="border-top:1px solid var(--line-2);padding-top:9px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px"><div><b style="font-size:15px">Quick ratio 1.6</b><div style="font-size:11.5px;color:var(--ink-3)">was 1.1</div></div><div style="font-size:11px;color:var(--ink-3);text-align:right">Same, but excluding<br>stock and prepayments ${n(3)}</div></div>
+    <div style="font-size:12px;color:var(--ink-2);margin-top:5px">You could cover what's due without needing to sell any stock.</div></div>`+
+   '</div>')}
+   ${box('Are you making money?','<div class="stack">'+
+    `<div style="display:flex;justify-content:space-between;align-items:baseline"><div><b style="font-size:15px">Left after cost 32.0%</b><div style="font-size:11.5px;color:var(--ink-3)">was 32.0%</div></div><div style="font-size:11px;color:var(--ink-3);text-align:right">৳ 1,89,200 ÷ ৳ 5,91,300<br>after returns and discounts</div></div>`+
+    `<div style="font-size:12px;color:var(--ink-2)">32 paisa of every taka survives what the goods cost you. <span style="color:var(--ink-3)">Only meaningful against other electronics retailers — never against a different industry.</span> ${n(4)}</div>`+
+    `<div style="border-top:1px solid var(--line-2);padding-top:9px;display:grid;gap:5px;font-size:12px"><div style="display:flex;justify-content:space-between"><span>Return on what you own <span style="color:var(--ink-3)">৳ 1,95,398 ÷ ৳ 21,15,465</span></span><b>9.2%</b></div><div style="display:flex;justify-content:space-between"><span>Return on your own money <span style="color:var(--ink-3)">÷ ৳ 13,42,098</span></span><b>14.6%</b></div></div>`+
+   '</div>')}
+   ${box('How much is borrowed?','<div class="stack">'+
+    `<div style="display:grid;gap:5px;font-size:12px"><div style="display:flex;justify-content:space-between"><span>Share funded by debt</span><b>36.6%</b></div><div style="display:flex;justify-content:space-between"><span>Debt to your own money</span><b>0.58</b></div></div>`+
+    `<div class="msg dash" style="font-size:11.5px">${n(5)}<b>Borrowing cuts both ways</b>More debt raises the return on your own money for the same profit — and raises the risk. Neither direction is simply better.</div>`+
+   '</div>')}
+   ${box('How fast does it move?','<div class="stack">'+
+    `<div style="display:grid;gap:5px;font-size:12px"><div style="display:flex;justify-content:space-between"><span>Stock turns per year <span style="color:var(--ink-3)">cost of sales ÷ average stock ৳ 6,98,500</span></span><b>6.9×</b></div><div style="display:flex;justify-content:space-between"><span>Days stock sits <span style="color:var(--ink-3)">365 ÷ 6.9</span></span><b>53 days</b></div><div style="display:flex;justify-content:space-between"><span>Sales on credit ÷ average owed <span style="color:var(--ink-3)">৳ 18,40,000 ÷ ৳ 1,30,733</span></span><b>14.1×</b></div><div style="display:flex;justify-content:space-between"><span>Customers pay in <span style="color:var(--ink-3)">365 ÷ 14.1</span></span><b>26 days</b> <span style="color:var(--ink-3)">was 21</span></div></div>`+
+    `<div style="font-size:12px;color:var(--ink-2)">Collection is slowing. The source of it is Karim Traders at 47 days — worth a look at whether they should still be on credit. ${n(6)}</div>`+
+   '</div>')}
+  </div>`, {on:'Ratios'}),
+ notes:[
+  '<b>The inputs are shown, with their figures, next to the ratio.</b> A ratio the user cannot trace is a ratio they cannot trust — and every input links to the statement line behind it (FR-161).',
+  '<b>Every ratio carries its limitation.</b> A high current ratio can mean idle cash; the product says so rather than colouring it green and implying otherwise.',
+  '<b>Prepayments are excluded from the quick ratio as well as stock.</b> The source book excludes only inventory because its example balance sheets carry no prepaids — this product creates them, and a prepaid rent cannot settle a supplier bill. Recorded as conflict C-10.',
+  '<b>The cross-industry warning is stated where it applies</b>, because gross margin is the ratio most often compared against a number someone read somewhere.',
+  '<b>The leverage trade-off is presented as a trade-off</b>, both sides named (AC-175). Presenting "less debt is better" would be an opinion, and the source book is careful not to offer one.',
+  '<b>The trend is traced to its cause.</b> A collection period that rose from 21 to 26 days is a fact; naming the customer responsible is the thing the owner can act on.'
+ ]
+},
+
+/* ═══════════════ K · TRUST, LEARNING & HANDOFF ═══════════════ */
+{
+ id:'money', no:'41', sec:'Money', t:'Bank matching',
+ d:'Reconciliation. N-FOS has a substantial import → match → resolve → report pipeline already; the gap is the import experience.',
+ tags:['MVP','FR-23','Improve AUD-36','M03'],
+ body:()=>frame('books.nimikh.com/money/reconcile/city-bank', `
+  ${ph('City Bank — September','Your records vs. the bank\'s',btn('Import a statement')+btn('Finish','pri'))}
+  <div class="g4">${st('Bank says','৳ 4,19,565')}${st('You say','৳ 4,20,000')}${st('Matched','42 of 47')}${st('Still to sort out','৳ 435','5 items '+n(1))}</div>
+  ${box('','<div style="padding:0">'+T(['Date','On the statement','~Amount','Matched to','']  ,[
+    {cells:['3 Sep','TRF NUSRAT RAHMAN','৳ 12,000','<span class="chip">Receipt RCP-…402</span>','✓']},
+    {cells:['8 Sep','CHQ 004412','৳ 85,000','<span class="chip">Sharif Traders payment</span>','✓']},
+    {cells:['9 Sep','SERVICE CHARGE','৳ 345','<span style="color:var(--ink-3)">nothing in your records</span> ' + n(2),'<span class="btn sm">Record it</span>']},
+    {cells:['11 Sep','TRF — no reference','৳ 18,000','<span style="color:var(--ink-3)">2 possible matches</span>','<span class="btn sm">Choose</span>']},
+    {cells:['14 Sep','POS PADMA LOGISTICS','৳ 1,455','<span style="color:var(--ink)">you recorded ৳ 1,545</span> ' + n(3),'<span class="btn sm">Fix</span>']}
+  ])+'</div>')}
+  <div class="msg dash" style="margin-top:12px">${n(4)}<b>Importing a statement</b>Upload the CSV your bank gives you. We'll work out which column is the date, which is the amount and which is the description, show you what we think, and let you correct it before anything is read.</div>`, {on:'Recon'}),
+ notes:[
+  '<b>Unmatched items are categorised by <em>what to do</em></b>, not by an error code: record it, choose between candidates, fix a wrong amount. The user is being given tasks, not diagnostics.',
+  '<b>Bank charges are the most common "missing from your records" case</b> and become a one-click posting rather than a puzzle.',
+  '<b>A wrong amount is corrected by reversal and repost</b>, never by editing the original. N-FOS already implements this correctly.',
+  '<b>Auto-detection with a correctable preview.</b> Today N-FOS makes the user type the exact CSV header names with no preview and no saved profile — the single roughest edge in an otherwise strong module.'
+ ]
+},
+{
+ id:'learn', no:'42', sec:'Learn', t:'Learning layer',
+ d:'Explanation at the moment of relevance, and a glossary for everything else. N-FOS has no tooltip primitive and one explanatory string in the whole app.',
+ tags:['MVP','FR-180…186','Closes AUD-30','M19'],
+ body:()=>frame('books.nimikh.com/learn', `
+  ${ph('Terms you\'ll see','Everything explained in two sentences, with your own numbers where we can')}
+  <div style="max-width:420px;margin-bottom:14px" class="fi">Search — e.g. "why is my stock an asset"</div>
+  <div class="g2">
+   ${box('Money owed to you <span style="font-weight:400;color:var(--ink-3)">· accounts receivable</span>',
+    `<div style="font-size:12.5px;color:var(--ink-2)">Money customers owe you for things you've already delivered. It exists because you counted the sale when you made it, not when they paid.
+     <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2)"><b style="color:var(--ink)">Yours right now:</b> ৳ 1,46,465 across 4 customers ${n(1)}</div></div>`)}
+   ${box('Depreciation','<div style="font-size:12.5px;color:var(--ink-2)">Spreading what you paid for something long-lasting across the years you\'ll use it, instead of charging it all to the month you bought it. It keeps your monthly profit honest.<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2)"><b style="color:var(--ink)">Yours this month:</b> ৳ 19,333 across 3 items</div></div>')}
+   ${box('Left after cost <span style="font-weight:400;color:var(--ink-3)">· gross profit</span>','<div style="font-size:12.5px;color:var(--ink-2)">What\'s left of your sales after what the goods cost you — before rent, wages and everything else. It tells you whether your pricing works.<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2)"><b style="color:var(--ink)">Yours in September:</b> ৳ 1,89,200 · 32.0%</div></div>')}
+   ${box('Debit and credit','<div style="font-size:12.5px;color:var(--ink-2)">Just the names for the two halves of every entry — left and right. Neither means increase or decrease on its own; it depends on the account.<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line-2);color:var(--ink-3)">You don\'t need this to use Nimikh Books. It\'s here if you\'re curious. ' + n(2) + '</div></div>')}
+  </div>
+  <div class="msg dash" style="margin-top:12px">${n(3)}<b>Where these appear</b>Every term in the product is tappable. The first time you do something that involves a new idea, we explain it once, then get out of the way.</div>`, {on:'Learn'}),
+ notes:[
+  '<b>Every definition ends with the user\'s own figure.</b> An abstract definition of receivables teaches less than "yours right now: ৳1,46,465 across 4 customers", which is the same concept made personal and checkable.',
+  '<b>Debit and credit are explained and explicitly marked optional.</b> The product\'s claim is that you never need them; the learning layer honours that claim rather than quietly walking it back.',
+  '<b>"Explain once, then get out of the way."</b> First-run explanations are dismissible and never repeat (FR-183). A tooltip that reappears every time becomes furniture.'
+ ]
+},
+{
+ id:'verify', no:'43', sec:'Learn', t:'Are the books sound?',
+ d:'The verification engine, surfaced to the user. N-FOS has the engine and no user-facing report.',
+ tags:['MVP','FR-193','M20'],
+ body:()=>frame('books.nimikh.com/verify', `
+  ${ph('Health of your records','Last checked 17 Sep 2026, 03:00 · runs nightly',btn('Check now','pri'))}
+  <div class="msg hard" style="margin-bottom:12px">${n(1)}<b>Everything checks out</b>All 18 checks passed. Your books are internally consistent — the totals agree, nothing is orphaned, and nothing has been altered after the fact.</div>
+  ${box('','<div style="padding:0">'+T(['Check','What it means','Result'],[
+    {cells:['Everything you recorded has two equal sides','Nothing is half-recorded','<b>Passed</b>'] },
+    {cells:['What you own = what you owe + your share','The fundamental check on the whole thing','<b>Passed</b>'] },
+    {cells:['The two sides agree across all your records','Not just one at a time — everything, together','<b>Passed</b>'] },
+    {cells:['Nothing has been edited or deleted','Corrections exist; silent alterations don\'t ' + n(2),'<b>Passed</b>'] },
+    {cells:['Reference numbers unbroken','No gaps, no duplicates','<b>Passed</b>'] },
+    {cells:['Balances agree two different ways','Worked out twice, independently ' + n(3),'<b>Passed</b>'] },
+    {cells:['Stock value matches what you hold','Purchase by purchase','<b>Passed</b>'] },
+    {cells:['Equipment values add up','Cost less what\'s been written off','<b>Passed</b>'] },
+    {cells:['Cash agrees in three places','Where your cash went, what you own, your accounts','<b>Passed</b>'] },
+    {cells:['Nothing added to a closed month','Locked means locked','<b>Passed</b>'] }
+  ])+'</div>','10 of 18 shown')}
+  <div class="msg dash" style="margin-top:12px">${n(4)}<b>If something ever fails</b>we'll tell you here and email you, in plain language, with what it means and what to do. We won't quietly carry on.</div>`, {on:'Learn'}),
+ notes:[
+  '<b>Each check is stated in terms of what it proves</b>, not what it computes. "Assets = liabilities + equity" means nothing to the owner; "the fundamental check on the whole thing" does.',
+  '<b>Immutability is presented as a feature the user benefits from</b> — the reason corrections look the way they do.',
+  '<b>Computing balances twice, independently, is worth telling the user about.</b> N-FOS deliberately duplicates its balance arithmetic so a bug in one path cannot pass verification via the other; that is unusual rigour and it earns trust when it is visible.',
+  '<b>The failure promise matters more than the pass state.</b> Anyone can show a green tick; committing in advance to what happens when it turns red is the actual assurance.'
+ ]
+},
+{
+ id:'pack', no:'44', sec:'Learn', t:'Accountant pack',
+ d:'One download, tiered so it never claims to contain a schedule for an engine that does not exist yet.',
+ tags:['MVP','FR-203','M21'],
+ body:()=>frame('books.nimikh.com/reports/accountant-pack', `
+  ${ph('Pack for your accountant','Everything they need, in one file',btn('Generate','pri'))}
+  <div class="g23">
+   <div class="stack">
+    ${fi('Period','1 July – 30 September 2026','','sel val')}
+    ${box('What\'s in it','<div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:5px">'+
+      ['Everything that adds up, before and after month-end tidying<span class="acct-only modeonly" style="display:inline;color:var(--ink-3)"> · trial balance</span>','Every category, entry by entry<span class="acct-only modeonly" style="display:inline;color:var(--ink-3)"> · general ledger</span>','What you own and owe<span class="acct-only modeonly" style="display:inline;color:var(--ink-3)"> · balance sheet</span>','What you made<span class="acct-only modeonly" style="display:inline;color:var(--ink-3)"> · profit &amp; loss</span>','Profit kept in the business','Money owed to you, and by you, aged','Every month-end and year-end adjustment, listed on its own','The health check above'].map(x=>`<div>✓ ${x}</div>`).join('')+
+      '<div style="color:var(--ink-3);margin-top:5px">+ ৳ stock valuation and equipment schedule once you\'re using those ' + n(1) + '</div></div>')}
+    <div style="display:flex;gap:8px">${btn('Download PDF + data','pri')}${btn('Share a read-only link')}${n(2)}</div>
+   </div>
+   <div class="stack">
+    <div class="msg hard">${n(3)}<b>Why this matters</b>Year end is usually a fortnight of reconstructing records from bank statements and memory, and your accountant charges for that fortnight. This replaces it with a download.</div>
+    <div class="msg dash">${n(4)}<b>A read-only link is scoped to the period</b>Your accountant can look at this quarter without being able to change anything, and without seeing anything after it.</div>
+   </div>
+  </div>`, {on:'Learn'}),
+ notes:[
+  '<b>The pack is explicit about what it does not yet contain.</b> Listing an equipment schedule before the depreciation engine exists would make the pack incomplete in a way the accountant only discovers after relying on it.',
+  '<b>The read-only link is the collaboration model.</b> Most accountants would rather look than be sent a file, and a scoped link avoids the "can you send me the updated one" cycle.',
+  '<b>The value is stated in the user\'s currency: their accountant\'s bill.</b> This is the one screen where naming the commercial benefit outright is appropriate.',
+  '<b>Period-scoping a share link is a permission decision, not a UI one</b>, and it is enforced server-side like every other check (TR-SEC-01).'
+ ]
+},
+{
+ id:'settings-users', no:'45', sec:'Settings', t:'People & permissions',
+ d:'Five roles per business. N-FOS has no role model at all and an authorization layer that explicitly declines to build one.',
+ tags:['MVP','UM-01…06','Closes AUD-54','M01'],
+ body:()=>frame('books.nimikh.com/settings/people', `
+  ${ph('People','4 people have access',btn('Invite someone','pri'))}
+  ${box('','<div style="padding:0">'+T(['Person','Role','Can do','Last active',''],[
+    {cells:['<b>Rafiq Hossain</b><br><span style="color:var(--ink-3);font-size:11px">rafiq@…</span>','<span class="chip on">Owner</span>','Everything','now','']},
+    {cells:['<b>Tanvir Alam</b><br><span style="color:var(--ink-3);font-size:11px">bookkeeper</span>','<span class="chip">Bookkeeper</span>','Record transactions, manage customers and suppliers, run reports ' + n(1),'2 hours ago','<span class="btn sm gho">Change</span>']},
+    {cells:['<b>Farhana Islam</b><br><span style="color:var(--ink-3);font-size:11px">your accountant</span>','<span class="chip">Accountant</span>','All of the above, plus month-end adjustments, direct corrections and closing the month','Yesterday','<span class="btn sm gho">Change</span>']},
+    {cells:['<b>Shop assistant</b>','<span class="chip">Viewer</span>','Look at reports only','5 days ago','<span class="btn sm gho">Change</span>']}
+  ])+'</div>')}
+  <div class="g2" style="margin-top:12px">
+   <div class="msg dash">${n(2)}<b>Only an owner can reopen a closed month</b>and we record who did it and why. Closing is a bookkeeping decision; reopening is a business one.</div>
+   <div class="msg dash">${n(3)}<b>Two-step sign-in</b>Off for two people. <span class="btn sm">Require it for everyone</span></div>
+  </div>`, {on:'Settings'}),
+ notes:[
+  '<b>Capabilities are described in the user\'s language, not as a permission matrix.</b> An owner choosing a role for their bookkeeper needs to know what that person will be able to do, not which flags are set.',
+  '<b>Reopening a locked period is owner-only, and the reason is given.</b> Separating "who can close" from "who can reopen" is the whole point of period locking as a control.',
+  '<b>MFA is enforceable per business by the owner.</b> N-FOS specifies it as mandatory and ships it opt-in, which means in practice it is off.'
+ ]
+},
+{
+ id:'empty', no:'46', sec:'Settings', t:'Empty & error states',
+ d:'The states that decide whether a new user continues. Every emptyable surface gets an icon, a plain title, a description, and one action.',
+ tags:['MVP','FR-38 states','U5','GAC-08'],
+ body:()=>frame('books.nimikh.com/ · states', `
+  ${ph('Empty and error states','A reference sheet, not a screen')}
+  <div class="g2">
+   <div class="stack">
+    ${box('Nothing recorded yet','<div class="empty"><div class="ic"></div><b>Nothing here yet</b><p>Once you start recording what happens in your business, it\'ll show up here.</p>'+btn('Record something','pri')+'</div>')}
+    ${box('Genuinely not computable '+n(1),'<div class="empty"><div class="ic"></div><b>Not enough history yet</b><p>We need about three months of trading before this comparison means anything. You\'ve got five weeks.</p></div>')}
+    ${box('Nothing to do — a good outcome','<div class="empty"><div class="ic"></div><b>Nothing needs matching</b><p>Every transaction in September lines up with your bank. Nice.</p></div>')}
+   </div>
+   <div class="stack">
+    ${box('A rejection the user can act on '+n(2),'<div class="msg hard"><b>Couldn\'t record this</b>This would leave your cash drawer at −৳ 2,300, and you can\'t spend money that isn\'t there. Either record the money coming in first, or pay from a different account.<div style="margin-top:9px;display:flex;gap:7px">'+btn('Pay from the bank instead','sm pri')+btn('Record money coming in','sm')+'</div></div>')}
+    ${box('A locked period','<div class="msg hard"><b>September is closed</b>You can\'t add to a month that\'s been closed and signed off — that\'s what keeps those reports true. Record it in October instead, and we\'ll link it back to September so the trail is clear.<div style="margin-top:9px">'+btn('Record it in October','sm pri')+'</div></div>')}
+    ${box('Something went wrong','<div class="msg hard"><b>That didn\'t save</b>Your connection dropped. Nothing was recorded and what you typed is still here.<div style="margin-top:9px;display:flex;gap:7px">'+btn('Try again','sm pri')+btn('Copy reference #4A21','sm gho')+'</div></div>')}
+   </div>
+  </div>`, {on:'Settings'}),
+ notes:[
+  '<b>"Not enough history yet" instead of a zero.</b> A fabricated zero on a trend is a lie the user will act on; stating the honest reason and the timeline is not a failure state at all. N-FOS already gets this right on its runway widget.',
+  '<b>Every accounting rejection explains the rule in business terms and offers the way forward.</b> "Insufficient funds" states a condition; naming the account, the shortfall and two concrete routes out is a design that respects the user\'s time.'
+ ]
+},
+{
+ id:'coverage', no:'47', sec:'Settings', t:'Coverage against the PRD',
+ d:'What this kit covers, what it deliberately does not, and why — so no one mistakes the absence of a wireframe for the absence of a decision.',
+ tags:['Reference'],
+ body:()=>`<div class="b"><div class="bb">
+  <div class="g2">
+   <div>
+    <h3 style="margin:0 0 8px;font-size:13px">Wireframed here — 46 screens</h3>
+    <div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:4px">
+      <div><b>Onboarding</b> — signup, checklist, categories, opening balances</div>
+      <div><b>Dashboard</b> — both modes, global search</div>
+      <div><b>Record flow</b> — picker, two forms, confirmation, explain, mobile, recent</div>
+      <div><b>Sales</b> — customers, invoice editor, receipt, aging, statement</div>
+      <div><b>Purchases</b> — suppliers, bill entry</div>
+      <div><b>Inventory</b> — products, cost layers, stock count, COGS worksheet</div>
+      <div><b>Assets</b> — register, schedule, disposal</div>
+      <div><b>Accounting</b> — chart, journal, manual entry, ledger + T-account, trial balance</div>
+      <div><b>Close</b> — checklist, adjustments</div>
+      <div><b>Statements</b> — Balance Sheet, P&amp;L, retained earnings, cash flow, basis comparison, ratios</div>
+      <div><b>Trust</b> — reconciliation, learning layer, verification, accountant pack, people, states</div>
+    </div>
+   </div>
+   <div>
+    <h3 style="margin:0 0 8px;font-size:13px">Not wireframed, and why</h3>
+    <div style="font-size:12.5px;color:var(--ink-2);display:grid;gap:7px">
+      <div><b>Mirrors of a pattern already shown</b> — AP aging, vendor statement, bills list and detail, payment entry, invoice list and detail, customer detail, quotes. Each is the purchase-side or list-side twin of a sales screen above and composes from the same parts. <span style="color:var(--ink-3)">The Aging Matrix, Statement Table and list/detail patterns are specified once in Document 8 §6.3 and used twice.</span></div>
+      <div><b>Registers that follow the schedule pattern</b> — prepaid register, deferred revenue register, loans list and detail, intangibles list and detail, stock movements, stock valuation, the fixed-asset schedule. All are Schedule Table or Layer Table instances; screens 22, 26 and 34 establish the pattern.</div>
+      <div><b>Settings and platform</b> — business settings, money locations and transfer, reconciliation list and report, audit trail, import, export, reports index, entry detail. Conventional, and most already exist in N-FOS.</div>
+      <div><b>Auth</b> — login, MFA, unauthorized. Standard, and already shipped.</div>
+      <div><b>Phase 3</b> — tax module, multi-currency, budgets, forecasting, job costing. Outside the MVP + Phase 2 boundary this kit was scoped to.</div>
+      <div><b>Print layouts</b> — every report prints from the template it renders from, so print is a media query, not a second design. Document 8 §9.</div>
+    </div>
+    <div class="msg dash" style="margin-top:11px"><b>The rule applied</b>A screen earns a wireframe if it carries a decision — a new pattern, a risky interaction, or a place the product's philosophy could fail. 46 of the PRD's 79 pages do; the other 33 are composition from parts shown here, and are listed above rather than left silent.</div>
+    <div class="msg" style="margin-top:9px"><b>What every figure in this kit ties to</b>One worked dataset for Rafiq Electronics, machine-checked: the trial balance balances at ৳ 41,50,367 each side; both Balance Sheet columns satisfy what-you-own = what-you-owe + your-share; retained earnings rolls forward exactly; the cash flow ties out in direct and indirect form; the cost-of-sales worksheet foots; and every ratio is derivable from the statements shown.</div>
+   </div>
+  </div>
+ </div></div>`,
+ notes:[]
+}
+);
+
+
+/* ============ shell wiring ============ */
+const stage=document.getElementById('stage'), navEl=document.getElementById('nav');
+let cur=SCREENS[0].id;
+const bySec={};
+SCREENS.forEach(s=>{(bySec[s.sec]=bySec[s.sec]||[]).push(s)});
+navEl.innerHTML=Object.entries(bySec).map(([sec,items])=>
+  `<div class="navgrp">${sec}</div>`+items.map(s=>`<button data-id="${s.id}"><i>${s.no}</i><span>${s.t}</span></button>`).join('')
+).join('');
+
+function render(){
+  const s=SCREENS.find(x=>x.id===cur);
+  VP_MOB = document.querySelector('[data-vp="mob"]').getAttribute('aria-checked')==='true';
+  stage.innerHTML=`<div class="screenhead">
+      <div class="kicker">Screen ${s.no} · ${s.sec}</div>
+      <h1>${s.t}</h1>
+      <p>${s.d}</p>
+      <div class="meta">${(s.tags||[]).map(t=>`<span class="tag ${t[0]==='!'?'k':t[0]==='2'?'p2':''}">${t.replace(/^[!2]/,'')}</span>`).join('')}</div>
+    </div>${s.body({})}${s.notes?notes(s.notes):''}`;
+  navEl.querySelectorAll('button').forEach(b=>{
+    if(b.dataset.id===cur) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+  });
+  const h=stage.querySelector('h1'); if(h){h.setAttribute('tabindex','-1'); h.focus({preventScroll:true});}
+  window.scrollTo({top:0});
+}
+navEl.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.id;render()});
+document.querySelectorAll('.seg [data-mode]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.seg [data-mode]').forEach(x=>x.setAttribute('aria-checked',String(x===b)));
+  document.body.dataset.mode=b.dataset.mode; render();
+}));
+document.querySelectorAll('.seg [data-vp]').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.seg [data-vp]').forEach(x=>x.setAttribute('aria-checked',String(x===b)));
+  render();
+}));
+document.getElementById('tgAnnot').addEventListener('click',e=>{
+  const on=e.target.getAttribute('aria-pressed')==='true';
+  e.target.setAttribute('aria-pressed',String(!on));
+  document.body.classList.toggle('noannot',on);
+});
+document.getElementById('btnPrint').addEventListener('click',()=>{
+  const keep=cur;
+  stage.innerHTML=SCREENS.map(s=>`<div class="screenhead"><div class="kicker">Screen ${s.no} · ${s.sec}</div><h1>${s.t}</h1><p>${s.d}</p></div>${s.body({})}${s.notes?notes(s.notes):''}<div style="height:34px"></div>`).join('');
+  window.print();
+  setTimeout(()=>{cur=keep;render();},300);
+});
+render();
+</script>
+</body>
+</html>
