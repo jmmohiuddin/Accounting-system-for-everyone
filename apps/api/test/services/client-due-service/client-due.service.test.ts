@@ -116,7 +116,19 @@ class FakeClientRepo implements ClientRepository {
   }
   async update(id: string, data: Parameters<ClientRepository['update']>[1]) {
     const row = this.rows.get(id)!;
-    const updated = { ...row, ...data };
+    const { creditLimit: incomingLimit, ...rest } = data;
+    const updated: Client = {
+      ...row,
+      ...rest,
+      // `CreateClientData.creditLimit` accepts a string for callers'
+      // convenience; the ROW always holds a Decimal or null. Prisma does
+      // that coercion on the real path, so the fake does it here rather
+      // than storing a string the service would then compare against a
+      // Decimal.
+      ...(incomingLimit !== undefined
+        ? { creditLimit: incomingLimit === null ? null : new Prisma.Decimal(incomingLimit) }
+        : {}),
+    };
     this.rows.set(id, updated);
     return updated;
   }

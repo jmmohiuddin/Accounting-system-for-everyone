@@ -9,14 +9,36 @@ import type {
 } from '@prisma/client';
 import type { AgingBucket, DueStatus } from '../due-tracking/types.js';
 
+/** FR-80 — the same fields a Client accepts, because FR-80 says vendors
+ * mirror customers and it was about 30% true. Plus FR-70's terms and
+ * credit limit, which both parties now carry. */
 export interface CreateVendorInput {
   name: string;
   contactInfo?: string;
+  companyName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logoUrl?: string;
+  notes?: string;
+  /** Omitted takes the column default (15). */
+  paymentTermDays?: number;
+  /** A 2dp decimal string, or `null` for NO LIMIT AGREED — which is not
+   * the same as a limit of zero. */
+  creditLimit?: string | null;
 }
 
 export interface UpdateVendorInput {
   name?: string;
   contactInfo?: string;
+  companyName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  logoUrl?: string;
+  notes?: string;
+  paymentTermDays?: number;
+  creditLimit?: string | null;
 }
 
 export interface CreateBillLineInput {

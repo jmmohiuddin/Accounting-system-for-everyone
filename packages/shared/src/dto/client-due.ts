@@ -17,6 +17,12 @@ export interface ClientDto {
   address: string | null;
   logoUrl: string | null;
   notes: string | null;
+  /** FR-70. Days from the invoice's issue date — BR-10 derives the due
+   * date from this rather than from a fixed 15. */
+  paymentTermDays: number;
+  /** FR-70. `null` means NO LIMIT AGREED — not a limit of zero, which is
+   * "cash only". A 2dp string when set (Architecture §31). */
+  creditLimit: MoneyString | null;
   archivedAt: IsoDateString | null;
   createdAt: IsoDateString;
 }

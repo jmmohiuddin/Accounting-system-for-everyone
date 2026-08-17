@@ -56,6 +56,19 @@ import type {
   VendorDueService,
 } from './types.js';
 
+/**
+ * `undefined` (leave alone) and `null` (no limit agreed) are different
+ * instructions and must stay different all the way down — collapsing them
+ * would make "clear this vendor's limit" indistinguishable from "do not
+ * touch it". Everything else becomes a Decimal here rather than at the
+ * repository, so the string never reaches Prisma untyped.
+ */
+function normaliseCreditLimit(value: string | null | undefined): Prisma.Decimal | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return new Prisma.Decimal(value);
+}
+
 function zero(): Prisma.Decimal {
   return new Prisma.Decimal(0);
 }
@@ -89,6 +102,19 @@ export class VendorDueServiceImpl implements VendorDueService {
       id: generateId(),
       name: input.name,
       contactInfo: input.contactInfo,
+      // FR-80 parity — the six a Client has carried since 2026-08-09.
+      companyName: input.companyName,
+      phone: input.phone,
+      email: input.email,
+      address: input.address,
+      logoUrl: input.logoUrl,
+      notes: input.notes,
+      // FR-70. Both omitted deliberately mean different things: no
+      // `paymentTermDays` takes the column default of 15, while no
+      // `creditLimit` leaves it NULL — no limit agreed, which is not a
+      // limit of zero.
+      paymentTermDays: input.paymentTermDays,
+      creditLimit: normaliseCreditLimit(input.creditLimit),
     });
     this.events.publish(createEvent('vendor.created', { vendorId: vendor.id, name: vendor.name }));
     return vendor;
@@ -111,7 +137,15 @@ export class VendorDueServiceImpl implements VendorDueService {
     if (!existing) {
       throw new NotFoundError(`Vendor ${id} does not exist`);
     }
-    const updated = await this.vendors.update(id, input);
+    const updated = await this.vendors.update(id, {
+      ...input,
+      ...(input.creditLimit !== undefined
+        ? { creditLimit: normaliseCreditLimit(input.creditLimit) }
+        : {}),
+      // Stamped only when this update actually touches notes — the same
+      // rule, and the same single-field honesty, as Client.notesUpdatedAt.
+      ...(input.notes !== undefined ? { notesUpdatedAt: new Date() } : {}),
+    });
     this.events.publish(
       createEvent('vendor.updated', { vendorId: updated.id, name: updated.name }),
     );

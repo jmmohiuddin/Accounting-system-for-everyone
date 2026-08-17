@@ -31,6 +31,8 @@ export function toClientDto(client: Client): ClientDto {
     address: client.address,
     logoUrl: client.logoUrl,
     notes: client.notes,
+    paymentTermDays: client.paymentTermDays,
+    creditLimit: client.creditLimit === null ? null : toMoneyString(client.creditLimit),
     archivedAt: client.archivedAt ? toIsoString(client.archivedAt) : null,
     createdAt: toIsoString(client.createdAt),
   };

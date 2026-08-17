@@ -40,11 +40,46 @@ function toUtcDate(dateOnly: string): Date {
 const CreateVendorBody = z.object({
   name: z.string().min(1),
   contactInfo: z.string().optional(),
+  // FR-80 parity with CreateClientBody.
+  companyName: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  address: z.string().optional(),
+  logoUrl: z.string().optional(),
+  notes: z.string().optional(),
+  // FR-70. `paymentTermDays` bounded exactly as the CHECK constraint is
+  // (0 is "due on receipt"; the ceiling catches a typo becoming a document
+  // that is never due). `creditLimit` is NULLABLE ON PURPOSE — sending
+  // `null` clears an agreed limit, which is different from omitting the
+  // field (leave it alone) and different again from `"0.00"` (cash only).
+  paymentTermDays: z.number().int().min(0).max(36500).optional(),
+  creditLimit: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, 'Expected a non-negative decimal amount')
+    .nullable()
+    .optional(),
 });
 
 const UpdateVendorBody = z.object({
   name: z.string().min(1).optional(),
   contactInfo: z.string().optional(),
+  companyName: z.string().optional(),
+  phone: z.string().optional(),
+  email: z.string().optional(),
+  address: z.string().optional(),
+  logoUrl: z.string().optional(),
+  notes: z.string().optional(),
+  // FR-70. `paymentTermDays` bounded exactly as the CHECK constraint is
+  // (0 is "due on receipt"; the ceiling catches a typo becoming a document
+  // that is never due). `creditLimit` is NULLABLE ON PURPOSE — sending
+  // `null` clears an agreed limit, which is different from omitting the
+  // field (leave it alone) and different again from `"0.00"` (cash only).
+  paymentTermDays: z.number().int().min(0).max(36500).optional(),
+  creditLimit: z
+    .string()
+    .regex(/^\d+(\.\d{1,2})?$/, 'Expected a non-negative decimal amount')
+    .nullable()
+    .optional(),
 });
 
 const CreateBillBody = z.object({

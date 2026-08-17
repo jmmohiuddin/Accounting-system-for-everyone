@@ -715,6 +715,9 @@ export const ClientDtoSchema = z.object({
   address: z.string().nullable(),
   logoUrl: z.string().nullable(),
   notes: z.string().nullable(),
+  // FR-70 — same reasoning as VendorDtoSchema above.
+  paymentTermDays: z.number().int(),
+  creditLimit: MoneyString.nullable(),
   archivedAt: IsoDateString.nullable(),
   createdAt: IsoDateString,
 });
@@ -825,6 +828,18 @@ export const VendorDtoSchema = z.object({
   id: UuidString,
   name: z.string(),
   contactInfo: z.string().nullable(),
+  // FR-80 parity, FR-70 terms and limit. This object is a SERIALISER: a
+  // field the DTO maps and this schema omits is silently stripped from
+  // every response — see JournalEntryDtoSchema's header for the time that
+  // actually happened.
+  companyName: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  address: z.string().nullable(),
+  logoUrl: z.string().nullable(),
+  notes: z.string().nullable(),
+  paymentTermDays: z.number().int(),
+  creditLimit: MoneyString.nullable(),
   archivedAt: IsoDateString.nullable(),
   createdAt: IsoDateString,
 });

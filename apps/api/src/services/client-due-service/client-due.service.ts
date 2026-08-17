@@ -69,6 +69,18 @@ import type {
   UpdateClientInput,
 } from './types.js';
 
+/**
+ * `undefined` (leave alone) and `null` (no limit agreed) are different
+ * instructions and must stay different all the way down — collapsing them
+ * would make "clear this client's limit" indistinguishable from "do not
+ * touch it". Mirrors the identical helper in vendor-due.service.ts.
+ */
+function normaliseCreditLimit(value: string | null | undefined): Prisma.Decimal | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  return new Prisma.Decimal(value);
+}
+
 function zero(): Prisma.Decimal {
   return new Prisma.Decimal(0);
 }
@@ -110,6 +122,11 @@ export class ClientDueServiceImpl implements ClientDueService {
       address: input.address,
       logoUrl: input.logoUrl,
       notes: input.notes,
+      // FR-70. Omitting each means a different thing: no `paymentTermDays`
+      // takes the column default of 15, while no `creditLimit` leaves it
+      // NULL — no limit agreed, which is not a limit of zero.
+      paymentTermDays: input.paymentTermDays,
+      creditLimit: normaliseCreditLimit(input.creditLimit),
     });
     this.events.publish(createEvent('client.created', { clientId: client.id, name: client.name }));
     return client;
@@ -140,6 +157,9 @@ export class ClientDueServiceImpl implements ClientDueService {
     }
     const updated = await this.clients.update(id, {
       ...input,
+      ...(input.creditLimit !== undefined
+        ? { creditLimit: normaliseCreditLimit(input.creditLimit) }
+        : {}),
       // Stamped only when this update actually touches notes — the only
       // "history" a single overwritable notes field can honestly offer
       // (schema.prisma's Client.notesUpdatedAt comment); consumed by the

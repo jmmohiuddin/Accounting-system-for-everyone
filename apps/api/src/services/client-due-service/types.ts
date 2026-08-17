@@ -18,6 +18,10 @@ export interface CreateClientInput {
   address?: string;
   logoUrl?: string;
   notes?: string;
+  /** FR-70. Omitted takes the column default (15). */
+  paymentTermDays?: number;
+  /** FR-70. A 2dp decimal string, or `null` for NO LIMIT AGREED. */
+  creditLimit?: string | null;
 }
 
 export interface UpdateClientInput {
@@ -29,6 +33,10 @@ export interface UpdateClientInput {
   address?: string;
   logoUrl?: string;
   notes?: string;
+  paymentTermDays?: number;
+  /** `null` clears an agreed limit; omitting the field leaves it alone.
+   * Those are different instructions and stay different all the way down. */
+  creditLimit?: string | null;
 }
 
 export interface CreateInvoiceLineInput {

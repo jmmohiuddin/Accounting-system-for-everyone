@@ -82,8 +82,22 @@ class FakeVendorRepo implements VendorRepository {
       // `computeDueDate` and makes every derived bill due date an Invalid
       // Date, which the fake would report as passing. Prisma supplies these
       // from the column defaults on the real path (20260817160000).
-      paymentTermDays: 15,
-      creditLimit: null,
+      // Defaults only where the caller supplied nothing — `?? `, not a
+      // bare literal. An earlier version of this fake set these AFTER the
+      // spread, so it silently discarded every value a test passed in and
+      // reported the column default back.
+      companyName: data.companyName ?? null,
+      phone: data.phone ?? null,
+      email: data.email ?? null,
+      address: data.address ?? null,
+      logoUrl: data.logoUrl ?? null,
+      notes: data.notes ?? null,
+      notesUpdatedAt: null,
+      paymentTermDays: data.paymentTermDays ?? 15,
+      creditLimit:
+        data.creditLimit === undefined || data.creditLimit === null
+          ? null
+          : new Prisma.Decimal(data.creditLimit),
       archivedAt: null,
       createdAt: new Date(),
     } as Vendor;
@@ -105,7 +119,18 @@ class FakeVendorRepo implements VendorRepository {
   }
   async update(id: string, data: Parameters<VendorRepository['update']>[1]) {
     const row = this.rows.get(id)!;
-    const updated = { ...row, ...data };
+    // `creditLimit` accepts a string for callers' convenience; the ROW
+    // always holds a Decimal or null. Prisma coerces on the real path, so
+    // the fake does it here rather than storing a string the service would
+    // then compare against a Decimal.
+    const { creditLimit: incomingLimit, ...rest } = data;
+    const updated: Vendor = {
+      ...row,
+      ...rest,
+      ...(incomingLimit !== undefined
+        ? { creditLimit: incomingLimit === null ? null : new Prisma.Decimal(incomingLimit) }
+        : {}),
+    };
     this.rows.set(id, updated);
     return updated;
   }
@@ -861,6 +886,79 @@ describe('VendorDueServiceImpl', () => {
    * left the bill fully owed and the only way to clear it was to pay money
    * that was not owed.
    */
+  /**
+   * FR-80 parity and FR-70 terms — the columns landed in
+   * 20260817160000 and nothing could set them until now.
+   */
+  describe('vendor profile fields', () => {
+    it('accepts every field a Client accepts (FR-80)', async () => {
+      const vendor = await service.createVendor({
+        name: 'Acme Supplies',
+        contactInfo: 'Ask for Rina',
+        companyName: 'Acme Supplies Ltd',
+        phone: '+8801700000000',
+        email: 'rina@acme.example',
+        address: '12 Gulshan Ave, Dhaka',
+        logoUrl: 'https://example.test/acme.png',
+        notes: 'Delivers Tuesdays',
+      });
+
+      expect(vendor.companyName).toBe('Acme Supplies Ltd');
+      expect(vendor.phone).toBe('+8801700000000');
+      expect(vendor.email).toBe('rina@acme.example');
+      expect(vendor.address).toBe('12 Gulshan Ave, Dhaka');
+      expect(vendor.logoUrl).toBe('https://example.test/acme.png');
+      expect(vendor.notes).toBe('Delivers Tuesdays');
+      // The pre-parity free-text field is kept, not migrated away.
+      expect(vendor.contactInfo).toBe('Ask for Rina');
+    });
+
+    it('defaults terms to 15 and leaves the credit limit unagreed', async () => {
+      const vendor = await service.createVendor({ name: 'Acme Supplies' });
+      expect(vendor.paymentTermDays).toBe(15);
+      // NULL, not zero. "No limit agreed" and "cash only" are different
+      // commercial facts.
+      expect(vendor.creditLimit).toBeNull();
+    });
+
+    it('accepts terms and a credit limit at creation', async () => {
+      const vendor = await service.createVendor({
+        name: 'Acme Supplies',
+        paymentTermDays: 30,
+        creditLimit: '50000.00',
+      });
+      expect(vendor.paymentTermDays).toBe(30);
+      expect(vendor.creditLimit?.toFixed(2)).toBe('50000.00');
+    });
+
+    it('stamps notesUpdatedAt only when the update touches notes', async () => {
+      const vendor = await service.createVendor({ name: 'Acme Supplies' });
+      expect(vendor.notesUpdatedAt).toBeNull();
+
+      const renamed = await service.updateVendor(vendor.id, { name: 'Acme Supplies Ltd' });
+      expect(renamed.notesUpdatedAt).toBeNull();
+
+      const noted = await service.updateVendor(vendor.id, { notes: 'Moved warehouse' });
+      expect(noted.notesUpdatedAt).toBeInstanceOf(Date);
+    });
+
+    it('clears a credit limit with null, and leaves it alone when omitted', async () => {
+      // The distinction the whole `normaliseCreditLimit` helper exists for:
+      // `null` is an instruction ("no limit agreed"), `undefined` is the
+      // absence of one ("do not touch it").
+      const vendor = await service.createVendor({
+        name: 'Acme Supplies',
+        creditLimit: '50000.00',
+      });
+
+      const untouched = await service.updateVendor(vendor.id, { phone: '+8801711111111' });
+      expect(untouched.creditLimit?.toFixed(2)).toBe('50000.00');
+
+      const cleared = await service.updateVendor(vendor.id, { creditLimit: null });
+      expect(cleared.creditLimit).toBeNull();
+    });
+  });
+
   describe('recordVendorCreditNote', () => {
     async function billedVendor(amount: string) {
       const vendor = await service.createVendor({ name: 'Acme Supplies' });

@@ -14,6 +14,20 @@ export interface VendorDto {
   id: string;
   name: string;
   contactInfo: string | null;
+  /** FR-80 parity with ClientDto — a vendor carried a name and one
+   * free-text field while a client carried six. */
+  companyName: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  logoUrl: string | null;
+  notes: string | null;
+  /** FR-70. Days from the bill date; a bill with no due date of its own is
+   * dated by this. */
+  paymentTermDays: number;
+  /** FR-70. `null` means NO LIMIT AGREED — not a limit of zero, which is
+   * "cash only". A 2dp string when set (Architecture §31). */
+  creditLimit: MoneyString | null;
   archivedAt: IsoDateString | null;
   createdAt: IsoDateString;
 }
