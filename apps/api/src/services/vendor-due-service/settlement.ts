@@ -7,13 +7,24 @@ import type { BillDue } from './types.js';
  * How much of a bill is still owed, once a bill can be settled by several
  * payments and one payment can settle several bills (FR-82).
  *
- * The payables twin of client-due-service/settlement.ts, minus the credit
- * notes, which are receivables-only in this build — nothing reduces what is
- * owed to a supplier except paying it.
+ * The payables twin of client-due-service/settlement.ts. It used to say
+ * here that credit notes were receivables-only and that "nothing reduces
+ * what is owed to a supplier except paying it" — FR-87 ended that, and the
+ * sentence is replaced rather than removed because it described a real gap
+ * that lasted a long time and shaped the code around it.
  *
  * The outstanding figure here IS this bill's share of the Accounts Payable
- * balance: `subtotal` was the AP credit posted when the bill was recorded,
- * and every payment posts an AP debit.
+ * balance:
+ *
+ *   totalAmount   = the AP credit posted when the bill was recorded, LESS
+ *                   any vendor credit notes (each of which debited AP)
+ *   totalPaid     = the AP debits posted by payments
+ *   outstanding   = what is left sitting in Accounts Payable
+ *
+ * Credit notes reduce the TOTAL rather than counting as "paid" — the same
+ * framing, and the same reason, as the receivables side: a credited bill
+ * was never paid, it stopped being owed. Reporting it as `totalPaid` would
+ * inflate cash spent on every report that reads this figure.
  */
 
 function zero(): Prisma.Decimal {
@@ -53,6 +64,17 @@ function onOrBefore(date: Date, asOf: Date | undefined): boolean {
 /** The bill's live due state, allocation-aware. Status and the overdue rule
  * (DU-03) come from the shared, domain-agnostic `computeDue` that Client
  * Due also uses, so they are decided in exactly one place. */
+/** FR-87 — everything credited off this bill without cash: purchase
+ * returns and vendor discounts. Each one debited Accounts Payable, so each
+ * one reduces what is owed. Dated by `noteDate`, the business date, so an
+ * as-at report excludes a note issued after it — same rule as receipts and
+ * payments. */
+export function computeTotalCredited(bill: BillWithPayments, asOf?: Date): Prisma.Decimal {
+  return bill.vendorCreditNotes
+    .filter((note) => onOrBefore(note.noteDate, asOf))
+    .reduce((sum, note) => sum.plus(note.amount), zero());
+}
+
 export function computeBillSettlement(
   bill: BillWithPayments,
   asOf: Date,
@@ -62,8 +84,9 @@ export function computeBillSettlement(
   // receivables twin: `asOf` decides overdue, `settledUpTo` decides which
   // settlements had happened. A live read wants the first without the
   // second; an as-at report passes the same date for both.
+  const totalAmount = bill.subtotal.minus(computeTotalCredited(bill, options.settledUpTo));
   const due = computeDue(
-    bill.subtotal,
+    totalAmount,
     computeTotalPaid(bill, options.settledUpTo),
     bill.dueDate,
     asOf,

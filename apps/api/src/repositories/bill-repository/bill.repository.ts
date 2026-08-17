@@ -21,6 +21,8 @@ const SETTLEMENT_INCLUDE = {
   // settlement belongs to is the payment's `paidDate`, not the row's
   // `createdAt`.
   paymentAllocations: { include: { payment: true } },
+  // FR-87 — a bill's outstanding balance is not knowable without them.
+  vendorCreditNotes: true,
 } as const;
 
 export class PrismaBillRepository implements BillRepository {

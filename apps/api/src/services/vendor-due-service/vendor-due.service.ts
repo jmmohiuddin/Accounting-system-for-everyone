@@ -1,4 +1,4 @@
-import { Prisma, type Payment, type Vendor } from '@prisma/client';
+import { Prisma, type Payment, type Vendor, type VendorCreditNote } from '@prisma/client';
 import { generateId } from '../../lib/id.js';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
@@ -26,8 +26,16 @@ import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import { formatTaka } from '../shared/error-copy.js';
-import { buildBillRecordLines, buildPaymentSettlementLines } from './accrual-posting.js';
+import {
+  VENDOR_CREDIT_NOTE_ACCOUNT_ROLE,
+  VENDOR_CREDIT_NOTE_ENTRY_TYPE,
+  buildBillRecordLines,
+  buildPaymentSettlementLines,
+  buildVendorCreditNoteLines,
+} from './accrual-posting.js';
 import { buildAgingBuckets, computeSubtotal } from './due-calculation.js';
+import { vendorCreditNoteUnitOfWork } from '../../repositories/vendor-credit-note-unit-of-work/vendor-credit-note-unit-of-work.js';
+import type { VendorCreditNoteUnitOfWork } from '../../repositories/vendor-credit-note-unit-of-work/types.js';
 // From the SHARED due module, not from Client Due: the due-date arithmetic
 // is identical for an invoice and a bill, and it lives in one place so the
 // two can never drift (FR-70).
@@ -41,6 +49,7 @@ import type {
   CreateVendorInput,
   PaymentAllocationInput,
   RecordPaymentInput,
+  RecordVendorCreditNoteInput,
   UpdateVendorInput,
   VendorDue,
   VendorDueReport,
@@ -67,6 +76,9 @@ export class VendorDueServiceImpl implements VendorDueService {
      * entry) with the accrual conversion, and gets its own narrowly-scoped
      * unit of work rather than widening the Payment one. */
     private readonly billUow: BillUnitOfWork = billUnitOfWork,
+    /** Appended for the same reason as `billUow`: recording a vendor
+     * credit note (FR-87) is its own composed atomic write. */
+    private readonly vendorCreditNoteUow: VendorCreditNoteUnitOfWork = vendorCreditNoteUnitOfWork,
   ) {}
 
   async createVendor(input: CreateVendorInput): Promise<Vendor> {
@@ -463,6 +475,118 @@ export class VendorDueServiceImpl implements VendorDueService {
       // Deliberately swallowed — same reasoning as every other
       // post-commit publisher in this codebase.
     }
+  }
+
+  /**
+   * FR-87 — record a vendor's credit note against a bill.
+   *
+   * The payables mirror of `recordCreditNote`, and the first thing on this
+   * side that reduces a debt without money moving.
+   *
+   * ── The posting reduces PAYABLES, never the original expense ─────────
+   *
+   * Debit Accounts Payable, credit the contra-expense account. See
+   * `buildVendorCreditNoteLines` for the two reasons that matter: crediting
+   * the account the bill originally hit would restate a period that may
+   * already be closed, and it would erase the difference between "billed
+   * ৳10,000, returned ৳2,000" and "billed ৳8,000".
+   *
+   * Atomic — the row and its entry commit together, so the AP subledger and
+   * the ledger can never disagree about what a bill still owes.
+   */
+  async recordVendorCreditNote(input: RecordVendorCreditNoteInput): Promise<VendorCreditNote> {
+    const bill = await this.bills.findById(input.billId);
+    if (!bill) {
+      throw new NotFoundError(`Bill ${input.billId} does not exist`);
+    }
+    if (bill.archivedAt) {
+      throw new ValidationError(
+        'This bill is archived, so what you owe on it cannot be reduced. Restore it first if ' +
+          'you need to change it.',
+      );
+    }
+    if (!bill.journalEntryId) {
+      throw new ValidationError(
+        `Bill ${bill.billNumber} was never recorded in your books, so there is no amount owed ` +
+          'against it to reduce. It dates from before this business started tracking what it ' +
+          'owes suppliers. Ask for it to be brought in first.',
+      );
+    }
+    if (!input.reason.trim()) {
+      // Service-level, not a schema default, and deliberately so: a default
+      // would manufacture an explanation nobody gave, and a credit with no
+      // reason is indistinguishable from a mistake when it is read back.
+      throw new ValidationError(
+        'A credit note needs a reason — a reduction with none stated is the first thing an ' +
+          'auditor asks about',
+      );
+    }
+
+    const amount = new Prisma.Decimal(input.amount);
+    if (!amount.greaterThan(0)) {
+      throw new ValidationError('A credit note amount must be greater than zero');
+    }
+
+    const due = computeBillSettlement(bill, new Date());
+    if (amount.greaterThan(due.outstandingAmount)) {
+      throw new ValidationError(
+        `This credit note is ${formatTaka(amount.toFixed(2))}, but only ` +
+          `${formatTaka(due.outstandingAmount.toFixed(2))} is still owed on bill ` +
+          `${bill.billNumber}. Lower the amount to that or less.`,
+      );
+    }
+
+    // By role, never by code (R-11) — which account depends on WHY the debt
+    // is being reduced, and accrual-posting.ts owns that mapping.
+    const contraAccount = await this.resolver.resolve(VENDOR_CREDIT_NOTE_ACCOUNT_ROLE[input.kind]);
+    const payableAccount = await this.resolver.resolve('ACCOUNTS_PAYABLE');
+
+    const noteDate = input.noteDate ?? new Date();
+    const noteId = generateId();
+    let postedReferenceNumber = '';
+
+    const note = await this.vendorCreditNoteUow.runSerializable(async (ctx) => {
+      const entry = await this.journalPosting.postWithinTransaction(ctx, {
+        entryType: VENDOR_CREDIT_NOTE_ENTRY_TYPE[input.kind],
+        entryDate: noteDate,
+        createdByFounderId: input.createdByFounderId,
+        reason: `${input.kind} on bill ${bill.billNumber}: ${input.reason}`,
+        sourceType: 'VENDOR_CREDIT_NOTE',
+        sourceId: noteId,
+        lines: buildVendorCreditNoteLines(amount, payableAccount.id, contraAccount.id),
+      });
+      postedReferenceNumber = entry.referenceNumber;
+
+      return ctx.vendorCreditNoteRepository.create({
+        id: noteId,
+        billId: bill.id,
+        noteDate,
+        amount,
+        kind: input.kind,
+        reason: input.reason,
+        journalEntryId: entry.id,
+        createdByFounderId: input.createdByFounderId,
+      });
+    });
+
+    // Only `journal.posted`, matching the receivables side exactly: there
+    // is no vendor-credit-note event in the catalog, and inventing one here
+    // would be a second, redundant channel for something the Timeline and
+    // Audit Trail already see through the entry itself.
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: note.journalEntryId,
+          referenceNumber: postedReferenceNumber,
+          entryType: VENDOR_CREDIT_NOTE_ENTRY_TYPE[input.kind],
+          createdByFounderId: input.createdByFounderId,
+        }),
+      );
+    } catch {
+      // POST-COMMIT, best effort — the note is recorded either way.
+    }
+
+    return note;
   }
 
   /**

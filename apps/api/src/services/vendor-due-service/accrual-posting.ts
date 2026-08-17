@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { AccountRole, JournalEntryType, Prisma, VendorCreditNoteKind } from '@prisma/client';
 import type { JournalLineInput } from '../journal-posting/types.js';
 
 /**
@@ -17,6 +17,8 @@ import type { JournalLineInput } from '../journal-posting/types.js';
  *                       credit Accounts Payable
  *   PAYING a bill       debit Accounts Payable
  *                       credit the money location
+ *   VENDOR CREDIT NOTE  debit Accounts Payable
+ *                       credit the contra-expense account
  *
  * The second is the rule that reverses previous behaviour: paying a
  * supplier is NOT a new expense (AC-111). The expense was recognized when
@@ -71,5 +73,72 @@ export function buildPaymentSettlementLines(
   return [
     { accountId: payableAccountId, debit: amount },
     { accountId: moneyGLAccountId, credit: amount, moneyAccountId },
+  ];
+}
+
+/**
+ * FR-87 — which contra-expense account each kind of vendor credit note
+ * credits. Resolved BY ROLE (R-11); no code appears here.
+ *
+ * The payables mirror of CREDIT_NOTE_ACCOUNT_ROLE. Both roles have existed
+ * in the enum since the semantic-roles migration with no account behind
+ * them — `20260817180000` creates the two accounts, and this is their
+ * first and only consumer.
+ */
+export const VENDOR_CREDIT_NOTE_ACCOUNT_ROLE: Readonly<Record<VendorCreditNoteKind, AccountRole>> =
+  {
+    PURCHASE_RETURN: 'PURCHASE_RETURNS',
+    PURCHASE_DISCOUNT: 'PURCHASE_DISCOUNTS',
+  };
+
+/**
+ * Both kinds post as EXPENSE, because both move a contra-EXPENSE account —
+ * the same principle the receivables side states (the entry type follows
+ * the account family being touched, since `JournalEntryType` has no
+ * credit-note member). Nothing at the database level enforces this; Trigger
+ * 2 constrains EQUITY accounts only. It is a classification choice, stated
+ * once here rather than inline at the call site.
+ */
+export const VENDOR_CREDIT_NOTE_ENTRY_TYPE: Readonly<
+  Record<VendorCreditNoteKind, JournalEntryType>
+> = {
+  PURCHASE_RETURN: 'EXPENSE',
+  PURCHASE_DISCOUNT: 'EXPENSE',
+};
+
+/**
+ * A VENDOR CREDIT NOTE — debit Accounts Payable, credit the contra-expense
+ * account. No cash moves; the business simply owes less.
+ *
+ * ── Why it does NOT credit the original expense account ───────────────
+ *
+ * That is the tempting posting and it is wrong twice over.
+ *
+ * First, it restates a period that may already be closed. The bill's
+ * expense was recognised when the bill was recorded, possibly months ago;
+ * reaching back to reduce it changes a figure that has been reported on.
+ * If the entry were dated back there Trigger 10 would refuse it outright,
+ * and if it were dated today it would silently move a prior period's cost
+ * into this one.
+ *
+ * Second, it loses the fact. "We were billed ৳10,000 and returned ৳2,000 of
+ * it" and "we were billed ৳8,000" are different histories, and a business
+ * with a lot of returns needs to be able to see them. Netting against the
+ * original account makes the two indistinguishable.
+ *
+ * What actually happened is that the business owes less NOW — a
+ * current-period fact — which is what the contra-expense account records.
+ * Exactly the shape of `buildCreditNoteLines` on the receivables side,
+ * with the debit and credit the other way round because AP is
+ * credit-normal where AR is debit-normal.
+ */
+export function buildVendorCreditNoteLines(
+  amount: Prisma.Decimal,
+  payableAccountId: string,
+  contraAccountId: string,
+): JournalLineInput[] {
+  return [
+    { accountId: payableAccountId, debit: amount },
+    { accountId: contraAccountId, credit: amount },
   ];
 }

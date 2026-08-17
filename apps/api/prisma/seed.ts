@@ -267,6 +267,31 @@ const NON_FOUNDER_ACCOUNTS: AccountSeed[] = [
     cashFlowClass: 'OPERATING',
   },
 
+  // Contra-expense (FR-87). The payables mirror of 4900/4910: a purchase
+  // return or a vendor discount reduces what a period COST, and it is
+  // recorded here rather than against the original expense account —
+  // touching that would restate a period that may already be closed.
+  //
+  // These two carry roles the AccountRole enum has had all along
+  // (PURCHASE_RETURNS, PURCHASE_DISCOUNTS) with NO account behind them, so
+  // `resolve()` threw for both until FR-87 needed them.
+  {
+    code: '5900',
+    name: 'Purchase Returns',
+    type: 'EXPENSE',
+    systemRole: 'PURCHASE_RETURNS',
+    incomeStatementClass: 'OPERATING',
+    cashFlowClass: 'OPERATING',
+  },
+  {
+    code: '5910',
+    name: 'Purchase Discounts',
+    type: 'EXPENSE',
+    systemRole: 'PURCHASE_DISCOUNTS',
+    incomeStatementClass: 'OPERATING',
+    cashFlowClass: 'OPERATING',
+  },
+
   // 6000 OPERATING EXPENSES
   {
     code: '6100',

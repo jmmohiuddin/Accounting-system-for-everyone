@@ -1,4 +1,12 @@
-import type { Bill, BillLine, Payment, Prisma, Vendor } from '@prisma/client';
+import type {
+  Bill,
+  BillLine,
+  Payment,
+  Prisma,
+  Vendor,
+  VendorCreditNote,
+  VendorCreditNoteKind,
+} from '@prisma/client';
 import type { AgingBucket, DueStatus } from '../due-tracking/types.js';
 
 export interface CreateVendorInput {
@@ -163,4 +171,24 @@ export interface VendorDueService {
    * the report excludes bills dated after it and payments dated after it,
    * so it is what was owed ON that day. */
   getVendorDueReport(asOf?: Date): Promise<VendorDueReport>;
+
+  /** FR-87 — record a vendor's credit note against a bill. Atomic: the row
+   * and its journal entry commit together (debit Accounts Payable, credit
+   * the contra-expense account). */
+  recordVendorCreditNote(input: RecordVendorCreditNoteInput): Promise<VendorCreditNote>;
+}
+
+/**
+ * FR-87 — a vendor's credit note. The payables mirror of
+ * `RecordCreditNoteInput`.
+ */
+export interface RecordVendorCreditNoteInput {
+  billId: string;
+  amount: string;
+  kind: VendorCreditNoteKind;
+  /** Mandatory, and rejected when blank — see the service. */
+  reason: string;
+  /** Defaults to today. */
+  noteDate?: Date;
+  createdByFounderId: string;
 }

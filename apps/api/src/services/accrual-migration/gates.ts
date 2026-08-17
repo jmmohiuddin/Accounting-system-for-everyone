@@ -430,6 +430,10 @@ export async function runArApGate(
         // Matches SETTLEMENT_INCLUDE in bill.repository.ts — see the note
         // there on why the allocation needs its payment.
         paymentAllocations: { include: { payment: true } },
+        // FR-87 — the AP subledger total below is wrong without them: a
+        // credited bill owes less, and this gate compares the subledger
+        // against the ledger's own AP balance.
+        vendorCreditNotes: true,
       },
     }),
     ledgerBalance(tx, receivableAccountId),

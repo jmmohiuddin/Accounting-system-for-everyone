@@ -30,6 +30,11 @@ export const BASIS_TREATMENTS: Readonly<Record<string, BasisTreatment>> = {
   INVOICE: 'RECOGNITION',
   BILL: 'RECOGNITION',
   CREDIT_NOTE: 'RECOGNITION',
+  // FR-87's payables twin of CREDIT_NOTE, and classified identically for
+  // the identical reason: a vendor credit note debits Accounts Payable and
+  // credits a contra-expense account, so it changes what is OWED with no
+  // money moving. Under cash basis nothing happened.
+  VENDOR_CREDIT_NOTE: 'RECOGNITION',
   ACCRUAL_MIGRATION: 'RECOGNITION',
 
   // The Adjustment Engine's recognitions (TR-ADJ-02). Every one of them

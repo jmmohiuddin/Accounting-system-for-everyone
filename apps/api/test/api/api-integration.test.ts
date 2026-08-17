@@ -70,7 +70,7 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(body.totalEquity).toMatch(/^-?\d+\.\d{2}$/);
   });
 
-  it('GET /accounts lists the 44-account Chart of Accounts; /accounts/:code resolves', async () => {
+  it('GET /accounts lists the 46-account Chart of Accounts; /accounts/:code resolves', async () => {
     const list = await app.inject({ url: '/api/v1/accounts', headers: auth() });
     expect(list.statusCode).toBe(200);
     // 33 as of the Vendor Due round, +2 for Company Asset Register's own
@@ -94,7 +94,13 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     // Returns, 6250 Interest Expense, 6950 Bad Debt Expense — each bound to
     // a semantic role the adjustment, loan, close or credit-note engines
     // resolve. = 44.
-    expect(list.json().length).toBe(44);
+    //
+    // +2 for FR-87 (migration 20260817180000_vendor_credit_note): 5900
+    // Purchase Returns and 5910 Purchase Discounts. Both roles had been in
+    // the AccountRole enum since the semantic-roles migration with NO
+    // account behind either, so `resolve()` threw for both — nothing had
+    // ever called them. The vendor credit note is the first caller. = 46.
+    expect(list.json().length).toBe(46);
 
     const one = await app.inject({ url: '/api/v1/accounts/1100', headers: auth() });
     expect(one.statusCode).toBe(200);

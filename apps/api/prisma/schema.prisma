@@ -173,6 +173,7 @@ model Founder {
   reconciliationReports         ReconciliationReport[]
   invoicesCreated               Invoice[]              @relation("InvoiceCreator")
   creditNotesCreated            CreditNote[]           @relation("CreditNoteCreator")
+  vendorCreditNotesCreated      VendorCreditNote[]     @relation("VendorCreditNoteCreator")
   prepaidItemsCreated           PrepaidItem[]          @relation("PrepaidCreator")
   deferredItemsCreated          DeferredRevenueItem[]  @relation("DeferredCreator")
   loansCreated                  Loan[]                 @relation("LoanCreator")
@@ -695,6 +696,7 @@ model JournalEntry {
   invoiceIssue        Invoice?             @relation("InvoiceIssue")
   billRecord          Bill?                @relation("BillRecord")
   creditNote          CreditNote?          @relation("CreditNotePosting")
+  vendorCreditNote    VendorCreditNote?    @relation("VendorCreditNotePosting")
   prepaidSource       PrepaidItem?         @relation("PrepaidSource")
   deferredSource      DeferredRevenueItem? @relation("DeferredSource")
   adjustmentPosting   AdjustmentSchedule?  @relation("AdjustmentPosting")
@@ -1827,6 +1829,7 @@ model Bill {
   payments Payment[]
 
   paymentAllocations PaymentAllocation[]
+  vendorCreditNotes  VendorCreditNote[]
 
   @@index([vendorId])
   @@map("bills")
@@ -2228,6 +2231,46 @@ model PaymentAllocation {
 /// Debt Expense (write-off) or Sales Returns/Discounts (a credit), credit
 /// Accounts Receivable. Always posts — `journalEntryId` is mandatory and
 /// unique, the same discipline as Receipt.
+/// FR-87 — a vendor's credit note: the document that reduces what you owe
+/// without money moving.
+///
+/// The payables side had NOTHING here, and `bill-repository/types.ts` said
+/// so outright — "nothing reduces what is owed here except paying it". A
+/// vendor crediting returned goods could not be recorded, so the bill stayed
+/// owed until somebody paid money that was not owed.
+///
+/// Mirrors `CreditNote` field for field on purpose rather than inventing a
+/// second shape: same mandatory `reason`, same `@unique journalEntryId`,
+/// same one-note-one-entry rule.
+model VendorCreditNote {
+  id     String @id @db.Uuid
+  billId String @map("bill_id") @db.Uuid
+  bill   Bill   @relation(fields: [billId], references: [id])
+
+  noteDate DateTime             @map("note_date") @db.Date
+  amount   Decimal              @db.Decimal(18, 2)
+  kind     VendorCreditNoteKind
+  /// Mandatory in the SERVICE layer, not as a schema default — the same
+  /// convention, and the same reason, as CreditNote.reason: a note with no
+  /// explanation is indistinguishable from a mistake later, and a default
+  /// would manufacture an explanation nobody gave.
+  reason   String
+
+  /// One note, at most one entry — unique for the same reason
+  /// CreditNote's is: a second entry against one note would double the
+  /// reduction.
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation("VendorCreditNotePosting", fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("VendorCreditNoteCreator", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([billId])
+  @@map("vendor_credit_notes")
+}
+
 model CreditNote {
   id        String  @id @db.Uuid
   invoiceId String  @map("invoice_id") @db.Uuid
@@ -2251,6 +2294,22 @@ model CreditNote {
 
   @@index([invoiceId])
   @@map("credit_notes")
+}
+
+/// FR-87 — the payables mirror of CreditNoteKind.
+///
+/// TWO members, not three, and the missing one is deliberate.
+/// `BAD_DEBT_WRITE_OFF` has no payables analogue: a customer who will never
+/// pay is your loss to recognise, but a vendor you have decided not to pay
+/// is not your gain to declare. Debt forgiveness needs the vendor's
+/// agreement and is a different transaction (their write-off, your other
+/// income) — inventing a member for it here would let one party book the
+/// benefit unilaterally.
+enum VendorCreditNoteKind {
+  /// Goods or services returned to the vendor — credit Purchase Returns.
+  PURCHASE_RETURN
+  /// A discount the vendor granted after billing — credit Purchase Discounts.
+  PURCHASE_DISCOUNT
 }
 
 enum CreditNoteKind {

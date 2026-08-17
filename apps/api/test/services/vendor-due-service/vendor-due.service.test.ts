@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { captureError, expectUserFacingError } from '../../helpers/assert-error-copy.js';
+import { assertBalanced } from '../../helpers/balanced-posting.js';
 import { Prisma } from '@prisma/client';
 import type {
   AccountRole,
@@ -8,6 +9,7 @@ import type {
   Payment,
   PaymentAllocation,
   Vendor,
+  VendorCreditNote,
 } from '@prisma/client';
 import { generateId } from '../../../src/lib/id.js';
 import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
@@ -22,6 +24,11 @@ import type {
   PaymentAllocationWithPayment,
   PaymentWithAllocations,
 } from '../../../src/repositories/bill-repository/types.js';
+import type { VendorCreditNoteRepository } from '../../../src/repositories/vendor-credit-note-repository/types.js';
+import type {
+  VendorCreditNoteUnitOfWork,
+  VendorCreditNoteWriteContext,
+} from '../../../src/repositories/vendor-credit-note-unit-of-work/types.js';
 import type {
   BillUnitOfWork,
   BillWriteContext,
@@ -135,6 +142,7 @@ class FakeBillRepo implements BillRepository {
       lines,
       payments: [],
       paymentAllocations: [],
+      vendorCreditNotes: [],
     };
     this.rows.set(row.id, row);
     return row;
@@ -163,6 +171,11 @@ class FakeBillRepo implements BillRepository {
    * settles another — the allocation arrives at the TARGET bill. */
   attachAllocation(billId: string, allocation: PaymentAllocationWithPayment) {
     this.rows.get(billId)!.paymentAllocations.push(allocation);
+  }
+  /** FR-87 — mirrors what the real include returns after a note is
+   * recorded, so the settlement calculation sees it on the next read. */
+  attachVendorCreditNote(billId: string, note: VendorCreditNote) {
+    this.rows.get(billId)!.vendorCreditNotes.push(note);
   }
 }
 
@@ -200,6 +213,26 @@ const PAYABLE_ACCOUNT = makeAccount({
   name: 'Accounts Payable',
   type: 'LIABILITY',
   systemRole: 'ACCOUNTS_PAYABLE',
+});
+
+/** FR-87 — the two contra-expense accounts the vendor credit note
+ * resolves. Both roles have existed in the AccountRole enum since the
+ * semantic-roles migration with NO account behind them, which is why
+ * `resolve()` threw for both until 20260817180000 created them. */
+const PURCHASE_RETURNS_ACCOUNT = makeAccount({
+  id: 'account-PURCHASE_RETURNS',
+  code: '5900',
+  name: 'Purchase Returns',
+  type: 'EXPENSE',
+  systemRole: 'PURCHASE_RETURNS',
+});
+
+const PURCHASE_DISCOUNTS_ACCOUNT = makeAccount({
+  id: 'account-PURCHASE_DISCOUNTS',
+  code: '5910',
+  name: 'Purchase Discounts',
+  type: 'EXPENSE',
+  systemRole: 'PURCHASE_DISCOUNTS',
 });
 
 /** One posted entry, reduced to what a posting-rule assertion cares
@@ -245,6 +278,7 @@ describe('VendorDueServiceImpl', () => {
   let journalPosting: JournalPostingService;
   let paymentUow: PaymentUnitOfWork;
   let billUow: BillUnitOfWork;
+  let vendorCreditNoteUow: VendorCreditNoteUnitOfWork;
   let events: ReturnType<typeof fakeEvents>;
   let service: VendorDueServiceImpl;
   let postedInputs: PostedEntry[];
@@ -279,6 +313,8 @@ describe('VendorDueServiceImpl', () => {
       resolve: vi.fn(async (role: AccountRole) => {
         if (role === 'BANK') return BANK_GL_ACCOUNT;
         if (role === 'ACCOUNTS_PAYABLE') return PAYABLE_ACCOUNT;
+        if (role === 'PURCHASE_RETURNS') return PURCHASE_RETURNS_ACCOUNT;
+        if (role === 'PURCHASE_DISCOUNTS') return PURCHASE_DISCOUNTS_ACCOUNT;
         throw new NotFoundError(`No account is bound to the role ${role}`);
       }),
       resolveForOwner: vi.fn(),
@@ -396,6 +432,36 @@ describe('VendorDueServiceImpl', () => {
         }),
     };
 
+    const fakeVendorCreditNoteRepo: VendorCreditNoteRepository = {
+      create: vi.fn(async (data) => {
+        const row: VendorCreditNote = {
+          id: data.id,
+          billId: data.billId,
+          noteDate: data.noteDate,
+          amount: d(String(data.amount)),
+          kind: data.kind,
+          reason: data.reason,
+          journalEntryId: data.journalEntryId,
+          createdByFounderId: data.createdByFounderId,
+          createdAt: new Date(),
+        };
+        // What the real include returns on the next read.
+        bills.attachVendorCreditNote(row.billId, row);
+        return row;
+      }),
+      findByBill: vi.fn(async () => []),
+      findById: vi.fn(async () => null),
+    };
+
+    vendorCreditNoteUow = {
+      runSerializable: async <T>(fn: (ctx: VendorCreditNoteWriteContext) => Promise<T>) =>
+        fn({
+          journalRepository: {} as never,
+          journalLineRepository: {} as never,
+          vendorCreditNoteRepository: fakeVendorCreditNoteRepo,
+        }),
+    };
+
     events = fakeEvents();
 
     service = new VendorDueServiceImpl(
@@ -408,6 +474,7 @@ describe('VendorDueServiceImpl', () => {
       paymentUow,
       events,
       billUow,
+      vendorCreditNoteUow,
     );
   });
 
@@ -785,6 +852,215 @@ describe('VendorDueServiceImpl', () => {
       const afterSecond = await service.getBill(bill.bill.id);
       expect(afterSecond.status).toBe('PAID');
       expect(afterSecond.outstandingAmount.toFixed(2)).toBe('0.00');
+    });
+  });
+
+  /**
+   * FR-87 — the vendor credit note. The payables side had nothing that
+   * reduced a debt without paying it, so a vendor crediting returned goods
+   * left the bill fully owed and the only way to clear it was to pay money
+   * that was not owed.
+   */
+  describe('recordVendorCreditNote', () => {
+    async function billedVendor(amount: string) {
+      const vendor = await service.createVendor({ name: 'Acme Supplies' });
+      const bill = await service.createBill({
+        vendorId: vendor.id,
+        categoryAccountCode: '6400',
+        billDate: new Date('2026-06-01T00:00:00.000Z'),
+        dueDate: new Date('2026-06-16T00:00:00.000Z'),
+        lines: [{ description: 'Supplies', amount }],
+        createdByFounderId: 'founder-1',
+      });
+      return { vendor, bill };
+    }
+
+    it('posts debit Accounts Payable / credit Purchase Returns, and nothing else', async () => {
+      // Hand-computed: billed ৳1,000.00, ৳200.00 of goods returned.
+      //
+      //   Accounts Payable   DEBIT   200.00
+      //   Purchase Returns           CREDIT  200.00
+      //
+      // No money location, and the original expense account untouched.
+      const { bill } = await billedVendor('1000.00');
+      postedInputs.length = 0;
+
+      await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '200.00',
+        kind: 'PURCHASE_RETURN',
+        reason: 'Two boxes returned, damaged in transit',
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(postedInputs).toHaveLength(1);
+      const posted = postedInputs[0]!;
+      expect(posted.lines).toEqual([
+        { accountId: PAYABLE_ACCOUNT.id, debit: d('200.00') },
+        { accountId: PURCHASE_RETURNS_ACCOUNT.id, credit: d('200.00') },
+      ]);
+      assertBalanced(posted.lines);
+      expect(posted.entryType).toBe('EXPENSE');
+      expect(posted.sourceType).toBe('VENDOR_CREDIT_NOTE');
+      // The rule the whole posting exists for.
+      expect(posted.lines.map((line) => line.accountId)).not.toContain(EXPENSE_ACCOUNT.id);
+      expect(posted.lines.every((line) => line.moneyAccountId === undefined)).toBe(true);
+    });
+
+    it('routes a discount to Purchase Discounts instead', async () => {
+      const { bill } = await billedVendor('1000.00');
+      postedInputs.length = 0;
+
+      await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '50.00',
+        kind: 'PURCHASE_DISCOUNT',
+        reason: 'Settlement discount agreed on the phone',
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(postedInputs[0]!.lines).toEqual([
+        { accountId: PAYABLE_ACCOUNT.id, debit: d('50.00') },
+        { accountId: PURCHASE_DISCOUNTS_ACCOUNT.id, credit: d('50.00') },
+      ]);
+    });
+
+    it('reduces what is owed, without counting as paid', async () => {
+      // Billed ৳1,000.00, credited ৳200.00. The bill now owes ৳800.00 and
+      // ৳0.00 has been PAID — a credited bill was never paid, it stopped
+      // being owed. Reporting it as paid would inflate cash spent.
+      const { bill } = await billedVendor('1000.00');
+
+      await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '200.00',
+        kind: 'PURCHASE_RETURN',
+        reason: 'Returned',
+        createdByFounderId: 'founder-1',
+      });
+
+      const after = await service.getBill(bill.bill.id);
+      expect(after.totalAmount.toFixed(2)).toBe('800.00');
+      expect(after.outstandingAmount.toFixed(2)).toBe('800.00');
+      expect(after.totalPaid.toFixed(2)).toBe('0.00');
+      expect(after.status).toBe('UNPAID');
+    });
+
+    it('a credit for the full balance settles the bill without any money moving', async () => {
+      const { bill } = await billedVendor('1000.00');
+
+      await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '1000.00',
+        kind: 'PURCHASE_RETURN',
+        reason: 'Whole order returned',
+        createdByFounderId: 'founder-1',
+      });
+
+      const after = await service.getBill(bill.bill.id);
+      expect(after.outstandingAmount.toFixed(2)).toBe('0.00');
+      expect(after.totalPaid.toFixed(2)).toBe('0.00');
+      expect(after.status).toBe('PAID');
+    });
+
+    it('refuses a credit larger than what is still owed', async () => {
+      const { bill } = await billedVendor('1000.00');
+      const error = await captureError(
+        service.recordVendorCreditNote({
+          billId: bill.bill.id,
+          amount: '1500.00',
+          kind: 'PURCHASE_RETURN',
+          reason: 'Too much',
+          createdByFounderId: 'founder-1',
+        }),
+      );
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 1,500', '৳ 1,000'],
+      });
+    });
+
+    it('refuses a blank reason — a reduction with none stated reads as a mistake', async () => {
+      const { bill } = await billedVendor('1000.00');
+      const error = await captureError(
+        service.recordVendorCreditNote({
+          billId: bill.bill.id,
+          amount: '100.00',
+          kind: 'PURCHASE_RETURN',
+          // Whitespace, not absence: the route schema stops an absent
+          // field, the service stops this.
+          reason: '   ',
+          createdByFounderId: 'founder-1',
+        }),
+      );
+      expectUserFacingError(error, { code: 'VALIDATION_ERROR', mentions: ['reason'] });
+    });
+
+    it('refuses a non-positive amount', async () => {
+      const { bill } = await billedVendor('1000.00');
+      for (const amount of ['0.00', '-5.00']) {
+        const error = await captureError(
+          service.recordVendorCreditNote({
+            billId: bill.bill.id,
+            amount,
+            kind: 'PURCHASE_RETURN',
+            reason: 'Nonsense',
+            createdByFounderId: 'founder-1',
+          }),
+        );
+        expectUserFacingError(error, { code: 'VALIDATION_ERROR' });
+      }
+    });
+
+    it('refuses an unknown bill', async () => {
+      await expect(
+        service.recordVendorCreditNote({
+          billId: 'missing',
+          amount: '100.00',
+          kind: 'PURCHASE_RETURN',
+          reason: 'Nope',
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it('stores the note with its reason and its entry', async () => {
+      const { bill } = await billedVendor('1000.00');
+      const note = await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '200.00',
+        kind: 'PURCHASE_RETURN',
+        reason: 'Two boxes returned, damaged in transit',
+        noteDate: new Date('2026-06-10T00:00:00.000Z'),
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(note.amount.toFixed(2)).toBe('200.00');
+      expect(note.kind).toBe('PURCHASE_RETURN');
+      expect(note.reason).toBe('Two boxes returned, damaged in transit');
+      expect(note.noteDate.toISOString()).toBe('2026-06-10T00:00:00.000Z');
+      // Mandatory and unique — the row and its entry commit together.
+      expect(note.journalEntryId).toBeTruthy();
+    });
+
+    it('is excluded from an as-at report dated before the note (DU-02)', async () => {
+      // The note is dated 15 July; a report as at 30 June must still show
+      // the whole ৳1,000.00 owed, because on that day it was.
+      const { bill } = await billedVendor('1000.00');
+      await service.recordVendorCreditNote({
+        billId: bill.bill.id,
+        amount: '200.00',
+        kind: 'PURCHASE_RETURN',
+        reason: 'Returned in July',
+        noteDate: new Date('2026-07-15T00:00:00.000Z'),
+        createdByFounderId: 'founder-1',
+      });
+
+      const atJune30 = await service.getVendorDueReport(new Date('2026-06-30T00:00:00.000Z'));
+      expect(atJune30.companyTotalDue.toFixed(2)).toBe('1000.00');
+
+      const today = await service.getVendorDueReport(new Date());
+      expect(today.companyTotalDue.toFixed(2)).toBe('800.00');
     });
   });
 

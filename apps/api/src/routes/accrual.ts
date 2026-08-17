@@ -1,9 +1,10 @@
-import { CreditNoteKind } from '@prisma/client';
+import { CreditNoteKind, VendorCreditNoteKind } from '@prisma/client';
 import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { toReceiptDto } from '../api-contracts/client-due.js';
 import { toCreditNoteDto } from '../api-contracts/credit-note.js';
+import { toVendorCreditNoteDto } from '../api-contracts/vendor-credit-note.js';
 import { toPaymentDto } from '../api-contracts/vendor-due.js';
 import { clientDueService } from '../services/client-due-service/client-due.service.js';
 import { vendorDueService } from '../services/vendor-due-service/vendor-due.service.js';
@@ -59,6 +60,29 @@ const RecordCreditNoteBody = z.object({
   noteDate: DateOnly.optional(),
 });
 
+/** FR-87 — the payables mirror, field for field. */
+const VendorCreditNoteDtoSchema = z.object({
+  id: UuidString,
+  billId: UuidString,
+  noteDate: IsoDateString,
+  amount: MoneyString,
+  kind: z.nativeEnum(VendorCreditNoteKind),
+  reason: z.string(),
+  journalEntryId: UuidString,
+  createdByFounderId: UuidString,
+  createdAt: IsoDateString,
+});
+
+const RecordVendorCreditNoteBody = z.object({
+  amount: DecimalString,
+  kind: z.nativeEnum(VendorCreditNoteKind),
+  // `.min(1)` here AND a service-level check on the trimmed string: this
+  // one stops an absent field, the service stops whitespace. Neither is
+  // redundant.
+  reason: z.string().min(1),
+  noteDate: DateOnly.optional(),
+});
+
 const RecordAllocatedReceiptBody = z.object({
   amount: DecimalString,
   moneyAccountId: UuidString,
@@ -105,6 +129,36 @@ export default async function accrualRoutes(app: FastifyInstance) {
         createdByFounderId: request.user.founderId,
       });
       return reply.status(201).send(toCreditNoteDto(creditNote));
+    },
+  );
+
+  r.post(
+    '/bills/:id/credit-notes',
+    {
+      preHandler: app.requireFounder,
+      schema: {
+        tags: ['vendor-due'],
+        summary:
+          "Record a vendor's Credit Note against a Bill (FR-87) — a purchase return or a " +
+          'discount granted after billing. Atomically posts: debit Accounts Payable, credit ' +
+          'Purchase Returns / Purchase Discounts. No money moves, and the ORIGINAL expense is ' +
+          'never touched — that would restate a period that may already be closed.',
+        security: [{ bearerAuth: [] }],
+        params: z.object({ id: UuidString }),
+        body: RecordVendorCreditNoteBody,
+        response: { 201: VendorCreditNoteDtoSchema },
+      },
+    },
+    async (request, reply) => {
+      const note = await vendorDueService.recordVendorCreditNote({
+        billId: request.params.id,
+        amount: request.body.amount,
+        kind: request.body.kind,
+        reason: request.body.reason,
+        noteDate: request.body.noteDate ? toUtcDate(request.body.noteDate) : undefined,
+        createdByFounderId: request.user.founderId,
+      });
+      return reply.status(201).send(toVendorCreditNoteDto(note));
     },
   );
 
