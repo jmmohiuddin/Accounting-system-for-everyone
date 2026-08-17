@@ -10,6 +10,7 @@ import {
   Columns2,
   FileSpreadsheet,
   FileText,
+  Gauge,
   HandCoins,
   Landmark,
   LayoutDashboard,
@@ -243,6 +244,14 @@ const NAV_MODEL: readonly NavGroupDef[] = [
         to: '/reports/basis-comparison',
         label: { SIMPLE: 'Two ways of counting', ACCOUNTING: 'Cash vs. accrual' },
         icon: Columns2,
+      },
+      // FR-160. Present in BOTH modes: §28's whole point is that a ratio
+      // ships with its reading AND its limitation, which makes it a
+      // Simple-mode surface rather than an accountant's one.
+      {
+        to: '/reports/ratios',
+        label: { SIMPLE: 'How the business is doing', ACCOUNTING: 'Financial Ratios' },
+        icon: Gauge,
       },
       // Refuses in place in Simple mode. Every document title, absence reason
       // and completeness sentence is generated SERVER-side in accounting

@@ -1,5 +1,13 @@
 import { useNavigate } from 'react-router-dom';
-import { BookOpenText, Percent, PiggyBank, Scale, TrendingUp, UserCircle } from 'lucide-react';
+import {
+  BookOpenText,
+  Gauge,
+  Percent,
+  PiggyBank,
+  Scale,
+  TrendingUp,
+  UserCircle,
+} from 'lucide-react';
 import { useFounders } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
@@ -88,6 +96,16 @@ export function ReportsPage() {
               onAction={() => navigate(GENERAL_LEDGER_ROUTE)}
             />
           )}
+          {/* Both modes. A ratio here never ships as a bare number -- it
+              carries its formula, its inputs, what it says and what it does
+              NOT say -- which is what makes it readable by an owner rather
+              than only by an accountant. */}
+          <ReportCard
+            icon={Gauge}
+            title={mode === 'SIMPLE' ? 'How the business is doing' : 'Financial Ratios'}
+            description="Eleven measures, each with what it says and what it does not say."
+            onAction={() => navigate('/reports/ratios')}
+          />
           {/* The three primary statements (M16). Same route in both modes
               (M-05); only the card's name and sentence change. */}
           <ReportCard

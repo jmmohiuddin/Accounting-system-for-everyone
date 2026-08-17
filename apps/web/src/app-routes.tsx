@@ -47,6 +47,7 @@ import { PeriodClosePage } from '@/pages/period-close-page.js';
 import { PrepaidRegisterPage } from '@/pages/prepaid-register-page.js';
 import { OpeningBalancesPage } from '@/pages/opening-balances-page.js';
 import { ProfitAndLossReportPage } from '@/pages/profit-and-loss-report-page.js';
+import { RatiosPage } from '@/pages/ratios-page.js';
 import { ReconciliationPage } from '@/pages/reconciliation-page.js';
 import { ReconciliationWorkspacePage } from '@/pages/reconciliation-workspace-page.js';
 import { ReconciliationReportPage } from '@/pages/reconciliation-report-page.js';
@@ -176,6 +177,10 @@ export function AppRoutes() {
           </Route>
           <Route path="reports/balance-sheet" element={<BalanceSheetPage />} />
           <Route path="reports/income-statement" element={<IncomeStatementPage />} />
+          {/* Not gated: every sentence is written to survive V-01, because a
+              ratio that ships with its reading and its limitation is for the
+              owner, not the accountant. */}
+          <Route path="reports/ratios" element={<RatiosPage />} />
           <Route path="reports/retained-earnings" element={<RetainedEarningsPage />} />
           <Route path="reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
           <Route path="reports/profit-and-loss" element={<ProfitAndLossReportPage />} />

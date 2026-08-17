@@ -17,6 +17,8 @@ export * from './dto/account.js';
 export * from './dto/journal.js';
 export * from './dto/timeline.js';
 export * from './dto/report.js';
+export * from './dto/cash-flow.js';
+export * from './dto/ratio.js';
 export * from './dto/ledger.js';
 export * from './dto/export.js';
 export * from './dto/financial-calculation.js';

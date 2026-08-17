@@ -17,6 +17,7 @@ export * as journalApi from './endpoints/journal.js';
 export * as entryExplanationApi from './endpoints/entry-explanation.js';
 export * as timelineApi from './endpoints/timeline.js';
 export * as reportsApi from './endpoints/reports.js';
+export * as ratiosApi from './endpoints/ratios.js';
 export * as exportsApi from './endpoints/exports.js';
 export * as financialApi from './endpoints/financial.js';
 export * as dashboardApi from './endpoints/dashboard.js';

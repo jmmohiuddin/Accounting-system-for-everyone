@@ -66,6 +66,7 @@ import { CustomerStatementPage } from '@/pages/customer-statement-page.js';
 import { DocumentsPage } from '@/pages/documents-page.js';
 import { InvoicesPage } from '@/pages/invoices-page.js';
 import { OpeningBalancesPage } from '@/pages/opening-balances-page.js';
+import { RatiosPage } from '@/pages/ratios-page.js';
 import { PaymentCalendarPage } from '@/pages/payment-calendar-page.js';
 import { VendorStatementPage } from '@/pages/vendor-statement-page.js';
 import { VerificationReportPage } from '@/pages/verification-report-page.js';
@@ -409,6 +410,7 @@ const SIMPLE_SCREENS: Screen[] = [
   },
   { route: 'payables/aging', name: 'How long you have owed money', element: () => <ApAgingPage /> },
   { route: 'documents', name: 'Proof you saved', element: () => <DocumentsPage /> },
+  { route: 'reports/ratios', name: 'How the business is doing', element: () => <RatiosPage /> },
   {
     route: 'payment-calendar',
     name: 'What you owe and when',
@@ -703,6 +705,13 @@ const GENERIC_FIXTURE_UNSUPPORTED = new Set([
   // `findTier1Terms` over the SERVER-authored explanations and notes, which
   // is where this page's copy actually comes from and which no rendered-tree
   // guard could reach.
+  // Eleven ratio objects, each with a formula, input figures, a reading and
+  // a limitation -- nothing row-shaped. Its vocabulary IS checked on both
+  // sides: ratios-page.test.tsx sweeps the rendered page, and the API's
+  // ratio-copy.test.ts sweeps the SERVER-authored sentences, which is where
+  // every word on this page actually comes from.
+  'empty:reports/ratios',
+  'loaded:reports/ratios',
   'empty:reports/basis-comparison',
   'loaded:reports/basis-comparison',
   // A list of policy declarations — each a type, a default, a validator and

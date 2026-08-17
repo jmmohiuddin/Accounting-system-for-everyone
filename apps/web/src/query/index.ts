@@ -8,6 +8,7 @@ export * from './hooks/use-journal.js';
 export * from './hooks/use-entry-explanation.js';
 export * from './hooks/use-timeline.js';
 export * from './hooks/use-reports.js';
+export * from './hooks/use-ratios.js';
 export * from './hooks/use-financial.js';
 export * from './hooks/use-dashboard.js';
 export * from './hooks/use-policies.js';
