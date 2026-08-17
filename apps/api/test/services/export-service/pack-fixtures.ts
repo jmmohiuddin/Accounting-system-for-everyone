@@ -421,11 +421,28 @@ export function verificationReport() {
   };
 }
 
+/**
+ * The as-at date each aging report was ASKED for.
+ *
+ * These stubs return the same figures whatever date they are given: what
+ * an as-at date DOES to an aging report belongs to the due-tracking
+ * services and is proven in their suites. What is only provable here is
+ * which date the pack asks for — and a test reading only the figures that
+ * came back could not tell a report asked for the period end from one
+ * asked for today.
+ */
+export interface AgingRequests {
+  clientDueAsOf?: Date;
+  vendorDueAsOf?: Date;
+}
+
 export interface FixtureOptions {
   failing?: ('trialBalance' | 'statements' | 'ledger' | 'arAging' | 'apAging' | 'verification')[];
   withAdjusting?: boolean;
   withClosing?: boolean;
   loansAvailable?: boolean;
+  /** Filled in with the as-at date each aging report was asked for. */
+  record?: AgingRequests;
 }
 
 /** A full set of pack dependencies, with any named member made to throw so
@@ -461,10 +478,20 @@ export function packDeps(options: FixtureOptions = {}): AccountantPackDeps {
             }),
     }),
     clientDue: stub({
-      getClientDueReport: fails.has('arAging') ? boom('AR aging') : async () => clientDueReport(),
+      getClientDueReport: fails.has('arAging')
+        ? boom('AR aging')
+        : async (asOf?: Date) => {
+            if (options.record) options.record.clientDueAsOf = asOf;
+            return clientDueReport();
+          },
     }),
     vendorDue: stub({
-      getVendorDueReport: fails.has('apAging') ? boom('AP aging') : async () => vendorDueReport(),
+      getVendorDueReport: fails.has('apAging')
+        ? boom('AP aging')
+        : async (asOf?: Date) => {
+            if (options.record) options.record.vendorDueAsOf = asOf;
+            return vendorDueReport();
+          },
     }),
     verification: stub({
       run: fails.has('verification') ? boom('Verification') : async () => verificationReport(),

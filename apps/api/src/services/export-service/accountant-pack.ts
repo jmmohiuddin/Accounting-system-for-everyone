@@ -78,23 +78,6 @@ export interface AccountantPackDeps {
   verification: VerificationReportService;
 }
 
-/**
- * The aging reports have no `asOf` parameter — `getClientDueReport()` and
- * `getVendorDueReport()` compute against the current moment (DU-02: every
- * due/aging/overdue figure is computed live, never stored). So a pack for
- * a closed period carries TODAY's aging, and the only honest thing to do
- * is say so on the member rather than let the pack's period heading be
- * read as covering it.
- *
- * This is an API gap, not something to paper over here: an as-at aging
- * belongs in the due-tracking services that own the figure, never in an
- * exporter that would have to re-derive outstanding balances at a date.
- */
-const AGING_AS_AT_CAVEAT =
-  'Dated at the moment this pack was produced, NOT at the period end. The aging report is a ' +
-  'current-moment report — it has no as-at date — so for a period that has already closed, ' +
-  "read this as today's aging rather than as the aging on the closing date.";
-
 /** Members of the MVP tier that this build deliberately does not contain,
  * each with the reason. Every one of them is an engine that does not
  * exist, which is precisely the case FR-203's clause is about. */
@@ -236,8 +219,14 @@ export async function buildAccountantPack(
       attempt(() =>
         deps.ledger.getGeneralLedger({ startDate: input.startDate, endDate: input.endDate }),
       ),
-      attempt(() => deps.clientDue.getClientDueReport()),
-      attempt(() => deps.vendorDue.getVendorDueReport()),
+      // As at the PERIOD END, not now. Both reports take an as-at date and
+      // honour it properly — a settlement dated after it is not counted and
+      // a document raised after it is excluded — so a pack for a closed
+      // period carries the aging as it stood on the closing date rather
+      // than today's balances re-bucketed against old due dates. The pack
+      // does not re-derive any of that; it asks for the date it covers.
+      attempt(() => deps.clientDue.getClientDueReport(input.endDate)),
+      attempt(() => deps.vendorDue.getVendorDueReport(input.endDate)),
       attempt(() => deps.verification.run()),
     ]);
 
@@ -275,19 +264,16 @@ export async function buildAccountantPack(
     retainedEarningsDocument(report.statementOfRetainedEarnings),
   );
 
-  pack.from(
-    'ar-aging',
-    'Money Owed To Us — Aging',
-    arAging,
-    (report) => arAgingDocument(report, generatedAt),
-    [AGING_AS_AT_CAVEAT],
+  // No caveat on either: the report is dated at the period end the pack's
+  // own heading claims, so there is nothing left for a reader to assume
+  // wrongly. A note saying so anyway would be noise, and a pack that cries
+  // wolf on a limitation it no longer has is one whose real caveats stop
+  // being read.
+  pack.from('ar-aging', 'Money Owed To Us — Aging', arAging, (report) =>
+    arAgingDocument(report, input.endDate),
   );
-  pack.from(
-    'ap-aging',
-    'Money We Owe — Aging',
-    apAging,
-    (report) => apAgingDocument(report, generatedAt),
-    [AGING_AS_AT_CAVEAT],
+  pack.from('ap-aging', 'Money We Owe — Aging', apAging, (report) =>
+    apAgingDocument(report, input.endDate),
   );
 
   // Projected from the General Ledger above rather than fetched again, so

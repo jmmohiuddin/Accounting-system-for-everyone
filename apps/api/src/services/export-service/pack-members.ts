@@ -546,7 +546,14 @@ const AGING_HEADERS = [
   'Outstanding',
 ];
 
-export function arAgingDocument(report: ClientDueReport, generatedAt: Date): PackDocument {
+/**
+ * The as-at date is passed in rather than read off the report, which
+ * carries none. It is the date the caller ASKED `getClientDueReport(asOf)`
+ * for, so it is the date these figures stand at — heading the document
+ * with anything else, the moment the pack was produced for instance, would
+ * date it to a day its own figures do not belong to.
+ */
+export function arAgingDocument(report: ClientDueReport, asOf: Date): PackDocument {
   const table = new TableBuilder(AGING_HEADERS);
 
   for (const bucket of report.aging) {
@@ -597,16 +604,15 @@ export function arAgingDocument(report: ClientDueReport, generatedAt: Date): Pac
     id: 'ar-aging',
     title: 'Money Owed To Us — Aging',
     filename: 'ar-aging.csv',
-    // NOT the period end. See `AGING_AS_AT_CAVEAT` in accountant-pack.ts:
-    // the aging report is a current-moment report and this pack must not
-    // present it as anything else.
-    coverage: asAtWords(generatedAt),
+    coverage: asAtWords(asOf),
     headers: table.headers,
     rows: table.rows,
   };
 }
 
-export function apAgingDocument(report: VendorDueReport, generatedAt: Date): PackDocument {
+/** As `arAgingDocument` above: the date is the one the report was asked
+ * for, not the moment the pack was assembled. */
+export function apAgingDocument(report: VendorDueReport, asOf: Date): PackDocument {
   const table = new TableBuilder(AGING_HEADERS);
 
   for (const bucket of report.aging) {
@@ -657,7 +663,7 @@ export function apAgingDocument(report: VendorDueReport, generatedAt: Date): Pac
     id: 'ap-aging',
     title: 'Money We Owe — Aging',
     filename: 'ap-aging.csv',
-    coverage: asAtWords(generatedAt),
+    coverage: asAtWords(asOf),
     headers: table.headers,
     rows: table.rows,
   };

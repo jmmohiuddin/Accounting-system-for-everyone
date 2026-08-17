@@ -30,6 +30,10 @@ import { readZipEntries, readZipEntryNames, readZipEntryText } from './zip-reade
 
 const GENERATED_AT = new Date('2026-09-30T10:00:00.000Z');
 const PERIOD = { startDate: PERIOD_START, endDate: PERIOD_END };
+/** A period end on a different DAY from `GENERATED_AT`, for telling a
+ * document dated at the period end from one dated at the moment the pack
+ * was produced — in the default fixture they fall on the same day. */
+const JUNE_END = new Date('2026-06-30T23:59:59.999Z');
 
 function build(options: FixtureOptions = {}): Promise<AccountantPack> {
   return buildAccountantPack(packDeps(options), PERIOD, GENERATED_AT);
@@ -63,10 +67,10 @@ const COMPLETE_PACK_ENTRIES = [
   'balance-sheet.csv',
   'income-statement.csv',
   'retained-earnings.csv',
+  // No `.caveats.txt` beside either aging file: both are now dated at the
+  // period end, so there is nothing left for a reader to assume wrongly.
   'ar-aging.csv',
-  'ar-aging.caveats.txt',
   'ap-aging.csv',
-  'ap-aging.caveats.txt',
   'adjusting-and-closing-entries.csv',
   'adjusting-and-closing-entries.caveats.txt',
   'verification-report.csv',
@@ -195,35 +199,45 @@ describe('The Accountant Pack as one archive (FR-203)', () => {
   });
 
   /**
-   * `getClientDueReport()` and `getVendorDueReport()` have no `asOf`
-   * parameter, so a pack for a closed period carries TODAY's aging. That is
-   * an API gap in the due-tracking services, and the honest thing an
-   * exporter can do about it is say so — loudly, and where the file is
-   * actually opened.
+   * `getClientDueReport(asOf)` and `getVendorDueReport(asOf)` now take an
+   * as-at date, so the aging in a pack for a closed period stands at that
+   * period's end. The caveat that used to travel three ways through this
+   * archive existed only to admit it could not, and is gone.
    */
-  describe('the aging caveat, which a zip makes easier to lose', () => {
-    it('sits beside each aging file, not only in the manifest', async () => {
+  describe('the aging, now that it is dated at the period end', () => {
+    it('carries no as-at caveat anywhere in the archive', async () => {
       const archive = await archiveOf(await build());
+      const names = readZipEntryNames(archive);
 
-      for (const name of ['ar-aging.caveats.txt', 'ap-aging.caveats.txt']) {
-        const note = readZipEntryText(archive, name);
-        expect(note, name).toContain('NOT at the period end');
-        expect(note, name).toContain("read this as today's aging");
+      expect(names).not.toContain('ar-aging.caveats.txt');
+      expect(names).not.toContain('ap-aging.caveats.txt');
+      // Not in the manifest or the prose note either. A warning kept alive
+      // after the thing it warned about was fixed is worse than none: it
+      // trains the reader to skip the section the real caveats live in.
+      for (const entry of ['manifest.csv', 'READ-ME-FIRST.txt']) {
+        expect(readZipEntryText(archive, entry), entry).not.toContain('NOT at the period end');
+        expect(readZipEntryText(archive, entry), entry).not.toContain("today's aging");
       }
-      // A zip is opened one file at a time. A caveat that lived only in
-      // manifest.csv would be read by whoever opened manifest.csv, which is
-      // not who reads the aging.
-      expect(readZipEntryText(archive, 'ar-aging.caveats.txt')).toContain(
-        'READ THIS BEFORE YOU READ ar-aging.csv',
-      );
     });
 
-    it('survives into the manifest and the prose note as well', async () => {
-      const archive = await archiveOf(await build());
-      expect(readZipEntryText(archive, 'manifest.csv')).toContain('NOT at the period end');
-      const readMe = readZipEntryText(archive, 'READ-ME-FIRST.txt');
-      expect(readMe).toContain('READ THESE BEFORE YOU READ THE FIGURES');
-      expect(readMe).toContain('NOT at the period end');
+    it('heads the aging files with the period end, not with the moment produced', async () => {
+      // Produced in September, for a period that closed in June — the only
+      // shape in which the two dates can be told apart.
+      const pack = await buildAccountantPack(
+        packDeps(),
+        { startDate: new Date('2026-06-01T00:00:00.000Z'), endDate: JUNE_END },
+        GENERATED_AT,
+      );
+      const manifest = readZipEntryText(await archiveOf(pack), 'manifest.csv');
+
+      // Read off each aging document's OWN manifest line rather than
+      // searched for anywhere in the file, so the assertion cannot be
+      // satisfied by some other document that happens to carry the date.
+      for (const filename of ['ar-aging.csv', 'ap-aging.csv']) {
+        const line = manifest.split('\r\n').find((row) => row.includes(`,${filename},`));
+        expect(line, `${filename} must have a manifest line`).toBeDefined();
+        expect(line, filename).toContain('as at 2026-06-30');
+      }
     });
 
     it('leaves the aging CSVs themselves exactly as the assembler wrote them', async () => {
@@ -231,8 +245,8 @@ describe('The Accountant Pack as one archive (FR-203)', () => {
       const archive = await archiveOf(pack);
       const document = pack.documents.find((entry) => entry.id === 'ar-aging')!;
 
-      // The caveat is packaging, not content. Writing it INTO the CSV would
-      // put prose in a money column, and would mean the file downloaded on
+      // Notes are packaging, not content — nothing this module writes ever
+      // reaches a CSV. Prose in a money column would mean the file saved on
       // its own from the screen differed from the one in the archive.
       const lines = readZipEntryText(archive, 'ar-aging.csv').trimEnd().split('\r\n');
       expect(lines).toHaveLength(document.rows.length + 1);
@@ -363,16 +377,16 @@ describe('The Accountant Pack as one archive (FR-203)', () => {
         manifest: {
           ...pack.manifest,
           members: pack.manifest.members.map((member) =>
-            member.id === 'ar-aging' ? { ...member, caveats: [] } : member,
+            member.id === 'general-ledger' ? { ...member, caveats: [] } : member,
           ),
         },
       };
       const archive = await archiveOf(uncaveated);
 
-      expect(readZipEntryNames(archive)).not.toContain('ar-aging.caveats.txt');
+      expect(readZipEntryNames(archive)).not.toContain('general-ledger.caveats.txt');
       expect(() =>
-        expect(readZipEntryText(archive, 'ar-aging.caveats.txt')).toContain(
-          'NOT at the period end',
+        expect(readZipEntryText(archive, 'general-ledger.caveats.txt')).toContain(
+          'no opening balance and no posting',
         ),
       ).toThrow();
     });

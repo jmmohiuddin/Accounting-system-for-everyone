@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../../../src/errors/AppError.js';
 import { buildAccountantPack } from '../../../src/services/export-service/accountant-pack.js';
 import type { AccountantPack } from '../../../src/services/export-service/types.js';
-import { PERIOD_END, PERIOD_START, packDeps, type FixtureOptions } from './pack-fixtures.js';
+import {
+  PERIOD_END,
+  PERIOD_START,
+  packDeps,
+  type AgingRequests,
+  type FixtureOptions,
+} from './pack-fixtures.js';
 
 /**
  * FR-203 — the Accountant Pack.
@@ -25,6 +31,10 @@ import { PERIOD_END, PERIOD_START, packDeps, type FixtureOptions } from './pack-
 
 const GENERATED_AT = new Date('2026-09-30T10:00:00.000Z');
 const PERIOD = { startDate: PERIOD_START, endDate: PERIOD_END };
+/** A period end on a different DAY from `GENERATED_AT` — the only way to
+ * tell a document dated at the period end from one dated at the moment the
+ * pack was produced, which in the default fixture are the same day. */
+const JUNE_END = new Date('2026-06-30T23:59:59.999Z');
 
 /** The ten documents FR-203 names for the MVP tier, verbatim from the PRD:
  * "trial balance (unadjusted and adjusted), general ledger, Balance Sheet,
@@ -235,26 +245,64 @@ describe('The Accountant Pack (FR-203)', () => {
     it('carries every caveat, so a limitation cannot be read only in the envelope', async () => {
       const pack = await build();
       const text = textOf(pack, 'manifest');
-      expect(text).toContain('NOT at the period end');
+      expect(text).toContain('no opening balance and no posting');
       expect(text).toContain('CAVEAT');
     });
   });
 
-  describe('caveats — what a reader would otherwise assume wrongly', () => {
+  /**
+   * `getClientDueReport(asOf)` and `getVendorDueReport(asOf)` take an as-at
+   * date and honour it in full — a settlement dated after it is not
+   * counted and a document raised after it is excluded. The pack's job is
+   * to ask for the right date and to head the document with it.
+   *
+   * This is deliberately NOT re-derived here. Reproducing an as-at aging
+   * in an exporter would mean reimplementing both of those filters, and
+   * the second is not one anybody would arrive at by inference.
+   */
+  describe('the aging, as at the period end', () => {
+    it('asks both aging reports for the period end, not for now', async () => {
+      const record: AgingRequests = {};
+      await buildAccountantPack(packDeps({ record }), PERIOD, GENERATED_AT);
+
+      expect(record.clientDueAsOf).toEqual(PERIOD_END);
+      expect(record.vendorDueAsOf).toEqual(PERIOD_END);
+    });
+
     /**
-     * The aging reports have no as-at date: they are computed against the
-     * current moment. A pack headed "1–30 September" that contained
-     * today's aging without saying so would be read as the aging on 30
-     * September, which it is not.
+     * The one assertion that can tell the two dates apart. In the default
+     * fixture the period end and the generation moment fall on the SAME
+     * day, so a document dated from either would read identically — and a
+     * pack for a closed period is exactly the case where they do not.
      */
-    it('says the aging reports are dated NOW, not at the period end', async () => {
-      const pack = await build();
+    it('heads the aging with the period end even when produced months later', async () => {
+      const closed = { startDate: new Date('2026-06-01T00:00:00.000Z'), endDate: JUNE_END };
+      const record: AgingRequests = {};
+      const pack = await buildAccountantPack(packDeps({ record }), closed, GENERATED_AT);
+
+      expect(record.clientDueAsOf).toEqual(JUNE_END);
       for (const id of ['ar-aging', 'ap-aging']) {
-        expect(memberById(pack, id).caveats.join(' ')).toContain('NOT at the period end');
-        expect(memberById(pack, id).coverage).toBe('as at 2026-09-30');
+        // Not 'as at 2026-09-30', which is when the pack was produced.
+        expect(memberById(pack, id).coverage, id).toBe('as at 2026-06-30');
+        expect(documentById(pack, id).coverage, id).toBe('as at 2026-06-30');
       }
     });
 
+    it('leaves no as-at caveat behind on either aging member', async () => {
+      const pack = await build();
+      for (const id of ['ar-aging', 'ap-aging']) {
+        // The caveat existed to admit the report could not be dated at the
+        // period end. It can be now, so a note saying otherwise would be
+        // false — and a pack that cries wolf on a limitation it no longer
+        // has is one whose real caveats stop being read.
+        expect(memberById(pack, id).caveats, id).toEqual([]);
+      }
+      expect(textOf(pack, 'manifest')).not.toContain('NOT at the period end');
+      expect(textOf(pack, 'manifest')).not.toContain("today's aging");
+    });
+  });
+
+  describe('caveats — what a reader would otherwise assume wrongly', () => {
     it('says the general ledger omits accounts with no history in the period', async () => {
       const pack = await build();
       expect(memberById(pack, 'general-ledger').caveats.join(' ')).toContain(

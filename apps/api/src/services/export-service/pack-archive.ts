@@ -31,18 +31,21 @@ import type { AccountantPack, AccountantPackManifest, PackDocument, PackMember }
  *
  * ── Why the manifest is not the only place the caveats live ────────────
  *
- * A zip is opened one file at a time. `ar-aging.csv` read on its own
+ * A zip is opened one file at a time. `general-ledger.csv` read on its own
  * carries none of what `manifest.csv` says about it — and what it says is
- * that the figures are dated TODAY rather than at the period end, which is
- * the difference between a correct reading and a wrong one. So every
+ * that accounts with no history in the period are not listed at all, which
+ * is the difference between a correct reading and a wrong one. So every
  * caveat travels three ways: in `manifest.csv` as the assembler wrote it,
  * summarised in `READ-ME-FIRST.txt`, and in a `.caveats.txt` sitting
  * directly beside the file it is about.
  *
- * Those notes are COPIES of manifest strings, never re-derivations. In
- * particular nothing here recomputes an as-at aging: that figure belongs
- * to the due-tracking services, and an exporter that derived it would be a
- * second implementation of a number that already has one owner.
+ * Those notes are COPIES of manifest strings, never re-derivations. This
+ * module says nothing about a figure that the service owning it has not
+ * already said — which is also why the aging carries no note any more.
+ * The due-tracking services now take an as-at date, so the figures really
+ * are dated at the period end and there is nothing left to warn about; a
+ * warning kept alive past the thing it warned about only trains the reader
+ * to skip the section the real ones live in.
  */
 
 /** What the browser is told the body is. */

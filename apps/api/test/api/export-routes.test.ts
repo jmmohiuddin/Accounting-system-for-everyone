@@ -187,18 +187,37 @@ describe.skipIf(!dbAvailable)('Export routes (live database)', () => {
       expect(names).toContain('manifest.csv');
     });
 
-    it('carries the manifest and the aging caveat inside the archive', async () => {
+    it('carries the manifest inside the archive, absences and all', async () => {
       const res = await fetchArchive();
 
-      // What reaches the accountant is files. A caveat that lived only in
-      // the JSON envelope would be read by nobody who opens the zip.
+      // What reaches the accountant is files. An account of the pack that
+      // lived only in the JSON envelope would be read by nobody who opens
+      // the zip.
       expect(readZipEntryText(res.rawPayload, 'manifest.csv')).toContain('Depreciation Schedule');
       expect(readZipEntryText(res.rawPayload, 'READ-ME-FIRST.txt')).toContain(
         'WHAT IS DELIBERATELY NOT IN THIS ARCHIVE',
       );
-      expect(readZipEntryText(res.rawPayload, 'ar-aging.caveats.txt')).toContain(
-        'NOT at the period end',
-      );
+    });
+
+    it('dates the aging at the period end, with no caveat left behind', async () => {
+      const res = await fetchArchive();
+      const names = readZipEntryNames(res.rawPayload);
+      const manifest = readZipEntryText(res.rawPayload, 'manifest.csv');
+
+      // Against the REAL due-tracking services this time. The date is read
+      // off the AGING'S OWN manifest lines, not searched for anywhere in the
+      // file: every other document in this pack is dated at the period end
+      // too, so a whole-file `toContain` would pass on a pack whose aging
+      // was still dated at the moment it was produced.
+      for (const filename of ['ar-aging.csv', 'ap-aging.csv']) {
+        const line = manifest.split('\r\n').find((row) => row.includes(`,${filename},`));
+        expect(line, `${filename} must have a manifest line`).toBeDefined();
+        expect(line, filename).toContain('as at 2026-08-31');
+      }
+
+      expect(manifest).not.toContain('NOT at the period end');
+      expect(names).not.toContain('ar-aging.caveats.txt');
+      expect(names).not.toContain('ap-aging.caveats.txt');
     });
 
     it('fails as a clean 400 rather than as a truncated download', async () => {

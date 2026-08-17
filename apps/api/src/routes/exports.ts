@@ -92,10 +92,12 @@ export default async function exportRoutes(app: FastifyInstance) {
           'gives of itself reaches whoever opens the files rather than only whoever called the ' +
           'API: what it contains, what is deliberately absent and why, and what could not be ' +
           'produced. READ-ME-FIRST.txt states the same thing in prose. ' +
-          'Every caveat also travels beside the file it is about as <name>.caveats.txt — a zip ' +
-          'is opened one file at a time, and the AR/AP aging in particular is dated at the ' +
-          'moment the pack was produced rather than at the period end, which is the difference ' +
-          'between a correct reading and a wrong one. ' +
+          'Every caveat also travels beside the file it is about as <name>.caveats.txt, because ' +
+          'a zip is opened one file at a time and a file read on its own carries none of what ' +
+          'the manifest says about it. ' +
+          'AR and AP aging are dated at the PERIOD END, not at the moment the pack was ' +
+          'produced: both due reports are asked for an as-at date, so a pack for a closed ' +
+          'period carries the aging as it stood on the closing date. ' +
           'The archive is streamed as it is built and carries no Content-Length: its compressed ' +
           'size is not known until the last byte.',
         security: [{ bearerAuth: [] }],
