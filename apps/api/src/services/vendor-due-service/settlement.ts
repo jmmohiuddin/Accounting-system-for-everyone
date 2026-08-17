@@ -29,22 +29,45 @@ function zero(): Prisma.Decimal {
  * to a payment filed against a DIFFERENT bill — the case the one-to-one
  * column could never express.
  */
-export function computeTotalPaid(bill: BillWithPayments): Prisma.Decimal {
+export function computeTotalPaid(bill: BillWithPayments, asOf?: Date): Prisma.Decimal {
   const unallocated = bill.payments
     .filter((payment) => payment.allocations.length === 0)
+    .filter((payment) => onOrBefore(payment.paidDate, asOf))
     .reduce((sum, payment) => sum.plus(payment.amount), zero());
 
-  return bill.paymentAllocations.reduce(
-    (sum, allocation) => sum.plus(allocation.amountApplied),
-    unallocated,
+  return (
+    bill.paymentAllocations
+      // An allocation's own date is its PAYMENT's `paidDate`; `createdAt` is
+      // when the row was written, which is a different question.
+      .filter((allocation) => onOrBefore(allocation.payment.paidDate, asOf))
+      .reduce((sum, allocation) => sum.plus(allocation.amountApplied), unallocated)
   );
+}
+
+/** See the receivables twin in client-due-service/settlement.ts. Undefined
+ * means "no as-at date given" and admits everything. */
+function onOrBefore(date: Date, asOf: Date | undefined): boolean {
+  return asOf === undefined || date.getTime() <= asOf.getTime();
 }
 
 /** The bill's live due state, allocation-aware. Status and the overdue rule
  * (DU-03) come from the shared, domain-agnostic `computeDue` that Client
  * Due also uses, so they are decided in exactly one place. */
-export function computeBillSettlement(bill: BillWithPayments, asOf: Date): BillDue {
-  const due = computeDue(bill.subtotal, computeTotalPaid(bill), bill.dueDate, asOf);
+export function computeBillSettlement(
+  bill: BillWithPayments,
+  asOf: Date,
+  options: { settledUpTo?: Date } = {},
+): BillDue {
+  // `settledUpTo` is separate from `asOf` for the reason spelled out on the
+  // receivables twin: `asOf` decides overdue, `settledUpTo` decides which
+  // settlements had happened. A live read wants the first without the
+  // second; an as-at report passes the same date for both.
+  const due = computeDue(
+    bill.subtotal,
+    computeTotalPaid(bill, options.settledUpTo),
+    bill.dueDate,
+    asOf,
+  );
 
   return {
     bill,

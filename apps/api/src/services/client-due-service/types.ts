@@ -228,5 +228,9 @@ export interface ClientDueService {
    * (FR-74, FR-77, AC-105a, AC-109). */
   recordCreditNote(input: RecordCreditNoteInput): Promise<CreditNote>;
 
-  getClientDueReport(): Promise<ClientDueReport>;
+  /** AR due and aging (DU-02). `asOf` defaults to now; given a past date,
+   * the report excludes invoices issued after it and settlements dated
+   * after it, so it is what was owed ON that day rather than today's
+   * balances re-bucketed against old due dates. */
+  getClientDueReport(asOf?: Date): Promise<ClientDueReport>;
 }

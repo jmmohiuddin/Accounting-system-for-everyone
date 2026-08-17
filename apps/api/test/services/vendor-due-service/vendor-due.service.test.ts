@@ -19,6 +19,7 @@ import type { VendorRepository } from '../../../src/repositories/vendor-reposito
 import type {
   BillRepository,
   BillWithDetails,
+  PaymentAllocationWithPayment,
   PaymentWithAllocations,
 } from '../../../src/repositories/bill-repository/types.js';
 import type {
@@ -145,7 +146,7 @@ class FakeBillRepo implements BillRepository {
   }
   /** Test-only: the FR-82 case where a payment filed against one bill
    * settles another — the allocation arrives at the TARGET bill. */
-  attachAllocation(billId: string, allocation: PaymentAllocation) {
+  attachAllocation(billId: string, allocation: PaymentAllocationWithPayment) {
     this.rows.get(billId)!.paymentAllocations.push(allocation);
   }
 }
@@ -340,8 +341,16 @@ describe('VendorDueServiceImpl', () => {
           billId: row.billId,
           amountApplied: row.amountApplied.toFixed(2),
         });
-        // Mirrors what the real include would return on the next read.
-        bills.attachAllocation(row.billId, row);
+        // Mirrors what the real include would return on the next read,
+        // INCLUDING the payment: `paidDate` is the allocation's only
+        // business date, and an as-at aging report reads it.
+        const anchorPayment = [...bills.rows.values()]
+          .flatMap((bill) => bill.payments)
+          .find((payment) => payment.id === row.paymentId);
+        bills.attachAllocation(row.billId, {
+          ...row,
+          payment: anchorPayment as unknown as Payment,
+        });
         for (const bill of bills.rows.values()) {
           for (const payment of bill.payments) {
             if (payment.id === row.paymentId) payment.allocations.push(row);
@@ -779,6 +788,126 @@ describe('VendorDueServiceImpl', () => {
       expect(report.companyTotalDue.toFixed(2)).toBe('1000.00');
       expect(report.vendors).toHaveLength(1);
       expect(report.vendors[0]!.totalDue.toFixed(2)).toBe('1000.00');
+    });
+
+    /**
+     * DU-02 — the as-at report, payables side. Mirror of the receivables
+     * tests; the flattering-direction error here is understating what the
+     * business OWED at period end by whatever it has paid since.
+     */
+    describe('as at a past date (DU-02)', () => {
+      // Past relative to the real clock, for the reason the receivables
+      // twin spells out: several assertions compare as-at against "today".
+      const BILL_DATE = new Date('2026-06-01T00:00:00.000Z');
+      const DUE = new Date('2026-06-16T00:00:00.000Z');
+      const PERIOD_END = new Date('2026-06-30T00:00:00.000Z');
+      const AFTER_PERIOD_END = new Date('2026-07-15T00:00:00.000Z');
+
+      async function billedVendor(amount: string) {
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        const bill = await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: BILL_DATE,
+          dueDate: DUE,
+          lines: [{ description: 'Supplies', amount }],
+          createdByFounderId: 'founder-1',
+        });
+        return { vendor, bill };
+      }
+
+      it('still shows a bill paid AFTER the as-at date as outstanding', async () => {
+        // ৳1,000 billed 1 June, paid in full 15 July.
+        //   as at 30 June → ৳1,000 owed
+        //   today         → ৳0 owed
+        const { bill } = await billedVendor('1000.00');
+        bills.attachPayment(bill.bill.id, {
+          id: generateId(),
+          billId: bill.bill.id,
+          amount: d('1000.00'),
+          moneyAccountId: 'ma-1',
+          paidDate: AFTER_PERIOD_END,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        const atPeriodEnd = await service.getVendorDueReport(PERIOD_END);
+        expect(atPeriodEnd.companyTotalDue.toFixed(2)).toBe('1000.00');
+        expect(atPeriodEnd.vendors[0]!.bills[0]!.totalPaid.toFixed(2)).toBe('0.00');
+        expect(atPeriodEnd.vendors[0]!.bills[0]!.status).toBe('UNPAID');
+
+        const today = await service.getVendorDueReport(new Date());
+        expect(today.companyTotalDue.toFixed(2)).toBe('0.00');
+        expect(today.vendors[0]!.bills[0]!.status).toBe('PAID');
+      });
+
+      it('counts a payment made ON the as-at date', async () => {
+        const { bill } = await billedVendor('1000.00');
+        bills.attachPayment(bill.bill.id, {
+          id: generateId(),
+          billId: bill.bill.id,
+          amount: d('250.00'),
+          moneyAccountId: 'ma-1',
+          paidDate: PERIOD_END,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        // 1,000.00 billed less 250.00 paid = 750.00 still owed.
+        const report = await service.getVendorDueReport(PERIOD_END);
+        expect(report.companyTotalDue.toFixed(2)).toBe('750.00');
+        expect(report.vendors[0]!.bills[0]!.status).toBe('PARTIALLY_PAID');
+      });
+
+      it('excludes a bill DATED after the as-at date entirely', async () => {
+        const vendor = await service.createVendor({ name: 'Acme Supplies' });
+        await service.createBill({
+          vendorId: vendor.id,
+          categoryAccountCode: '6400',
+          billDate: AFTER_PERIOD_END,
+          dueDate: new Date('2026-07-30T00:00:00.000Z'),
+          lines: [{ description: 'Supplies', amount: '500.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        const atPeriodEnd = await service.getVendorDueReport(PERIOD_END);
+        expect(atPeriodEnd.companyTotalDue.toFixed(2)).toBe('0.00');
+        expect(atPeriodEnd.vendors[0]!.bills).toHaveLength(0);
+
+        const today = await service.getVendorDueReport(new Date());
+        expect(today.companyTotalDue.toFixed(2)).toBe('500.00');
+      });
+
+      it('ages the bill by its own due date', async () => {
+        // Due 16 June, as at 30 June — 14 days overdue, the 1-30 bucket.
+        await billedVendor('1000.00');
+
+        const report = await service.getVendorDueReport(PERIOD_END);
+        const oneToThirty = report.aging.find((bucket) => bucket.label === '1-30');
+        expect(oneToThirty!.amount.toFixed(2)).toBe('1000.00');
+        expect(report.overdueTotal.toFixed(2)).toBe('1000.00');
+      });
+
+      it('defaults to now, so every existing caller is unchanged', async () => {
+        const { bill } = await billedVendor('1000.00');
+        bills.attachPayment(bill.bill.id, {
+          id: generateId(),
+          billId: bill.bill.id,
+          amount: d('1000.00'),
+          moneyAccountId: 'ma-1',
+          paidDate: AFTER_PERIOD_END,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        expect((await service.getVendorDueReport()).companyTotalDue.toFixed(2)).toBe('0.00');
+      });
     });
   });
 });

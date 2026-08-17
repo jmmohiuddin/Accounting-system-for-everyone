@@ -15,7 +15,12 @@ import type {
  * Mirrors invoice.repository.ts's SETTLEMENT_INCLUDE. */
 const SETTLEMENT_INCLUDE = {
   payments: { include: { allocations: true } },
-  paymentAllocations: true,
+  // The PAYMENT is included on each allocation for the same reason
+  // invoice.repository.ts includes the receipt: an allocation has no
+  // business date of its own, and the date that decides which period a
+  // settlement belongs to is the payment's `paidDate`, not the row's
+  // `createdAt`.
+  paymentAllocations: { include: { payment: true } },
 } as const;
 
 export class PrismaBillRepository implements BillRepository {

@@ -417,12 +417,20 @@ export async function runArApGate(
     tx.invoice.findMany({
       include: {
         receipts: { include: { allocations: true } },
-        receiptAllocations: true,
+        // Matches SETTLEMENT_INCLUDE in invoice.repository.ts — the receipt
+        // carries the allocation's business date, which
+        // `computeInvoiceSettlement` needs to be able to filter by.
+        receiptAllocations: { include: { receipt: true } },
         creditNotes: true,
       },
     }),
     tx.bill.findMany({
-      include: { payments: { include: { allocations: true } }, paymentAllocations: true },
+      include: {
+        payments: { include: { allocations: true } },
+        // Matches SETTLEMENT_INCLUDE in bill.repository.ts — see the note
+        // there on why the allocation needs its payment.
+        paymentAllocations: { include: { payment: true } },
+      },
     }),
     ledgerBalance(tx, receivableAccountId),
     ledgerBalance(tx, payableAccountId),

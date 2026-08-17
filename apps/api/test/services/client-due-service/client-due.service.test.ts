@@ -24,6 +24,7 @@ import type {
   InvoiceRepository,
   InvoiceWithDetails,
   InvoiceWithReceipts,
+  ReceiptAllocationWithReceipt,
   ReceiptWithAllocations,
 } from '../../../src/repositories/invoice-repository/types.js';
 import type {
@@ -249,7 +250,7 @@ class FakeInvoiceRepo implements InvoiceRepository {
   }
   /** Test-only: the FR-73 case where a receipt filed against one invoice
    * settles another — the allocation arrives at the TARGET invoice. */
-  attachAllocation(invoiceId: string, allocation: ReceiptAllocation) {
+  attachAllocation(invoiceId: string, allocation: ReceiptAllocationWithReceipt) {
     this.rows.get(invoiceId)!.receiptAllocations.push(allocation);
   }
   attachCreditNote(invoiceId: string, creditNote: CreditNote) {
@@ -515,7 +516,19 @@ describe('ClientDueServiceImpl', () => {
         // allocation reaches the TARGET invoice, and the anchor receipt
         // stops counting for its full amount because it now HAS
         // allocations.
-        invoices.attachAllocation(row.invoiceId, row);
+        //
+        // The allocation is attached WITH its receipt, because the real
+        // include carries it — that receipt's `receivedDate` is the
+        // allocation's only business date, and an as-at aging report reads
+        // it. A fake that omitted it would make every allocation look
+        // undated.
+        const anchorReceipt = [...invoices.rows.values()]
+          .flatMap((invoice) => invoice.receipts)
+          .find((receipt) => receipt.id === row.receiptId);
+        invoices.attachAllocation(row.invoiceId, {
+          ...row,
+          receipt: anchorReceipt as unknown as Receipt,
+        });
         for (const invoice of invoices.rows.values()) {
           for (const receipt of invoice.receipts) {
             if (receipt.id === row.receiptId) receipt.allocations.push(row);
@@ -1465,6 +1478,171 @@ describe('ClientDueServiceImpl', () => {
       expect(report.companyTotalDue.toFixed(2)).toBe('1000.00');
       expect(report.clients).toHaveLength(1);
       expect(report.clients[0]!.totalDue.toFixed(2)).toBe('1000.00');
+    });
+
+    /**
+     * DU-02 — the as-at report.
+     *
+     * The defect these guard is the one that does not look like a defect: an
+     * as-at report built from TODAY's outstanding balances re-bucketed
+     * against old due dates is internally consistent and every figure in it
+     * is real. It is simply wrong, and wrong in the flattering direction —
+     * it understates what was owed at period end by whatever has been
+     * collected since.
+     */
+    describe('as at a past date (DU-02)', () => {
+      // All three are in the PAST relative to the real clock, deliberately.
+      // Several assertions below compare an as-at report against a "today"
+      // report, and a fixture dated in the future would be filtered out of
+      // the second one by the issued-after rule — the test would then fail
+      // for a reason that has nothing to do with what it is checking.
+      const ISSUE = new Date('2026-06-01T00:00:00.000Z');
+      const PERIOD_END = new Date('2026-06-30T00:00:00.000Z');
+      const AFTER_PERIOD_END = new Date('2026-07-15T00:00:00.000Z');
+
+      async function invoicedClient(amount: string) {
+        const client = await service.createClient({ name: 'Acme Corp' });
+        const deal = await deals.create({
+          id: generateId(),
+          clientId: client.id,
+          title: 'Website Rebuild',
+          totalValue: d(amount),
+          startDate: ISSUE,
+          createdByFounderId: 'founder-1',
+        });
+        const invoice = await service.createInvoice({
+          clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: true,
+          vatExemptReason: 'Export of services',
+          issueDate: ISSUE,
+          lines: [{ description: 'Work', amount }],
+          createdByFounderId: 'founder-1',
+        });
+        return { client, invoice };
+      }
+
+      it('still shows an invoice settled AFTER the as-at date as outstanding', async () => {
+        // The case the whole feature turns on. ৳1,000 invoiced on
+        // 1 June, paid in full on 15 July.
+        //
+        //   as at 30 June → ৳1,000 outstanding (the money had not arrived;
+        //                   June's books say it was owed)
+        //   today         → ৳0 outstanding
+        const { invoice } = await invoicedClient('1000.00');
+        invoices.attachReceipt(invoice.invoice.id, {
+          id: generateId(),
+          invoiceId: invoice.invoice.id,
+          amount: d('1000.00'),
+          moneyAccountId: 'ma-1',
+          receivedDate: AFTER_PERIOD_END,
+          method: null,
+          note: null,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        const atPeriodEnd = await service.getClientDueReport(PERIOD_END);
+        expect(atPeriodEnd.companyTotalDue.toFixed(2)).toBe('1000.00');
+        expect(atPeriodEnd.clients[0]!.invoices[0]!.totalReceived.toFixed(2)).toBe('0.00');
+        expect(atPeriodEnd.clients[0]!.invoices[0]!.status).toBe('UNPAID');
+
+        const today = await service.getClientDueReport(new Date());
+        expect(today.companyTotalDue.toFixed(2)).toBe('0.00');
+        expect(today.clients[0]!.invoices[0]!.status).toBe('PAID');
+      });
+
+      it('counts a settlement dated ON the as-at date', async () => {
+        // Inclusive of the boundary: a report "as at 30 June" is about the
+        // state at the END of the 30th, so money received that day is in.
+        const { invoice } = await invoicedClient('1000.00');
+        invoices.attachReceipt(invoice.invoice.id, {
+          id: generateId(),
+          invoiceId: invoice.invoice.id,
+          amount: d('400.00'),
+          moneyAccountId: 'ma-1',
+          receivedDate: PERIOD_END,
+          method: null,
+          note: null,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        const report = await service.getClientDueReport(PERIOD_END);
+        // 1,000.00 invoiced less 400.00 received = 600.00 still owed.
+        expect(report.companyTotalDue.toFixed(2)).toBe('600.00');
+        expect(report.clients[0]!.invoices[0]!.status).toBe('PARTIALLY_PAID');
+      });
+
+      it('excludes an invoice ISSUED after the as-at date entirely', async () => {
+        // The other half. An invoice raised in July did not exist on
+        // 30 June; counting it would overstate what was owed AND land it in
+        // the current bucket, since its due date is still ahead.
+        const client = await service.createClient({ name: 'Acme Corp' });
+        const deal = await deals.create({
+          id: generateId(),
+          clientId: client.id,
+          title: 'Later work',
+          totalValue: d('500.00'),
+          startDate: AFTER_PERIOD_END,
+          createdByFounderId: 'founder-1',
+        });
+        await service.createInvoice({
+          clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: true,
+          vatExemptReason: 'Export of services',
+          issueDate: AFTER_PERIOD_END,
+          lines: [{ description: 'Work', amount: '500.00' }],
+          createdByFounderId: 'founder-1',
+        });
+
+        const atPeriodEnd = await service.getClientDueReport(PERIOD_END);
+        expect(atPeriodEnd.companyTotalDue.toFixed(2)).toBe('0.00');
+        expect(atPeriodEnd.clients[0]!.invoices).toHaveLength(0);
+
+        const today = await service.getClientDueReport(new Date());
+        expect(today.companyTotalDue.toFixed(2)).toBe('500.00');
+      });
+
+      it('ages the invoice by its own due date, not by how long ago it was paid', async () => {
+        // Issued 1 June on Net 15, so due 16 June — 14 days before the
+        // as-at date, which is the 1-30 bucket. Hand-computed:
+        // 2026-06-16 + 14 days = 2026-06-30.
+        const { invoice } = await invoicedClient('1000.00');
+        expect(invoice.invoice.dueDate.toISOString()).toBe('2026-06-16T00:00:00.000Z');
+
+        const report = await service.getClientDueReport(PERIOD_END);
+        const oneToThirty = report.aging.find((bucket) => bucket.label === '1-30');
+        expect(oneToThirty!.amount.toFixed(2)).toBe('1000.00');
+        expect(report.overdueTotal.toFixed(2)).toBe('1000.00');
+      });
+
+      it('defaults to now, so every existing caller is unchanged', async () => {
+        const { invoice } = await invoicedClient('1000.00');
+        invoices.attachReceipt(invoice.invoice.id, {
+          id: generateId(),
+          invoiceId: invoice.invoice.id,
+          amount: d('1000.00'),
+          moneyAccountId: 'ma-1',
+          receivedDate: AFTER_PERIOD_END,
+          method: null,
+          note: null,
+          journalEntryId: 'je-1',
+          createdByFounderId: 'founder-1',
+          createdAt: new Date(),
+          allocations: [],
+        });
+
+        const withNoArgument = await service.getClientDueReport();
+        expect(withNoArgument.companyTotalDue.toFixed(2)).toBe('0.00');
+      });
     });
   });
 

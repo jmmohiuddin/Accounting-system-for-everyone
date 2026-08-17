@@ -30,10 +30,48 @@ import type { InvoiceDue } from './types.js';
  * the honest framing: a written-off invoice was never received, it stopped
  * being owed. Reporting it as `totalReceived` would inflate cash collected
  * on every report that reads this figure.
+ *
+ * ── AS-AT: what `asOf` does, and what it used to fail to do (DU-02) ────
+ *
+ * `asOf` used to reach only `computeDue`, where it decided whether the
+ * invoice was overdue. Every settlement was counted regardless of when it
+ * happened. So asking for an aging "as at 30 September" returned September's
+ * DUE DATES measured against today's OUTSTANDING BALANCES — an invoice paid
+ * in October showed as settled in a September report.
+ *
+ * That is the failure mode worth naming, because it does not look like one:
+ * the report is internally consistent, every figure is a real figure, and it
+ * simply UNDERSTATES what was owed at period end by exactly the amount
+ * collected since. An Accountant Pack for a closed period carried that
+ * defect until this was fixed.
+ *
+ * Every sum below is therefore taken over settlements dated ON OR BEFORE
+ * `asOf`, using each row's BUSINESS date — `Receipt.receivedDate`,
+ * `CreditNote.noteDate` — never its `createdAt`, which records when someone
+ * typed it in. A receipt backdated into the prior period belongs to that
+ * period.
+ *
+ * The comparison is inclusive of `asOf` itself. Both business dates are
+ * `@db.Date` columns and land at midnight UTC, so a report "as at
+ * 30 September" includes a receipt received on the 30th, which is what
+ * anyone asking that question means.
  */
 
 function zero(): Prisma.Decimal {
   return new Prisma.Decimal(0);
+}
+
+/**
+ * Was this dated on or before the as-at date?
+ *
+ * `undefined` means "no as-at date given" and admits everything, which is
+ * what every live read wants and is why the parameter is optional rather
+ * than defaulted to `new Date()` — a default would make "now" and "no
+ * filter" the same thing, and they differ for a row dated in the future
+ * (a receipt entered today against a date next week).
+ */
+function onOrBefore(date: Date, asOf: Date | undefined): boolean {
+  return asOf === undefined || date.getTime() <= asOf.getTime();
 }
 
 /**
@@ -55,22 +93,29 @@ function zero(): Prisma.Decimal {
  * A receipt filed against this invoice that also allocates to it is
  * therefore counted once, through the second sum.
  */
-export function computeTotalReceived(invoice: InvoiceWithReceipts): Prisma.Decimal {
+export function computeTotalReceived(invoice: InvoiceWithReceipts, asOf?: Date): Prisma.Decimal {
   const unallocated = invoice.receipts
     .filter((receipt) => receipt.allocations.length === 0)
+    .filter((receipt) => onOrBefore(receipt.receivedDate, asOf))
     .reduce((sum, receipt) => sum.plus(receipt.amount), zero());
 
-  return invoice.receiptAllocations.reduce(
-    (sum, allocation) => sum.plus(allocation.amountApplied),
-    unallocated,
+  return (
+    invoice.receiptAllocations
+      // An allocation's own date is its RECEIPT's `receivedDate`. It has no
+      // other — `createdAt` is when the row was written, which is a different
+      // question and often a different month.
+      .filter((allocation) => onOrBefore(allocation.receipt.receivedDate, asOf))
+      .reduce((sum, allocation) => sum.plus(allocation.amountApplied), unallocated)
   );
 }
 
 /** Everything credited off this invoice without cash: bad-debt write-offs,
  * sales returns, sales discounts. Each one posted a credit to Accounts
  * Receivable, so each one reduces what is owed. */
-export function computeTotalCredited(invoice: InvoiceWithReceipts): Prisma.Decimal {
-  return invoice.creditNotes.reduce((sum, note) => sum.plus(note.amount), zero());
+export function computeTotalCredited(invoice: InvoiceWithReceipts, asOf?: Date): Prisma.Decimal {
+  return invoice.creditNotes
+    .filter((note) => onOrBefore(note.noteDate, asOf))
+    .reduce((sum, note) => sum.plus(note.amount), zero());
 }
 
 /**
@@ -83,10 +128,22 @@ export function computeTotalCredited(invoice: InvoiceWithReceipts): Prisma.Decim
  * Vendor Due uses, so PAID/PARTIALLY_PAID/UNPAID and the overdue rule
  * (DU-03) are decided in exactly one place for the whole system.
  */
-export function computeInvoiceSettlement(invoice: InvoiceWithReceipts, asOf: Date): InvoiceDue {
+export function computeInvoiceSettlement(
+  invoice: InvoiceWithReceipts,
+  asOf: Date,
+  options: { settledUpTo?: Date } = {},
+): InvoiceDue {
+  // `settledUpTo` is separate from `asOf` on purpose. `asOf` answers "as at
+  // what date is this overdue?"; `settledUpTo` answers "which settlements
+  // had happened by then?". A live read wants the first without the second —
+  // it is asking about today's balance, and a receipt someone dated next
+  // week is still money in the bank. An as-at report wants both, and passes
+  // the same date for each. Collapsing them into one parameter would
+  // silently change what every live caller sees.
+  const { settledUpTo } = options;
   const grossAmount = invoice.subtotal.plus(invoice.vatAmount);
-  const totalAmount = grossAmount.minus(computeTotalCredited(invoice));
-  const totalReceived = computeTotalReceived(invoice);
+  const totalAmount = grossAmount.minus(computeTotalCredited(invoice, settledUpTo));
+  const totalReceived = computeTotalReceived(invoice, settledUpTo);
 
   const due = computeDue(totalAmount, totalReceived, invoice.dueDate, asOf);
 

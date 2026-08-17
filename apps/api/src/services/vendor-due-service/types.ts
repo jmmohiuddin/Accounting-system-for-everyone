@@ -143,5 +143,8 @@ export interface VendorDueService {
    * recognized when the bill was recorded. */
   recordPayment(input: RecordPaymentInput): Promise<Payment>;
 
-  getVendorDueReport(): Promise<VendorDueReport>;
+  /** AP due and aging (DU-02). `asOf` defaults to now; given a past date,
+   * the report excludes bills dated after it and payments dated after it,
+   * so it is what was owed ON that day. */
+  getVendorDueReport(asOf?: Date): Promise<VendorDueReport>;
 }

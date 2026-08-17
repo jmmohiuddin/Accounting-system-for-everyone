@@ -341,13 +341,22 @@ export default async function clientDueRoutes(app: FastifyInstance) {
       preHandler: app.requireFounder,
       schema: {
         tags: ['client-due'],
-        summary: 'Company-wide Client Due report — per client, aging buckets, overdue total',
+        summary:
+          'Company-wide Client Due report — per client, aging buckets, overdue total. ' +
+          'Optionally as at a past date (DU-02).',
         security: [{ bearerAuth: [] }],
+        // `asOf` omitted means now, which is what every existing caller
+        // sends. Given a date, the report is what was owed ON that day:
+        // invoices issued after it are excluded and settlements dated after
+        // it are not counted. A period-end pack passes the period end here
+        // rather than re-deriving an as-at aging of its own — that
+        // arithmetic belongs to the service that owns the figure (A6).
+        querystring: z.object({ asOf: z.coerce.date().optional() }),
         response: { 200: ClientDueReportDtoSchema },
       },
     },
-    async () => {
-      const report = await clientDueService.getClientDueReport();
+    async (request) => {
+      const report = await clientDueService.getClientDueReport(request.query.asOf);
       return toClientDueReportDto(report);
     },
   );

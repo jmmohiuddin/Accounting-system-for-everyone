@@ -267,13 +267,18 @@ export default async function vendorDueRoutes(app: FastifyInstance) {
       preHandler: app.requireFounder,
       schema: {
         tags: ['vendor-due'],
-        summary: 'Company-wide Vendor Due report — per vendor, aging buckets, overdue total',
+        summary:
+          'Company-wide Vendor Due report — per vendor, aging buckets, overdue total. ' +
+          'Optionally as at a past date (DU-02).',
         security: [{ bearerAuth: [] }],
+        // See the receivables twin in client-due.ts for what `asOf` means
+        // and why the pack passes a date rather than computing one.
+        querystring: z.object({ asOf: z.coerce.date().optional() }),
         response: { 200: VendorDueReportDtoSchema },
       },
     },
-    async () => {
-      const report = await vendorDueService.getVendorDueReport();
+    async (request) => {
+      const report = await vendorDueService.getVendorDueReport(request.query.asOf);
       return toVendorDueReportDto(report);
     },
   );

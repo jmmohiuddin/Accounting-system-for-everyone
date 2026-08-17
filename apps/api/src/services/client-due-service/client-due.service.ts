@@ -808,13 +808,37 @@ export class ClientDueServiceImpl implements ClientDueService {
     return items.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
   }
 
-  async getClientDueReport(): Promise<ClientDueReport> {
+  /**
+   * AR due and aging, optionally AS AT a past date (DU-02).
+   *
+   * `asOf` defaults to now, so every existing caller is unchanged. Given a
+   * date, the report answers "what was owed, and how old was it, on that
+   * day" — which is what a period-end pack needs and what this could not
+   * previously produce. The Accountant Pack shipped a caveat saying its
+   * aging figures were dated today rather than at period end; this is the
+   * gap that caveat was describing.
+   *
+   * Two filters make it an AS-AT report rather than today's report with an
+   * old date on it, and both are required — either one alone gives a figure
+   * that is wrong in a way nothing on the page reveals:
+   *
+   *   1. An invoice ISSUED AFTER `asOf` did not exist yet and is excluded
+   *      entirely. Leaving it in overstates what was owed, and lands it in
+   *      the "current" bucket because its due date is still in the future.
+   *   2. A settlement DATED AFTER `asOf` had not happened yet and is not
+   *      counted — see `computeInvoiceSettlement`'s `settledUpTo`. Leaving
+   *      it in understates what was owed by exactly the amount collected
+   *      since, which is the more dangerous direction: the report looks
+   *      healthier than the period actually was.
+   */
+  async getClientDueReport(asOf: Date = new Date()): Promise<ClientDueReport> {
     const [clients, invoiceRows] = await Promise.all([
       this.clients.findMany(),
       this.invoices.findMany(),
     ]);
-    const asOf = new Date();
-    const allDues = invoiceRows.map((row) => computeInvoiceSettlement(row, asOf));
+    const allDues = invoiceRows
+      .filter((row) => row.issueDate.getTime() <= asOf.getTime())
+      .map((row) => computeInvoiceSettlement(row, asOf, { settledUpTo: asOf }));
 
     const clientDues: ClientDue[] = clients.map((client) => {
       const dues = allDues.filter((due) => due.invoice.clientId === client.id);

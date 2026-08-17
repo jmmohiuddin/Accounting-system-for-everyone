@@ -48,9 +48,16 @@ export type PaymentWithAllocations = Payment & { allocations: PaymentAllocation[
  * payables equivalent of a credit note in this build -- CreditNote is
  * receivables-only (schema.prisma) -- so, unlike the invoice side, nothing
  * reduces what is owed here except paying it. */
+/** An allocation together with the payment it belongs to — the payment is
+ * what carries `paidDate`, the business date an as-at aging report needs.
+ * Mirrors ReceiptAllocationWithReceipt on the receivables side. */
+export interface PaymentAllocationWithPayment extends PaymentAllocation {
+  payment: Payment;
+}
+
 export interface BillWithPayments extends Bill {
   payments: PaymentWithAllocations[];
-  paymentAllocations: PaymentAllocation[];
+  paymentAllocations: PaymentAllocationWithPayment[];
 }
 
 export interface BillWithDetails extends BillWithPayments {

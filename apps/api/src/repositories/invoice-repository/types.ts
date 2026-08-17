@@ -81,9 +81,16 @@ export type ReceiptWithAllocations = Receipt & { allocations: ReceiptAllocation[
  * See services/client-due-service/settlement.ts for the arithmetic that
  * combines them without double-counting.
  */
+/** An allocation together with the receipt it belongs to — the receipt is
+ * what carries `receivedDate`, the business date an as-at aging report
+ * needs (see SETTLEMENT_INCLUDE for why `createdAt` will not do). */
+export interface ReceiptAllocationWithReceipt extends ReceiptAllocation {
+  receipt: Receipt;
+}
+
 export interface InvoiceWithReceipts extends Invoice {
   receipts: ReceiptWithAllocations[];
-  receiptAllocations: ReceiptAllocation[];
+  receiptAllocations: ReceiptAllocationWithReceipt[];
   creditNotes: CreditNote[];
 }
 

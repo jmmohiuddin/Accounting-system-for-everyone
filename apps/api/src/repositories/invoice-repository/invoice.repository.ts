@@ -16,7 +16,14 @@ import type {
  * produced it. */
 const SETTLEMENT_INCLUDE = {
   receipts: { include: { allocations: true } },
-  receiptAllocations: true,
+  // The RECEIPT is included on each allocation, not for convenience: an
+  // allocation has no business date of its own. It carries `createdAt`,
+  // which is when the row was written, and the date that decides which
+  // PERIOD a settlement belongs to is the receipt's `receivedDate`. A
+  // receipt backdated into last month and allocated today differs in those
+  // two by weeks, and an as-at aging report that used `createdAt` would put
+  // the money in the wrong period while looking entirely correct.
+  receiptAllocations: { include: { receipt: true } },
   creditNotes: true,
 } as const;
 

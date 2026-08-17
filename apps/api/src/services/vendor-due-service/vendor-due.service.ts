@@ -451,10 +451,21 @@ export class VendorDueServiceImpl implements VendorDueService {
     }
   }
 
-  async getVendorDueReport(): Promise<VendorDueReport> {
+  /**
+   * AP due and aging, optionally AS AT a past date (DU-02). The payables
+   * twin of `getClientDueReport` — see that method for why BOTH filters are
+   * required and what each one alone gets wrong.
+   *
+   * A bill DATED after `asOf` had not arrived yet; a payment dated after
+   * `asOf` had not been made. Counting the second is the dangerous
+   * direction here too, in the mirror sense: it understates what the
+   * business owed at period end.
+   */
+  async getVendorDueReport(asOf: Date = new Date()): Promise<VendorDueReport> {
     const [vendors, billRows] = await Promise.all([this.vendors.findMany(), this.bills.findMany()]);
-    const asOf = new Date();
-    const allDues = billRows.map((row) => computeBillSettlement(row, asOf));
+    const allDues = billRows
+      .filter((row) => row.billDate.getTime() <= asOf.getTime())
+      .map((row) => computeBillSettlement(row, asOf, { settledUpTo: asOf }));
 
     const vendorDues: VendorDue[] = vendors.map((vendor) => {
       const dues = allDues.filter((due) => due.bill.vendorId === vendor.id);
