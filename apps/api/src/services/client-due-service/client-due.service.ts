@@ -231,7 +231,12 @@ export class ClientDueServiceImpl implements ClientDueService {
     const perLineAccounts = await this.resolveLineRevenueAccounts(input);
 
     const issueDate = input.issueDate ?? new Date();
-    const dueDate = computeDueDate(issueDate);
+    // FR-70 — the CLIENT's agreed terms, not a system-wide 15 (BR-10's new
+    // meaning; see `computeDueDate`). `client` is already loaded above, so
+    // this costs no extra read. The column is NOT NULL with a default of
+    // 15, so a client nobody has configured produces exactly the date this
+    // line produced before the column existed.
+    const dueDate = computeDueDate(issueDate, client.paymentTermDays);
     const subtotal = computeSubtotal(input.lines);
     // THE M22 SEAM. When the tax module lands (FR-211/FR-213) it supplies a
     // tax AMOUNT, and this single assignment becomes

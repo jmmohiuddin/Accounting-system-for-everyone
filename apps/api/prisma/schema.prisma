@@ -1333,9 +1333,15 @@ model Invoice {
   invoiceNumber String @unique @default("") @map("invoice_number")
 
   issueDate DateTime @map("issue_date") @db.Date
-  /// issueDate + 15 days (BR-10), computed once at creation — an invoice
-  /// is never edited afterward (BR-02's spirit; only archive exists), so
-  /// this is a fixed fact about the invoice, not a live-recomputed value.
+  /// issueDate + the client's `paymentTermDays` (BR-10 as amended by FR-70,
+  /// 2026-08-17 — it was a fixed 15 before that), computed once at creation.
+  /// An invoice is never edited afterward (BR-02's spirit; only archive
+  /// exists), so this is a fixed fact about the invoice, not a
+  /// live-recomputed value.
+  ///
+  /// That "computed once" is load-bearing beyond immutability: it is why
+  /// changing a client's terms, or introducing the terms column at all,
+  /// cannot re-date a single invoice already raised.
   dueDate   DateTime @map("due_date") @db.Date
 
   /// The revenue category every Receipt against this invoice posts to —

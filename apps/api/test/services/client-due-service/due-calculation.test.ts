@@ -5,6 +5,7 @@ import {
   bucketForInvoice,
   buildAgingBuckets,
   computeDueDate,
+  DEFAULT_INVOICE_TERM_DAYS,
   computeSubtotal,
   computeTaxAmount,
   computeVatAmount,
@@ -54,10 +55,39 @@ function receipt(amount: string, overrides: Partial<Receipt> = {}): Receipt {
   };
 }
 
-describe('computeDueDate (BR-10)', () => {
-  it('is always exactly 15 days after issueDate', () => {
-    const due = computeDueDate(new Date('2026-01-01T00:00:00.000Z'));
+describe('computeDueDate (BR-10, as amended by FR-70)', () => {
+  it('adds the terms it is given, not a fixed 15', () => {
+    const issue = new Date('2026-01-01T00:00:00.000Z');
+    expect(computeDueDate(issue, 30).toISOString()).toBe('2026-01-31T00:00:00.000Z');
+    expect(computeDueDate(issue, 60).toISOString()).toBe('2026-03-02T00:00:00.000Z');
+    expect(computeDueDate(issue, 90).toISOString()).toBe('2026-04-01T00:00:00.000Z');
+  });
+
+  it('produces the pre-FR-70 date at 15 days, exactly', () => {
+    // The whole reason the column defaults to 15: an invoice for a party
+    // nobody has configured must land on the date BR-10 always produced.
+    // Same assertion, to the millisecond, as the fixed-15 version of this
+    // test that this replaced.
+    const due = computeDueDate(new Date('2026-01-01T00:00:00.000Z'), DEFAULT_INVOICE_TERM_DAYS);
     expect(due.toISOString()).toBe('2026-01-16T00:00:00.000Z');
+    expect(DEFAULT_INVOICE_TERM_DAYS).toBe(15);
+  });
+
+  it('treats zero terms as due on receipt', () => {
+    const issue = new Date('2026-01-01T00:00:00.000Z');
+    expect(computeDueDate(issue, 0).toISOString()).toBe(issue.toISOString());
+  });
+
+  it('crosses a month and a leap-year February correctly', () => {
+    // 2028 is a leap year: 2028-02-15 + 30 days is 2028-03-16, not 03-17,
+    // because February has 29 days that year.
+    expect(computeDueDate(new Date('2028-02-15T00:00:00.000Z'), 30).toISOString()).toBe(
+      '2028-03-16T00:00:00.000Z',
+    );
+    // 2026 is not: 2026-02-15 + 30 days is 2026-03-17.
+    expect(computeDueDate(new Date('2026-02-15T00:00:00.000Z'), 30).toISOString()).toBe(
+      '2026-03-17T00:00:00.000Z',
+    );
   });
 });
 

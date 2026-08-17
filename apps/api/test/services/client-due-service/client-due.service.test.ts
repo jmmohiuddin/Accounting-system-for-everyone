@@ -77,11 +77,28 @@ class FakeClientRepo implements ClientRepository {
     const row = {
       ...data,
       contactInfo: data.contactInfo ?? null,
+      // The COLUMN's defaults, restated. This fake casts `as Client`, so
+      // TypeScript cannot tell whether a field is missing — and a missing
+      // `paymentTermDays` is not a harmless undefined here: it reaches
+      // `computeDueDate` and produces an Invalid Date on every invoice,
+      // which the fake would report as a passing test. Prisma supplies
+      // these from the column defaults on the real path (migration
+      // 20260817160000); this is the fake keeping up with it.
+      paymentTermDays: 15,
+      creditLimit: null,
       archivedAt: null,
       createdAt: new Date(),
     } as Client;
     this.rows.set(row.id, row);
     return row;
+  }
+
+  /** Test-only: set terms on an existing client, so a test can express
+   * "this customer is on Net 30" without a repository write path that does
+   * not exist yet. */
+  setTerms(id: string, paymentTermDays: number) {
+    const row = this.rows.get(id);
+    if (row) this.rows.set(id, { ...row, paymentTermDays });
   }
   async findMany(filter: Parameters<ClientRepository['findMany']>[0] = {}) {
     return [...this.rows.values()].filter((c) => filter.includeArchived || !c.archivedAt);
@@ -681,6 +698,71 @@ describe('ClientDueServiceImpl', () => {
           createdByFounderId: 'founder-1',
         }),
       ).rejects.toThrow(ValidationError);
+    });
+
+    /**
+     * FR-70 — BR-10 now means "the client's agreed terms", not a fixed 15.
+     *
+     * Asserted end to end through `createInvoice` rather than only against
+     * `computeDueDate`, because the defect this guards is a WIRING one: the
+     * pure function taking a term argument proves nothing about whether the
+     * service passes the client's value or a leftover constant, and an
+     * invoice dated 15 days out for a Net 30 customer is indistinguishable
+     * from a correct one — a plausible date, on a real invoice, sent to a
+     * real customer.
+     */
+    it("dates an invoice by the client's own terms (FR-70)", async () => {
+      const { client, deal } = await makeClientAndDeal();
+      clients.setTerms(client.id, 30);
+
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: false,
+        issueDate: new Date('2026-04-01T00:00:00.000Z'),
+        lines: [{ description: 'Work', amount: '100.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      // 2026-04-01 + 30 days = 2026-05-01. Worked out by hand: April has
+      // 30 days, so thirty days after the 1st is the 1st of May.
+      expect(invoice.invoice.dueDate.toISOString()).toBe('2026-05-01T00:00:00.000Z');
+    });
+
+    it('dates an invoice for an unconfigured client exactly as BR-10 always did', async () => {
+      // The reason the column defaults to 15: a client nobody has touched
+      // must produce the date this service produced before terms existed.
+      const { client, deal } = await makeClientAndDeal();
+
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: false,
+        issueDate: new Date('2026-04-01T00:00:00.000Z'),
+        lines: [{ description: 'Work', amount: '100.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(invoice.invoice.dueDate.toISOString()).toBe('2026-04-16T00:00:00.000Z');
+    });
+
+    it('dates an invoice for a due-on-receipt client on the issue date itself', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      clients.setTerms(client.id, 0);
+
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: false,
+        issueDate: new Date('2026-04-01T00:00:00.000Z'),
+        lines: [{ description: 'Work', amount: '100.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      expect(invoice.invoice.dueDate.toISOString()).toBe('2026-04-01T00:00:00.000Z');
     });
 
     it('rejects a non-positive line amount', async () => {

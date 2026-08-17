@@ -55,8 +55,12 @@ export interface CreateInvoiceInput {
   dealId: string;
   revenueAccountCode: string;
   createdByFounderId: string;
-  /** Defaults to today. dueDate is always issueDate + 15 days (BR-10) —
-   * never a separate founder-supplied field. */
+  /** Defaults to today. `dueDate` is derived, never a separate
+   * founder-supplied field — but BR-10 CHANGED MEANING with FR-70
+   * (2026-08-17): it is now issueDate + the CLIENT's `paymentTermDays`,
+   * not a fixed 15. A client nobody has configured carries the column's
+   * default of 15, so the derived date is unchanged for them. See
+   * `due-calculation.ts`'s `computeDueDate`. */
   issueDate?: Date;
   vatExempt: boolean;
   /** Mandatory when vatExempt is true (BR-15) — service-layer enforced. */
