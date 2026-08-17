@@ -67,7 +67,7 @@ describe('MoneyAccountDetailPage', () => {
     await waitFor(() => expect(screen.getByText('Main Bank')).toBeInTheDocument());
     expect(screen.getByText('Bank')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByText('৳5,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 5,000.00')).toBeInTheDocument();
   });
 
   it('shows an Archive button for an active account, and archives on confirm', async () => {

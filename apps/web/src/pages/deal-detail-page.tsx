@@ -17,7 +17,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { formatMoney } from '@/lib/format-money.js';
+import { formatMoney, formatMoneyPlain, formatPercent } from '@/lib/format-money.js';
+import { formatStatementDate } from '@/components/statements/statement-format.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { CreateInvoiceDialog } from '@/components/clients/create-invoice-dialog.js';
 import { DocumentList } from '@/components/documents/document-list.js';
@@ -131,13 +132,12 @@ export function DealDetailPage() {
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
               <StatCard label="Total Contract Value" value={formatMoney(deal.totalValue)} />
-              <StatCard label="Start Date" value={new Date(deal.startDate).toLocaleDateString()} />
+              {/* §7.3: `17 Sep 2026`, not a locale-dependent `9/17/2026`. */}
+              <StatCard label="Start Date" value={formatStatementDate(deal.startDate)} />
               <StatCard
                 label="Expected Delivery"
                 value={
-                  deal.expectedDeliveryDate
-                    ? new Date(deal.expectedDeliveryDate).toLocaleDateString()
-                    : '—'
+                  deal.expectedDeliveryDate ? formatStatementDate(deal.expectedDeliveryDate) : '—'
                 }
               />
               <StatCard label="Payment Terms" value={deal.paymentTerms ?? '—'} />
@@ -183,14 +183,20 @@ export function DealDetailPage() {
                   />
                 )}
                 {hasAnyInvoices && invoices.data && (
-                  <Table>
+                  <Table
+                    frozenFirstColumn
+                    caption={`Every invoice raised against "${deal.title}", and what is still owed on each.`}
+                  >
                     <TableHeader>
                       <TableRow>
                         <TableHead>Invoice</TableHead>
                         <TableHead>Due</TableHead>
-                        <TableHead>Total</TableHead>
-                        <TableHead>Paid %</TableHead>
-                        <TableHead>Outstanding</TableHead>
+                        {/* N-01/N-02 + N-05 — the currency is stated once,
+                            in the header, and the rows keep their digits
+                            aligned under it. */}
+                        <TableHead numeric>Total (৳)</TableHead>
+                        <TableHead numeric>Paid %</TableHead>
+                        <TableHead numeric>Outstanding (৳)</TableHead>
                         <TableHead>Status</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -206,11 +212,19 @@ export function DealDetailPage() {
                             </Link>
                           </TableCell>
                           <TableCell className="text-muted-foreground">
-                            {new Date(invoice.dueDate).toLocaleDateString()}
+                            {formatStatementDate(invoice.dueDate)}
                           </TableCell>
-                          <TableCell>{formatMoney(invoice.totalAmount)}</TableCell>
-                          <TableCell>{invoice.paymentPercentage.toFixed(0)}%</TableCell>
-                          <TableCell>{formatMoney(invoice.outstandingAmount)}</TableCell>
+                          <TableCell numeric>{formatMoneyPlain(invoice.totalAmount)}</TableCell>
+                          {/* N-06: one decimal, always. `toFixed(0)`
+                              rendered `50%` beside a `33.3%` that came
+                              from the same column, and the moment two
+                              rows disagree about their decimal the digits
+                              stop lining up — which is the whole point of
+                              the tabular figures around them. */}
+                          <TableCell numeric>{formatPercent(invoice.paymentPercentage)}</TableCell>
+                          <TableCell numeric>
+                            {formatMoneyPlain(invoice.outstandingAmount)}
+                          </TableCell>
                           <TableCell>
                             <DueStatusBadge status={invoice.status} overdue={invoice.overdue} />
                           </TableCell>

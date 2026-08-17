@@ -11,6 +11,10 @@ export interface FounderSelectProps {
    * filter" option rather than a disabled prompt (posting forms want the
    * opposite — a form field must not silently submit empty). */
   allowEmpty?: boolean;
+  /** A-11 — set by `FormField` so an error message is programmatically
+   * associated with this control, not merely adjacent to it. */
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean;
 }
 
 export function FounderSelect({
@@ -20,6 +24,8 @@ export function FounderSelect({
   required,
   placeholder = 'Select a founder…',
   allowEmpty = false,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
 }: FounderSelectProps) {
   const { data, isLoading } = useFounders();
 
@@ -30,6 +36,8 @@ export function FounderSelect({
       onChange={(e) => onChange(e.target.value)}
       required={required}
       disabled={isLoading}
+      aria-describedby={describedBy}
+      aria-invalid={invalid}
     >
       <option value="" disabled={!allowEmpty}>
         {isLoading ? 'Loading…' : placeholder}

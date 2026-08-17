@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton.js';
 import { EmptyState } from '@/components/empty-state.js';
 import { CursorPagination } from '@/components/cursor-pagination.js';
 import { JournalReferenceSearch } from '@/components/journal/journal-reference-search.js';
+import { useMode } from '@/mode';
 import {
   TimelineFilters,
   type TimelineFilterValues,
@@ -35,6 +36,7 @@ function TimelineSkeleton() {
  * re-fetches through REST, never trusts a WebSocket payload.
  */
 export function TimelinePage() {
+  const { isAccounting } = useMode();
   const [searchParams] = useSearchParams();
   // A deep link from Money Accounts, Chart of Accounts, or elsewhere can
   // pre-filter the Timeline -- read once on mount, same pattern as the
@@ -89,11 +91,18 @@ export function TimelinePage() {
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Timeline</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Every event on the ledger, in plain language — the company's audit trail.
+          {isAccounting
+            ? "Every event on the ledger, in plain language — the company's audit trail."
+            : 'Everything that has been recorded, in plain language, newest first.'}
         </p>
       </div>
 
-      <JournalReferenceSearch />
+      {/* V-01b — absent, not dimmed. A reference-number lookup jumps to one
+          entry by its `JE-YYYY-NNNNNN` code, which is an Accounting-mode
+          affordance; in Simple mode the control is not built, so it is not
+          tabbable, announced or printed. The same records are reachable from
+          the list below in both modes (M-03). */}
+      {isAccounting && <JournalReferenceSearch />}
       <TimelineFilters value={filters} onChange={handleFiltersChange} />
 
       <QueryBoundary
@@ -106,7 +115,7 @@ export function TimelinePage() {
           <EmptyState
             icon={Activity}
             title="No activity yet"
-            description="Once you post income, expenses, or money movements, they'll show up here."
+            description="Once you record income, expenses, or money moving between accounts, they'll show up here."
           />
         )}
         {data && data.items.length > 0 && (

@@ -14,6 +14,7 @@ const {
   listDealsMock,
   listTagsMock,
   listTagsForEntityMock,
+  getClientDueReportMock,
 } = vi.hoisted(() => ({
   getClientMock: vi.fn(),
   listInvoicesMock: vi.fn(),
@@ -22,6 +23,7 @@ const {
   listDealsMock: vi.fn(),
   listTagsMock: vi.fn(),
   listTagsForEntityMock: vi.fn(),
+  getClientDueReportMock: vi.fn(),
 }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
@@ -32,6 +34,7 @@ vi.mock('@/api', async () => {
       listInvoices: listInvoicesMock,
       getClientActivity: getClientActivityMock,
       archiveClient: archiveClientMock,
+      getClientDueReport: getClientDueReportMock,
     },
     dealsApi: { listDeals: listDealsMock },
     tagsApi: { listTags: listTagsMock, listTagsForEntity: listTagsForEntityMock },
@@ -118,11 +121,25 @@ function renderPage() {
   );
 }
 
+/** The company Client Due report, which is where this page's Outstanding
+ * figure comes from — the API sums each client's outstanding invoices in
+ * `Prisma.Decimal` and ships the answer as a string. */
+function clientDueReport(totalDue: string | null) {
+  return {
+    companyTotalDue: totalDue ?? '0.00',
+    overdueTotal: '0.00',
+    aging: [],
+    clients: totalDue === null ? [] : [{ client: client(), totalDue, invoices: [] }],
+  };
+}
+
 function mockDefaults(
   overrides: {
     invoices?: InvoiceDto[];
     deals?: DealDto[];
     activity?: ClientActivityItemDto[];
+    /** `null` means the client is absent from the report. */
+    totalDue?: string | null;
   } = {},
 ) {
   getClientMock.mockResolvedValue(client());
@@ -131,6 +148,9 @@ function mockDefaults(
   getClientActivityMock.mockResolvedValue(overrides.activity ?? []);
   listTagsMock.mockResolvedValue([]);
   listTagsForEntityMock.mockResolvedValue([]);
+  getClientDueReportMock.mockResolvedValue(
+    clientDueReport(overrides.totalDue === undefined ? '0.00' : overrides.totalDue),
+  );
 }
 
 describe('ClientDetailPage', () => {
@@ -152,17 +172,45 @@ describe('ClientDetailPage', () => {
     expect(screen.getByText('DRAFT')).toBeInTheDocument();
   });
 
-  it('shows the aggregated outstanding amount across every invoice', async () => {
+  /**
+   * ── A6: the outstanding figure is read, not added up here ────────────
+   *
+   * This test used to hand the page two invoices of `500.00` and `250.00`
+   * and assert `৳ 750.00` — which passed only because the page was doing
+   * `invoices.reduce((sum, i) => sum + Number(i.outstandingAmount), 0)`.
+   * That is the browser performing arithmetic on money, in floats, on
+   * strings the API keeps exact precisely so that nothing does.
+   *
+   * The fixture now deliberately gives the invoice list amounts that do
+   * NOT add up to the report's total. If the page ever goes back to
+   * summing the list it will render `৳ 999.00` and this fails — which is
+   * the only way a test can tell "read the server's answer" apart from
+   * "computed the same answer by luck".
+   */
+  it("takes the outstanding figure from the API's total, never from summing the invoice list", async () => {
     mockDefaults({
+      totalDue: '750.00',
       invoices: [
-        invoice({ outstandingAmount: '500.00' }),
-        invoice({ id: 'inv-2', outstandingAmount: '250.00' }),
+        invoice({ outstandingAmount: '111.00' }),
+        invoice({ id: 'inv-2', outstandingAmount: '888.00' }),
       ],
     });
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Acme Corp')).toBeInTheDocument());
-    expect(screen.getByText('৳750.00')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('৳ 750.00')).toBeInTheDocument());
+    expect(screen.queryByText('৳ 999.00')).not.toBeInTheDocument();
+  });
+
+  /** N-07/FR-164: a figure that could not be computed says so. A zero
+   * would be a claim that nothing is owed, which is a different fact from
+   * "the server has not told us yet". */
+  it('renders "not meaningful" rather than zero when the total has not arrived', async () => {
+    mockDefaults({ totalDue: null });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Acme Corp')).toBeInTheDocument());
+    expect(screen.getByText('not meaningful')).toBeInTheDocument();
   });
 
   it('renders the live-derived Client Activity feed', async () => {

@@ -82,9 +82,9 @@ describe('FounderSettingsPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Abul Bashar Maruf')).toBeInTheDocument());
-    expect(screen.getByText('৳100,000.00')).toBeInTheDocument();
-    expect(screen.getByText('৳5,000.00')).toBeInTheDocument();
-    expect(screen.getByText('৳105,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,00,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 5,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,05,000.00')).toBeInTheDocument();
   });
 
   it('fetches the profile for the currently signed-in founder, not a hardcoded id', async () => {

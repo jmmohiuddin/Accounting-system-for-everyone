@@ -16,6 +16,9 @@ function entry(overrides: Partial<JournalEntryDto> = {}): JournalEntryDto {
     reason: 'Domain renewal',
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
     ...overrides,
   };
@@ -40,6 +43,35 @@ describe('JournalTable', () => {
       'href',
       '/journal/je-1',
     );
+  });
+
+  /**
+   * §7.3, and a correctness bug rather than a formatting preference. Entry
+   * dates arrive as UTC instants; `toLocaleDateString(undefined, …)` with no
+   * `timeZone` renders them in the machine's zone, so west of UTC an entry
+   * dated 1 April shows as 31 March. On a ledger that is the wrong period,
+   * not a cosmetic slip. `formatStatementDate` pins UTC, so this table and a
+   * financial statement can no longer disagree about a date.
+   */
+  it('renders the entry date in UTC, in the §7.3 table shape', () => {
+    renderWithProviders(
+      <JournalTable entries={[entry({ entryDate: '2026-04-01T00:30:00.000Z' })]} />,
+    );
+    expect(screen.getByText('1 Apr 2026')).toBeInTheDocument();
+  });
+
+  /**
+   * R-01: a financial table is never truncated with an ellipsis. A reader who
+   * cannot see the rest of a row has no way to know there is a rest.
+   */
+  it('never truncates the description', () => {
+    const reason =
+      'Annual domain renewal for nimikh.com plus the two-year certificate that came with it';
+    renderWithProviders(<JournalTable entries={[entry({ reason })]} />);
+
+    const cell = screen.getByText(reason);
+    expect(cell.className).not.toContain('truncate');
+    expect(cell).toHaveTextContent(reason);
   });
 
   it('clicking anywhere in the row navigates via the link (mouse convenience)', async () => {

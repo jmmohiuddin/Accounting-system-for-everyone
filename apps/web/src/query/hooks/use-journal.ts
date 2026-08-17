@@ -9,6 +9,7 @@ import type {
   RecordIncomeInput,
   RecordTransferInput,
   RecordVendorPaymentInput,
+  PostManualEntryInput,
 } from '@/api/endpoints/journal.js';
 import { queryKeys } from '../keys.js';
 
@@ -87,6 +88,13 @@ export function useRecordVendorPayment() {
 }
 export function useRecordClientPayment() {
   return usePostingMutation<RecordClientPaymentInput>(journalApi.recordClientPayment);
+}
+
+/** FR-40 — the manual, multi-line entry. Invalidates exactly the same set
+ * as every other posting mutation: this one can touch any account at all,
+ * so it is the last place to try to narrow it. */
+export function usePostManualEntry() {
+  return usePostingMutation<PostManualEntryInput>(journalApi.postManualEntry);
 }
 
 export function useReverseJournalEntry() {

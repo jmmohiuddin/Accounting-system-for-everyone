@@ -74,9 +74,9 @@ describe('BillDetailPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('BILL-2026-000001')).toBeInTheDocument());
-    // "৳1,000.00" appears for Subtotal, Total, and Outstanding — a bill
+    // "৳ 1,000.00" appears for Subtotal, Total, and Outstanding — a bill
     // never carries VAT, so total == subtotal here.
-    expect(screen.getAllByText('৳1,000.00').length).toBeGreaterThanOrEqual(3);
+    expect(screen.getAllByText('৳ 1,000.00').length).toBeGreaterThanOrEqual(3);
   });
 
   it('shows "No payments recorded yet" until one exists', async () => {

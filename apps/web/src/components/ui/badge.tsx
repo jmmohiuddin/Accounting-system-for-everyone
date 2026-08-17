@@ -16,7 +16,9 @@ const badgeVariants = cva(
       variant: {
         default: 'border-transparent bg-primary text-primary-foreground',
         secondary: 'border-transparent bg-secondary text-secondary-foreground',
-        destructive: 'border-transparent bg-destructive text-destructive-foreground',
+        // The FILL token, not the ink one — `--destructive` is now sized for
+        // reading ON the page, and near-white text on it would fail A-09.
+        destructive: 'border-transparent bg-destructive-surface text-destructive-foreground',
         success: 'border-transparent bg-emerald-600 text-white dark:bg-emerald-500',
         warning: 'border-transparent bg-amber-500 text-white dark:bg-amber-600',
         outline: 'text-foreground',

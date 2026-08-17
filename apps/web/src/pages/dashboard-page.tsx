@@ -2,6 +2,7 @@ import { Building2, Users } from 'lucide-react';
 import {
   useClientDueReport,
   useDashboard,
+  useNeedsAttention,
   useProfitAndLoss,
   useSubscriptions,
   useTimeline,
@@ -9,6 +10,7 @@ import {
 } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
+import { NeedsAttentionWidget } from '@/components/dashboard/needs-attention-widget.js';
 import { MoneySnapshotWidget } from '@/components/dashboard/money-snapshot-widget.js';
 import { FounderEquityWidget } from '@/components/dashboard/founder-equity-widget.js';
 import { RunwayWidget } from '@/components/dashboard/runway-widget.js';
@@ -16,7 +18,13 @@ import { RecentActivityWidget } from '@/components/dashboard/recent-activity-wid
 import { ThisMonthPnlWidget } from '@/components/dashboard/this-month-pnl-widget.js';
 import { RenewalsDueWidget } from '@/components/dashboard/renewals-due-widget.js';
 import { DueWidget } from '@/components/due-tracking/due-widget.js';
-import { firstOfCurrentMonthIso, todayIso } from '@/lib/current-month.js';
+import {
+  firstOfCurrentMonthIso,
+  firstOfPreviousMonthIso,
+  lastOfPreviousMonthIso,
+  previousMonthLabel,
+  todayIso,
+} from '@/lib/current-month.js';
 
 /**
  * Founder Home (Architecture §28) — the first real business screen.
@@ -37,15 +45,37 @@ import { firstOfCurrentMonthIso, todayIso } from '@/lib/current-month.js';
  */
 export function DashboardPage() {
   const dashboard = useDashboard();
+  // FR-176. Its own query, ahead of everything else on the page: the
+  // integrity check behind it runs every ledger invariant, and the money
+  // figures must not wait on that. It also fails on its own — a broken
+  // attention read must never take the founder's money snapshot with it.
+  const attention = useNeedsAttention();
   const timeline = useTimeline({ limit: 5 });
   const clientDue = useClientDueReport();
   const vendorDue = useVendorDueReport();
   const thisMonthPnl = useProfitAndLoss(firstOfCurrentMonthIso(), todayIso());
+  // FR-171: the same statement for the previous full month. A separate
+  // query on purpose — it loads and fails independently, so a slow
+  // comparative never delays this month's figures, and if it errors the
+  // widget simply renders without the comparison rather than the section
+  // disappearing.
+  const lastMonthPnl = useProfitAndLoss(firstOfPreviousMonthIso(), lastOfPreviousMonthIso());
   const subscriptions = useSubscriptions();
 
   return (
     <div className="space-y-8 p-6">
       <h1 className="text-2xl font-semibold text-foreground">Dashboard</h1>
+
+      {/* First on the page, because a founder who has to scroll to find out
+          their books do not add up has not been told. */}
+      <QueryBoundary
+        isLoading={attention.isLoading}
+        isError={attention.isError}
+        error={attention.error}
+        loadingFallback={<Skeleton className="h-24" />}
+      >
+        {attention.data && <NeedsAttentionWidget report={attention.data} />}
+      </QueryBoundary>
 
       <QueryBoundary
         isLoading={dashboard.isLoading}
@@ -105,7 +135,13 @@ export function DashboardPage() {
         isError={thisMonthPnl.isError}
         error={thisMonthPnl.error}
       >
-        {thisMonthPnl.data && <ThisMonthPnlWidget pnl={thisMonthPnl.data} />}
+        {thisMonthPnl.data && (
+          <ThisMonthPnlWidget
+            pnl={thisMonthPnl.data}
+            previousPnl={lastMonthPnl.data}
+            previousLabel={previousMonthLabel()}
+          />
+        )}
       </QueryBoundary>
 
       <QueryBoundary

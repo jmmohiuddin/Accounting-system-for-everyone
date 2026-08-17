@@ -74,7 +74,7 @@ describe('OfficeExpensesPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Internet')).toBeInTheDocument());
-    expect(screen.getByText('৳1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,500.00')).toBeInTheDocument();
     expect(screen.getByText('Maruf')).toBeInTheDocument();
   });
 

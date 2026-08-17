@@ -1,11 +1,92 @@
 import { useQuery } from '@tanstack/react-query';
+import type { TrialBalanceScopeDto } from '@nfos/shared';
 import { reportsApi } from '@/api';
+import type {
+  GeneralLedgerParams,
+  LedgerPeriodParams,
+  StatementPeriodParams,
+} from '@/api/endpoints/reports.js';
 import { queryKeys } from '../keys.js';
 
-export function useTrialBalance() {
+export function useTrialBalance(params: { asOf?: string; scope?: TrialBalanceScopeDto } = {}) {
   return useQuery({
-    queryKey: queryKeys.reports.trialBalance,
-    queryFn: () => reportsApi.getTrialBalance(),
+    queryKey: queryKeys.reports.trialBalance(params.asOf, params.scope),
+    queryFn: () => reportsApi.getTrialBalance(params),
+  });
+}
+
+export function useBalanceSheet(params: { asOf: string; comparativeAsOf?: string }) {
+  return useQuery({
+    queryKey: queryKeys.reports.balanceSheet(params.asOf, params.comparativeAsOf),
+    queryFn: () => reportsApi.getBalanceSheet(params),
+    enabled: Boolean(params.asOf),
+  });
+}
+
+export function useIncomeStatement(params: StatementPeriodParams) {
+  return useQuery({
+    queryKey: queryKeys.reports.incomeStatement({ ...params }),
+    queryFn: () => reportsApi.getIncomeStatement(params),
+    enabled: Boolean(params.startDate && params.endDate),
+  });
+}
+
+/**
+ * FR-156. Keyed on the period alone — the comparison has no basis of its own
+ * to vary by, so folding a basis into the key would create cache entries that
+ * can never differ.
+ */
+export function useBasisComparison(params: Omit<StatementPeriodParams, 'basis'>) {
+  return useQuery({
+    queryKey: ['reports', 'basis-comparison', params] as const,
+    queryFn: () => reportsApi.getBasisComparison(params),
+    enabled: Boolean(params.startDate && params.endDate),
+  });
+}
+
+export function useRetainedEarnings(params: StatementPeriodParams) {
+  return useQuery({
+    queryKey: queryKeys.reports.retainedEarnings({ ...params }),
+    queryFn: () => reportsApi.getRetainedEarnings(params),
+    enabled: Boolean(params.startDate && params.endDate),
+  });
+}
+
+export function useFinancialStatements(
+  params: StatementPeriodParams & {
+    balanceSheetAsOf?: string;
+    comparativeBalanceSheetAsOf?: string;
+  },
+) {
+  return useQuery({
+    queryKey: queryKeys.reports.financialStatements({ ...params }),
+    queryFn: () => reportsApi.getFinancialStatements(params),
+    enabled: Boolean(params.startDate && params.endDate),
+  });
+}
+
+/**
+ * FR-50 — one account's ledger for a period.
+ *
+ * `enabled` on all three inputs, not just the id: a ledger with no period
+ * has no opening balance, so a request with half a period would be a
+ * guaranteed 400 fired on every render while a date picker is being typed
+ * into.
+ */
+export function useAccountLedger(accountId: string | undefined, params: LedgerPeriodParams) {
+  return useQuery({
+    queryKey: queryKeys.reports.accountLedger(accountId ?? '', { ...params }),
+    queryFn: () => reportsApi.getAccountLedger(accountId!, params),
+    enabled: Boolean(accountId && params.startDate && params.endDate),
+  });
+}
+
+/** FR-52 — every account's ledger for a period. */
+export function useGeneralLedger(params: GeneralLedgerParams) {
+  return useQuery({
+    queryKey: queryKeys.reports.generalLedger({ ...params }),
+    queryFn: () => reportsApi.getGeneralLedger(params),
+    enabled: Boolean(params.startDate && params.endDate),
   });
 }
 

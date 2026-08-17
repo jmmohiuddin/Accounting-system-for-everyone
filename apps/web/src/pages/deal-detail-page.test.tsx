@@ -124,7 +124,13 @@ describe('DealDetailPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('INV-2026-000001')).toBeInTheDocument());
-    expect(screen.getByText('50%')).toBeInTheDocument();
+    // N-06: percentages carry one decimal, always. This assertion used to
+    // read `'50%'` and was pinning the violation it was meant to guard —
+    // the page rendered `paymentPercentage.toFixed(0)`, so a deal whose
+    // invoices were 50% and 33.3% paid printed one of them without its
+    // decimal and the column stopped aligning. The figure is unchanged;
+    // only its typesetting is.
+    expect(screen.getByText('50.0%')).toBeInTheDocument();
   });
 
   it('does not offer New Invoice or Mark Completed for a cancelled deal', async () => {

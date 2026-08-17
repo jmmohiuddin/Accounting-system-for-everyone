@@ -72,6 +72,15 @@ const EXPENSE_CATEGORY: AccountSummaryDto = {
   equitySubtype: null,
   founderId: null,
   archivedAt: null,
+  systemRole: null,
+  liquidityClass: null,
+  incomeStatementClass: null,
+  cashFlowClass: null,
+  parentAccountId: null,
+  isContra: false,
+  contraOfAccountId: null,
+  isSystem: false,
+  normalBalance: 'DEBIT',
 };
 
 function renderPage() {

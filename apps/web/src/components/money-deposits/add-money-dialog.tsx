@@ -36,9 +36,40 @@ function autoGrow(event: FormEvent<HTMLTextAreaElement>) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
+/** Every field this form collects, all optional — the shape a caller hands
+ * in to pre-fill it. Proof is absent on purpose: a `File` cannot be carried
+ * over from an earlier deposit, and last month's slip does not evidence
+ * this month's. */
+export interface MoneyDepositInitialValues {
+  amount?: string;
+  moneyAccountId?: string;
+  reason?: MoneyDepositReason;
+  relatedFounderId?: string;
+  note?: string;
+}
+
 export interface AddMoneyDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Handed the posted entry's id so the caller can show the founder what
+   * it did, in plain language (FR-32). Optional: without it this dialog
+   * falls back to the toast it always showed.
+   */
+  onPosted?: (journalEntryId: string) => void;
+  /**
+   * Pre-fills the form (FR-35, "repeat a recent action").
+   *
+   * Read once, when this dialog mounts — a caller that needs to pre-fill
+   * with something different mounts it under a different `key`. Syncing the
+   * prop into state on every change would let a background refetch
+   * overwrite what the founder has already typed into an open form.
+   *
+   * Pre-filling never submits. The founder still presses Add Money, because
+   * a recorded entry is permanent and a mis-tapped repeat would need a
+   * correction that both entries then carry forever.
+   */
+  initialValues?: MoneyDepositInitialValues;
 }
 
 /** "Add Money to an Account" (founder direction 2026-08-12) — the reason
@@ -46,12 +77,19 @@ export interface AddMoneyDialogProps {
  * account this credits); nobody has to know or choose one directly. Posts
  * through the existing Journal/Transaction Engine, same discipline as
  * Office Expense. */
-export function AddMoneyDialog({ open, onOpenChange }: AddMoneyDialogProps) {
-  const [amount, setAmount] = useState('');
-  const [moneyAccountId, setMoneyAccountId] = useState('');
-  const [reason, setReason] = useState<MoneyDepositReason>('OWNER_CAPITAL');
-  const [relatedFounderId, setRelatedFounderId] = useState('');
-  const [note, setNote] = useState('');
+export function AddMoneyDialog({
+  open,
+  onOpenChange,
+  onPosted,
+  initialValues,
+}: AddMoneyDialogProps) {
+  const [amount, setAmount] = useState(initialValues?.amount ?? '');
+  const [moneyAccountId, setMoneyAccountId] = useState(initialValues?.moneyAccountId ?? '');
+  const [reason, setReason] = useState<MoneyDepositReason>(
+    initialValues?.reason ?? 'OWNER_CAPITAL',
+  );
+  const [relatedFounderId, setRelatedFounderId] = useState(initialValues?.relatedFounderId ?? '');
+  const [note, setNote] = useState(initialValues?.note ?? '');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const mutation = useCreateMoneyDeposit();
   const uploadMutation = useUploadDocument();
@@ -59,12 +97,15 @@ export function AddMoneyDialog({ open, onOpenChange }: AddMoneyDialogProps) {
 
   const needsFounder = reason === 'OWNER_CAPITAL' || reason === 'FOUNDER_LOAN';
 
+  /** Back to where the form started, which is `initialValues` when there
+   * were any — clearing to blank after a repeat would throw away the very
+   * thing the caller opened this dialog to provide. */
   function reset() {
-    setAmount('');
-    setMoneyAccountId('');
-    setReason('OWNER_CAPITAL');
-    setRelatedFounderId('');
-    setNote('');
+    setAmount(initialValues?.amount ?? '');
+    setMoneyAccountId(initialValues?.moneyAccountId ?? '');
+    setReason(initialValues?.reason ?? 'OWNER_CAPITAL');
+    setRelatedFounderId(initialValues?.relatedFounderId ?? '');
+    setNote(initialValues?.note ?? '');
     setProofFile(null);
     mutation.reset();
   }
@@ -81,7 +122,11 @@ export function AddMoneyDialog({ open, onOpenChange }: AddMoneyDialogProps) {
       },
       {
         onSuccess: (deposit) => {
-          notify.notifySuccess('Money added', 'Posted to the ledger.');
+          if (onPosted) {
+            onPosted(deposit.journalEntryId);
+          } else {
+            notify.notifySuccess('Money added', 'It is saved.');
+          }
           // The deposit itself is already safely recorded at this point —
           // proof is supplementary, so a failed upload here must never
           // look like the deposit itself failed.
@@ -121,7 +166,10 @@ export function AddMoneyDialog({ open, onOpenChange }: AddMoneyDialogProps) {
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Add Money</DialogTitle>
-            <DialogDescription>Posts a real journal entry immediately.</DialogDescription>
+            <DialogDescription>
+              Saved the moment you record it, and the money goes into the Money Location you pick
+              below.
+            </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
             <div className="space-y-1.5">

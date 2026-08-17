@@ -28,33 +28,76 @@ function autoGrow(event: FormEvent<HTMLTextAreaElement>) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
+/** Every field this form collects, all optional — the shape a caller
+ * hands in to pre-fill it. Proof is absent on purpose: a `File` cannot be
+ * carried over from an earlier expense, and the receipt for last month's
+ * bill is not evidence for this month's. */
+export interface OfficeExpenseInitialValues {
+  category?: string;
+  description?: string;
+  amount?: string;
+  moneyAccountId?: string;
+  responsiblePerson?: string;
+  note?: string;
+}
+
 export interface CreateOfficeExpenseDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Handed the posted entry's id so the caller can show the founder what
+   * it did, in plain language (FR-32). Optional: without it this dialog
+   * falls back to the toast it always showed.
+   */
+  onPosted?: (journalEntryId: string) => void;
+  /**
+   * Pre-fills the form (FR-35, "repeat a recent action").
+   *
+   * Read once, when this dialog mounts — a caller that needs to pre-fill
+   * with something different mounts it under a different `key`. That is
+   * deliberate: syncing an `initialValues` prop into state on every change
+   * would let a background refetch overwrite what the founder has already
+   * typed into a form that is open in front of them.
+   *
+   * Pre-filling never submits. The founder still presses Record, because a
+   * recorded entry is permanent and a mis-tapped repeat would need a
+   * correction that both entries then carry forever.
+   */
+  initialValues?: OfficeExpenseInitialValues;
 }
 
 /** Posts through the existing Journal/Transaction Engine to one fixed GL
  * account, 6900 Office Expenses (founder decision 2026-08-09) — this form
  * only ever collects the register's own metadata. */
-export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeExpenseDialogProps) {
-  const [category, setCategory] = useState('');
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [moneyAccountId, setMoneyAccountId] = useState('');
-  const [responsiblePerson, setResponsiblePerson] = useState('');
-  const [note, setNote] = useState('');
+export function CreateOfficeExpenseDialog({
+  open,
+  onOpenChange,
+  onPosted,
+  initialValues,
+}: CreateOfficeExpenseDialogProps) {
+  const [category, setCategory] = useState(initialValues?.category ?? '');
+  const [description, setDescription] = useState(initialValues?.description ?? '');
+  const [amount, setAmount] = useState(initialValues?.amount ?? '');
+  const [moneyAccountId, setMoneyAccountId] = useState(initialValues?.moneyAccountId ?? '');
+  const [responsiblePerson, setResponsiblePerson] = useState(
+    initialValues?.responsiblePerson ?? '',
+  );
+  const [note, setNote] = useState(initialValues?.note ?? '');
   const [proofFile, setProofFile] = useState<File | null>(null);
   const mutation = useCreateOfficeExpense();
   const uploadMutation = useUploadDocument();
   const notify = useNotify();
 
+  /** Back to where the form started, which is `initialValues` when there
+   * were any — clearing to blank after a repeat would throw away the very
+   * thing the caller opened this dialog to provide. */
   function reset() {
-    setCategory('');
-    setDescription('');
-    setAmount('');
-    setMoneyAccountId('');
-    setResponsiblePerson('');
-    setNote('');
+    setCategory(initialValues?.category ?? '');
+    setDescription(initialValues?.description ?? '');
+    setAmount(initialValues?.amount ?? '');
+    setMoneyAccountId(initialValues?.moneyAccountId ?? '');
+    setResponsiblePerson(initialValues?.responsiblePerson ?? '');
+    setNote(initialValues?.note ?? '');
     setProofFile(null);
     mutation.reset();
   }
@@ -72,7 +115,11 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
       },
       {
         onSuccess: (expense) => {
-          notify.notifySuccess('Office expense recorded', 'Posted to the ledger.');
+          if (onPosted) {
+            onPosted(expense.journalEntryId);
+          } else {
+            notify.notifySuccess('Office expense recorded', 'It is saved.');
+          }
           // The expense itself is already safely recorded at this point —
           // proof is supplementary, so a failed upload here must never
           // look like the expense itself failed.
@@ -113,7 +160,8 @@ export function CreateOfficeExpenseDialog({ open, onOpenChange }: CreateOfficeEx
           <DialogHeader>
             <DialogTitle>New Office Expense</DialogTitle>
             <DialogDescription>
-              Posts a real journal entry immediately (6900 Office Expenses).
+              Saved the moment you record it, and the money comes out of the Money Location you pick
+              below.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

@@ -119,6 +119,36 @@ export function recordClientPayment(input: RecordClientPaymentInput): Promise<Jo
   return request<JournalEntryDto>('/journal/client-payment', { method: 'POST', body: input });
 }
 
+/**
+ * FR-40 — the manual, multi-line entry. Unlike every input above, the
+ * server does not know the shape of this one: the lines are whatever the
+ * accountant wrote, and every rule about them (balance, minimum lines, the
+ * money floor, the equity allow-list, owner and money-location attribution,
+ * the period lock) is decided there and reported back as a sentence. This
+ * client sends the fields and renders the answer.
+ *
+ * `reason` is required, not optional: the entry posts as a formal
+ * adjustment and has no other field that records what it was for.
+ */
+export interface ManualEntryLineInput {
+  accountId: string;
+  /** At most one of these — the server refuses a line carrying both. */
+  debit?: string;
+  credit?: string;
+  moneyAccountId?: string;
+  founderId?: string;
+}
+
+export interface PostManualEntryInput {
+  entryDate?: string;
+  reason: string;
+  lines: ManualEntryLineInput[];
+}
+
+export function postManualEntry(input: PostManualEntryInput): Promise<JournalEntryDto> {
+  return request<JournalEntryDto>('/journal/manual-entry', { method: 'POST', body: input });
+}
+
 export function reverseJournalEntry(id: string, reason?: string): Promise<ReversalResultDto> {
   return request<ReversalResultDto>(`/journal/${id}/reverse`, {
     method: 'POST',

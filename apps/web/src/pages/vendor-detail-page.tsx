@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Archive, FileText, Plus } from 'lucide-react';
-import { useArchiveVendor, useBills, useVendor } from '@/query';
+import { ArrowLeft, Archive, FileText, Plus, ScrollText } from 'lucide-react';
+import { useArchiveVendor, useBills, useVendor, useVendorDueReport } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { Button } from '@/components/ui/button.js';
@@ -15,7 +15,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { formatMoney } from '@/lib/format-money.js';
+import { formatMoney, formatMoneyPlain, NOT_MEANINGFUL } from '@/lib/format-money.js';
+import { formatStatementDate } from '@/components/statements/statement-format.js';
+import { StatCard } from '@/components/stat-card.js';
 import { CreateBillDialog } from '@/components/vendors/create-bill-dialog.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { DocumentList } from '@/components/documents/document-list.js';
@@ -52,6 +54,16 @@ export function VendorDetailPage() {
 
   const hasAnyBills = (bills.data?.length ?? 0) > 0;
 
+  /** A6: read, never summed here. `GET /vendor-due` totals each vendor's
+   * outstanding bills server-side in `Prisma.Decimal`; adding the bill
+   * rows up in the browser would put a float total beside the exact
+   * strings it was built from. `undefined` renders "not meaningful"
+   * rather than a zero that would claim nothing is owed (N-07). */
+  const vendorDue = useVendorDueReport();
+  const totalOutstanding = vendorDue.data?.vendors.find(
+    (row) => row.vendor.id === vendor?.id,
+  )?.totalDue;
+
   return (
     <div className="space-y-6 p-6">
       <Button asChild variant="ghost" size="sm" className="-ml-2">
@@ -77,6 +89,14 @@ export function VendorDetailPage() {
                 </p>
               </div>
               <div className="flex items-center gap-2">
+                {/* FR-84 — the document you check a supplier's own
+                    statement against. */}
+                <Button asChild size="sm" variant="outline">
+                  <Link to={`/vendors/${vendor.id}/statement`}>
+                    <ScrollText className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Statement
+                  </Link>
+                </Button>
                 <Button size="sm" onClick={() => setCreateBillOpen(true)}>
                   <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   New Bill
@@ -94,6 +114,16 @@ export function VendorDetailPage() {
               </div>
             </div>
 
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+              <StatCard
+                label="Outstanding"
+                value={
+                  totalOutstanding === undefined ? NOT_MEANINGFUL : formatMoney(totalOutstanding)
+                }
+              />
+              <StatCard label="Bills" value={String(bills.data?.length ?? 0)} />
+            </div>
+
             <QueryBoundary isLoading={bills.isLoading} isError={bills.isError} error={bills.error}>
               {!hasAnyBills && (
                 <EmptyState
@@ -105,14 +135,20 @@ export function VendorDetailPage() {
                 />
               )}
               {hasAnyBills && bills.data && (
-                <Table>
+                <Table
+                  frozenFirstColumn
+                  caption={`Every bill from ${vendor.name}, and what is still owed on each.`}
+                >
                   <TableHeader>
                     <TableRow>
                       <TableHead>Bill</TableHead>
                       <TableHead>Reference</TableHead>
                       <TableHead>Due</TableHead>
-                      <TableHead>Total</TableHead>
-                      <TableHead>Outstanding</TableHead>
+                      {/* N-01/N-02: money right-aligned with tabular
+                          figures, and N-05 puts the currency in the header
+                          so the rows below can drop the symbol. */}
+                      <TableHead numeric>Total (৳)</TableHead>
+                      <TableHead numeric>Outstanding (৳)</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -128,10 +164,10 @@ export function VendorDetailPage() {
                           {bill.vendorReferenceNumber ?? '—'}
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {new Date(bill.dueDate).toLocaleDateString()}
+                          {formatStatementDate(bill.dueDate)}
                         </TableCell>
-                        <TableCell>{formatMoney(bill.totalAmount)}</TableCell>
-                        <TableCell>{formatMoney(bill.outstandingAmount)}</TableCell>
+                        <TableCell numeric>{formatMoneyPlain(bill.totalAmount)}</TableCell>
+                        <TableCell numeric>{formatMoneyPlain(bill.outstandingAmount)}</TableCell>
                         <TableCell>
                           <DueStatusBadge status={bill.status} overdue={bill.overdue} />
                         </TableCell>

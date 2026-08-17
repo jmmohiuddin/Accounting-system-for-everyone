@@ -21,7 +21,7 @@ describe('MoneyAccountTable', () => {
     expect(screen.getByText('Main Bank')).toBeInTheDocument();
     expect(screen.getByText('Bank')).toBeInTheDocument();
     expect(screen.getByText('Active')).toBeInTheDocument();
-    expect(screen.getByText('৳150,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,50,000.00')).toBeInTheDocument();
   });
 
   it('shows the Archived status badge for an archived account', () => {

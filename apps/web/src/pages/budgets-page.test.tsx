@@ -57,6 +57,15 @@ function expenseAccount(): AccountSummaryDto {
     equitySubtype: null,
     founderId: null,
     archivedAt: null,
+    systemRole: null,
+    liquidityClass: null,
+    incomeStatementClass: null,
+    cashFlowClass: null,
+    parentAccountId: null,
+    isContra: false,
+    contraOfAccountId: null,
+    isSystem: false,
+    normalBalance: 'DEBIT',
   };
 }
 
@@ -86,9 +95,9 @@ describe('BudgetsPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Office Supplies')).toBeInTheDocument());
-    expect(screen.getByText('৳1,000.00')).toBeInTheDocument();
-    expect(screen.getByText('৳450.00')).toBeInTheDocument();
-    expect(screen.getByText('৳550.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 450.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 550.00')).toBeInTheDocument();
     expect(screen.getByText('On track')).toBeInTheDocument();
   });
 
@@ -110,7 +119,10 @@ describe('BudgetsPage', () => {
 
     await waitFor(() => expect(screen.getByText('No budgets for this month')).toBeInTheDocument());
     await user.click(screen.getAllByRole('button', { name: 'New Budget' })[0]!);
-    await waitFor(() => expect(screen.getByText('Office Supplies (6100)')).toBeInTheDocument());
+    // The account's own name with no code beside it: this dialog renders in
+    // the default (Simple) mode, where an account code is a Tier 1 term
+    // (V-01), and `AccountSelect` now gates the code on the mode.
+    await waitFor(() => expect(screen.getAllByText('Office Supplies').length).toBeGreaterThan(0));
 
     await user.selectOptions(screen.getByLabelText('Category'), '6100');
     await user.type(screen.getByLabelText('Budget amount'), '1000.00');

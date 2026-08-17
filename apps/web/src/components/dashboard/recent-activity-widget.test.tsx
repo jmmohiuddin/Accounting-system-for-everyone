@@ -27,7 +27,7 @@ describe('RecentActivityWidget', () => {
   it('renders each entry with a signed, formatted amount', () => {
     renderWithRouter(<RecentActivityWidget entries={[entry()]} />);
     expect(screen.getByText('Client payment received')).toBeInTheDocument();
-    expect(screen.getByText('+৳80,000.00')).toBeInTheDocument();
+    expect(screen.getByText('+৳ 80,000.00')).toBeInTheDocument();
   });
 
   it('renders a negative entry with a minus sign, not a double sign', () => {
@@ -36,7 +36,7 @@ describe('RecentActivityWidget', () => {
         entries={[entry({ description: 'Domain registration', amount: '-1500.00' })]}
       />,
     );
-    expect(screen.getByText('-৳1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('-৳ 1,500.00')).toBeInTheDocument();
   });
 
   it('renders an em dash for entries with no headline amount', () => {

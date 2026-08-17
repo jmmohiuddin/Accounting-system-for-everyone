@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge.js';
 import { Alert, AlertDescription } from '@/components/ui/alert.js';
 import { EmptyState } from '@/components/empty-state.js';
 import { formatMoney } from '@/lib/format-money.js';
+import { useTerm } from '@/mode';
 
 /**
  * Bank Reconciliation Engine landing page (Architecture §12): pick a
@@ -22,15 +23,19 @@ import { formatMoney } from '@/lib/format-money.js';
  * what statement."
  */
 export function ReconciliationPage() {
+  const { t, mode } = useTerm();
   const [moneyAccountId, setMoneyAccountId] = useState('');
 
   return (
     <div className="space-y-6 p-6">
       <div>
-        <h1 className="text-2xl font-semibold text-foreground">Bank Reconciliation</h1>
+        {/* §13.2: "Bank matching" / "Reconciliation" — same page, same
+            route (M-05), same statement import. */}
+        <h1 className="text-2xl font-semibold text-foreground">{t('reconciliation')}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Import a statement, match it against the ledger, resolve anything that doesn&apos;t match
-          automatically.
+          {mode === 'SIMPLE'
+            ? "Import a bank statement, match it against what you recorded, and settle anything that doesn't line up."
+            : "Import a statement, match it against the ledger, resolve anything that doesn't match automatically."}
         </p>
       </div>
 

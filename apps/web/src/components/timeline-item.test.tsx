@@ -8,13 +8,13 @@ describe('TimelineItem', () => {
       <TimelineItem
         date="25 Jan"
         description="Client Payment received"
-        amount="৳80,000"
+        amount="৳ 80,000.00"
         direction="in"
         moneyLocation="Primary Bank"
       />,
     );
     expect(screen.getByText('Client Payment received')).toBeInTheDocument();
     expect(screen.getByText('25 Jan · Primary Bank')).toBeInTheDocument();
-    expect(screen.getByText('৳80,000')).toBeInTheDocument();
+    expect(screen.getByText('৳ 80,000.00')).toBeInTheDocument();
   });
 });

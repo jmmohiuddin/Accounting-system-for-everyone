@@ -34,6 +34,9 @@ function postedEntry(): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
 }
@@ -65,7 +68,7 @@ describe('TransferForm', () => {
     await user.selectOptions(screen.getByLabelText('From'), 'ma1');
     await user.selectOptions(screen.getByLabelText('To'), 'ma2');
     await user.type(screen.getByLabelText('Amount'), '300');
-    await user.click(screen.getByRole('button', { name: 'Post entry' }));
+    await user.click(screen.getByRole('button', { name: 'Record this' }));
 
     await waitFor(() => expect(onPosted).toHaveBeenCalled());
     expect(recordTransferMock.mock.calls[0]?.[0]).toEqual({

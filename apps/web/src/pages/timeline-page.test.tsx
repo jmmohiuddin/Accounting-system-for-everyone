@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { JournalEntryDto, PaginatedResponseDto, TimelineEntryDto } from '@nfos/shared';
 import { TimelinePage } from './timeline-page.js';
+import { ModeProvider } from '@/mode';
 
 const {
   getTimelineMock,
@@ -51,16 +52,23 @@ function page(
   return { items, nextCursor };
 }
 
+/** Rendered in Accounting mode: this suite was written against the
+ * Accounting-mode wording, and Document 8 M-05 keeps both modes on the same
+ * route, so the mode is the only thing that has to be stated. Simple-mode
+ * vocabulary for this screen is covered by
+ * `src/mode/simple-mode-vocabulary.test.tsx`. */
 function renderPage(initialEntries: string[] = ['/timeline']) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={initialEntries}>
-        <Routes>
-          <Route path="/timeline" element={<TimelinePage />} />
-          <Route path="/journal/:id" element={<div>Journal Detail Page</div>} />
-        </Routes>
-      </MemoryRouter>
+      <ModeProvider initialMode="ACCOUNTING">
+        <MemoryRouter initialEntries={initialEntries}>
+          <Routes>
+            <Route path="/timeline" element={<TimelinePage />} />
+            <Route path="/journal/:id" element={<div>Journal Detail Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ModeProvider>
     </QueryClientProvider>,
   );
 }
@@ -142,7 +150,15 @@ describe('TimelinePage', () => {
     await waitFor(() => expect(screen.getByText('Expense paid')).toBeInTheDocument());
     await user.click(screen.getByText('Expense paid'));
 
-    expect(screen.getByRole('link', { name: 'View full Journal entry' })).toBeInTheDocument();
+    // Asserted by DESTINATION, not by label: this test is about the dialog
+    // opening for the right entry. The link's wording differs by mode
+    // ("See what we recorded" / "View full journal entry") and the mode
+    // suite owns that distinction — duplicating it here would make an
+    // unrelated test fail whenever the copy is tuned.
+    expect(screen.getByRole('link', { name: /recorded|journal entry/i })).toHaveAttribute(
+      'href',
+      '/journal/e1',
+    );
   });
 
   it('reference search navigates straight to the Journal detail page', async () => {
@@ -158,7 +174,10 @@ describe('TimelinePage', () => {
       createdByFounderId: 'f1',
       reason: null,
       reversalOfEntryId: null,
+      reversedByEntryId: null,
       sourceEntryId: null,
+      sourceType: null,
+      sourceId: null,
       lines: [],
     };
     getJournalEntryByReferenceMock.mockResolvedValue(resolved);

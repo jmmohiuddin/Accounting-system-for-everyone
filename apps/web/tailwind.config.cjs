@@ -9,8 +9,34 @@ module.exports = {
       screens: { '2xl': '1400px' },
     },
     extend: {
+      // System font stack, no webfont (Document 8 §4) — this is a working
+      // tool opened daily, not a marketing site, and a webfont buys nothing
+      // that justifies the load or the flash of unstyled text.
+      //
+      // `Noto Sans Bengali` is appended because the default stack does not
+      // cover Bengali script. Decision DD-05 is English at launch WITH the
+      // layout built for Bengali from the start: retrofitting a script is
+      // expensive and leaving room for one is nearly free. It sits after the
+      // Latin faces so it is only reached for glyphs they do not have.
+      fontFamily: {
+        sans: [
+          'ui-sans-serif',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'Roboto',
+          'Helvetica Neue',
+          'Arial',
+          'Noto Sans Bengali',
+          'sans-serif',
+        ],
+        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Consolas', 'monospace'],
+      },
       colors: {
         border: 'hsl(var(--border))',
+        // A-09-compliant control boundary — see index.css for the measured
+        // ratios and for when to use this rather than `border`.
+        'border-strong': 'hsl(var(--border-strong))',
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         background: 'hsl(var(--background))',
@@ -24,8 +50,14 @@ module.exports = {
           foreground: 'hsl(var(--secondary-foreground))',
         },
         destructive: {
+          // The INK — `text-destructive`, `border-destructive`. Readable on
+          // the page in both themes (A-09 >= 4.5:1).
           DEFAULT: 'hsl(var(--destructive))',
           foreground: 'hsl(var(--destructive-foreground))',
+          // The FILL — `bg-destructive-surface`, always paired with
+          // `text-destructive-foreground`. Never use the ink as a fill: see
+          // index.css for why one token provably cannot do both jobs.
+          surface: 'hsl(var(--destructive-surface))',
         },
         muted: {
           DEFAULT: 'hsl(var(--muted))',

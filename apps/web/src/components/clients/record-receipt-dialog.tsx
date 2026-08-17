@@ -24,6 +24,12 @@ export interface RecordReceiptDialogProps {
   outstandingAmount: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Handed the posted entry's id so the caller can show the founder what
+   * it did, in plain language (FR-32). Optional: without it this dialog
+   * falls back to the toast it always showed.
+   */
+  onPosted?: (journalEntryId: string) => void;
 }
 
 /** Atomic on the backend (founder decision 2026-07-23): this one action
@@ -34,6 +40,7 @@ export function RecordReceiptDialog({
   outstandingAmount,
   open,
   onOpenChange,
+  onPosted,
 }: RecordReceiptDialogProps) {
   const [amount, setAmount] = useState('');
   const [moneyAccountId, setMoneyAccountId] = useState('');
@@ -59,7 +66,11 @@ export function RecordReceiptDialog({
       { amount, moneyAccountId, method: method || undefined, note: note || undefined },
       {
         onSuccess: (receipt) => {
-          notify.notifySuccess('Receipt recorded', 'Posted to the ledger.');
+          if (onPosted) {
+            onPosted(receipt.journalEntryId);
+          } else {
+            notify.notifySuccess('Receipt recorded', 'It is saved.');
+          }
           // The receipt itself is already safely recorded at this point —
           // proof is supplementary, so a failed upload here must never
           // look like the receipt itself failed.
@@ -100,7 +111,8 @@ export function RecordReceiptDialog({
           <DialogHeader>
             <DialogTitle>Record a Receipt</DialogTitle>
             <DialogDescription>
-              Outstanding balance: {outstandingAmount}. Posts a real journal entry immediately.
+              Still unpaid: {outstandingAmount}. Saved the moment you record it, and the money lands
+              in the Money Location you pick below.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

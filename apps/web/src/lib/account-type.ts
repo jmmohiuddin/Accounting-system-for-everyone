@@ -7,17 +7,9 @@ export const ACCOUNT_TYPE_LABEL: Record<AccountType, string> = {
   EQUITY: 'Equity',
   REVENUE: 'Revenue',
   EXPENSE: 'Expense',
-  OTHER: 'Other',
 };
 
-export const ACCOUNT_TYPES: AccountType[] = [
-  'ASSET',
-  'LIABILITY',
-  'EQUITY',
-  'REVENUE',
-  'EXPENSE',
-  'OTHER',
-];
+export const ACCOUNT_TYPES: AccountType[] = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'];
 
 const ACCOUNT_TYPE_BADGE_VARIANT: Record<AccountType, NonNullable<BadgeProps['variant']>> = {
   ASSET: 'outline',
@@ -25,7 +17,6 @@ const ACCOUNT_TYPE_BADGE_VARIANT: Record<AccountType, NonNullable<BadgeProps['va
   EQUITY: 'secondary',
   REVENUE: 'success',
   EXPENSE: 'secondary',
-  OTHER: 'outline',
 };
 
 export function accountTypeBadgeVariant(type: AccountType): NonNullable<BadgeProps['variant']> {

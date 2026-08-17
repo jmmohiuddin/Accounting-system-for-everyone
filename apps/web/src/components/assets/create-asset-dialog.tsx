@@ -83,8 +83,9 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
           <DialogHeader>
             <DialogTitle>Acquire an Asset</DialogTitle>
             <DialogDescription>
-              Posts a real journal entry immediately (Dr Fixed Assets / Cr the Money Location below)
-              — the same as buying anything else, but this stays owned, not spent.
+              Saved the moment you record it, and the money comes out of the Money Location you pick
+              below — the same as buying anything else, except the business keeps this rather than
+              spending it.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

@@ -97,7 +97,7 @@ export function CreateSubscriptionDialog({ open, onOpenChange }: CreateSubscript
           <DialogHeader>
             <DialogTitle>Register a Subscription</DialogTitle>
             <DialogDescription>
-              Metadata only — nothing posts to the ledger until the first Mark as Renewed.
+              Saved as a reminder only — no money is counted until you mark it renewed.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

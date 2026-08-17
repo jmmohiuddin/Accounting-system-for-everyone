@@ -36,7 +36,7 @@ describe('DueWidget', () => {
     renderWidget(report());
     expect(screen.getByText('Client Due')).toBeInTheDocument();
     expect(screen.getByText('Total Client Due')).toBeInTheDocument();
-    expect(screen.getAllByText('৳450.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('৳ 450.00').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Overdue')).toBeInTheDocument();
   });
 

@@ -198,8 +198,8 @@ export function AssetDetailPage() {
             }}
             title="Archive this asset?"
             description={
-              `${asset.name} will no longer appear in the active register, but its ledger ` +
-              'history stays exactly as it is, permanently.' +
+              `${asset.name} will no longer appear in the active register, but everything ` +
+              'recorded about it stays exactly as it is, permanently.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

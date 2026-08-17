@@ -19,6 +19,7 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { moneyDepositReasonLabel } from '@/lib/money-deposit-reason.js';
 import { AddMoneyDialog } from '@/components/money-deposits/add-money-dialog.js';
+import { EntryConfirmationDialog } from '@/components/journal/entry-confirmation-dialog.js';
 import { DocumentList } from '@/components/documents/document-list.js';
 
 function MoneyDepositsSkeleton() {
@@ -44,6 +45,9 @@ export function MoneyDepositsPage() {
   const { data, isLoading, isError, error } = useMoneyDeposits();
   const { data: founders } = useFounders();
   const [createOpen, setCreateOpen] = useState(false);
+  /** The entry a just-completed action posted, while its plain-language
+   * confirmation is on screen. Null means nothing to confirm. */
+  const [confirmingEntryId, setConfirmingEntryId] = useState<string | null>(null);
   const [documentsTarget, setDocumentsTarget] = useState<MoneyDepositDto | null>(null);
   const hasAnyDeposits = (data?.length ?? 0) > 0;
 
@@ -59,7 +63,8 @@ export function MoneyDepositsPage() {
           <h1 className="text-2xl font-semibold text-foreground">Money Added</h1>
           <p className="text-sm text-muted-foreground">
             Money coming into an account from anywhere other than an invoice payment — owner money,
-            a loan, or other income. Every entry posts a real journal entry.
+            a loan, or other income. Everything you record here goes into a Money Location straight
+            away.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>
@@ -128,7 +133,17 @@ export function MoneyDepositsPage() {
         )}
       </QueryBoundary>
 
-      <AddMoneyDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <AddMoneyDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onPosted={setConfirmingEntryId}
+      />
+
+      {/* What adding that money actually did (FR-32). */}
+      <EntryConfirmationDialog
+        entryId={confirmingEntryId}
+        onClose={() => setConfirmingEntryId(null)}
+      />
 
       <Dialog
         open={documentsTarget !== null}

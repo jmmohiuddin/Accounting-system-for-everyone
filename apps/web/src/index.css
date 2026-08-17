@@ -42,11 +42,57 @@
     --accent: 30 18% 93%;
     --accent-foreground: 0 0% 4%;
 
-    --destructive: 0 84% 60%;
+    /* --destructive is the INK: error text (F-04/§11.2), a failed integrity
+       check (C-03), the edge of a field that failed validation. It is NOT
+       the fill behind a Delete button — see --destructive-surface below.
+
+       Measured against --background / --card: 6.07:1 and 6.33:1, so it
+       clears A-09's 4.5:1 for text. The previous 0 84% 60% measured
+       3.55:1 — a failing value on the one string in the product whose whole
+       job is to be read. */
+    --destructive: 0 72% 42%;
     --destructive-foreground: 0 0% 98%;
 
+    /* Why this token exists — the same story as --border-strong below.
+
+       One token was serving two jobs that pull in opposite directions, so
+       one of them always failed. Error INK has to be readable ON the page
+       background; an error FILL has to be dark enough for near-white text to
+       sit on it. In dark mode the two requirements are provably disjoint:
+       readable-as-text needs relative luminance >= 0.186, while
+       white-text-on-it needs <= 0.172. No single value satisfies both, which
+       is why --destructive measured 2.00:1 as dark-mode error text while
+       looking perfectly fine as a button.
+
+       --destructive-surface is that fill, identical in both themes (as the
+       brand accent is), and it clears every constraint at once:
+       --destructive-foreground on it 5.06:1 (>= 4.5), and the fill's own
+       edge 4.96:1 on light --background, 3.74:1 on dark --background,
+       5.18:1 / 3.55:1 on the two --card values (>= 3, A-09 for a UI
+       component). Use it for bg-destructive-surface only; text and borders
+       take --destructive. */
+    --destructive-surface: 0 70% 48%;
+
     --border: 30 15% 88%;
-    --input: 30 15% 88%;
+
+    /* A-09 requires >= 3:1 contrast for a UI COMPONENT boundary, and
+       --border above is 1.23:1 against --background. That is fine for a
+       decorative rule between table rows, and not fine for the edge of a
+       control a user has to find — a segmented-control track, a chip
+       outline, an unselected card edge.
+
+       --border-strong is that boundary: 3.61:1 in light, 3.72:1 in dark,
+       measured rather than eyeballed. Use --border for separation, and
+       --border-strong wherever the line IS the control. */
+    --border-strong: 30 12% 50%;
+
+    /* --input is the edge of a field, and the edge of a field IS the control
+       — there is nothing else to see. Pointed at --border (1.23:1 against
+       the page) it was the exact failure --border-strong was introduced to
+       fix, on every text input, select, textarea and outline button in the
+       app. Aliased rather than copied so the two can never drift: 3.61:1 in
+       light, 3.72:1 in dark. */
+    --input: var(--border-strong);
     --ring: 0 0% 4%;
 
     --radius: 0.5rem;
@@ -80,11 +126,16 @@
     --accent: 0 0% 15%;
     --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 63% 31%;
+    /* 7.20:1 on --background, 6.83:1 on --card. The previous 0 63% 31%
+       measured 2.00:1 — dark-mode error text was, in practice, unreadable.
+       --destructive-surface is deliberately NOT redefined here: the fill is
+       one value in both themes, like the brand accent. */
+    --destructive: 0 91% 71%;
     --destructive-foreground: 0 0% 98%;
 
     --border: 0 0% 15%;
-    --input: 0 0% 15%;
+    --border-strong: 0 0% 42%;
+    --input: var(--border-strong);
     --ring: 0 0% 84%;
 
     --brand-accent: 15 68% 52%;
@@ -97,5 +148,44 @@
 
   body {
     @apply bg-background text-foreground;
+  }
+
+  /*
+   * A-08 / §10 — `prefers-reduced-motion: reduce` removes ALL non-essential
+   * motion, and everything the product does stays fully usable without any
+   * of it.
+   *
+   * The per-component `motion-reduce:` variants are the primary mechanism
+   * and they stay: they are visible at the point of use, where the next
+   * person editing an animation will see them. This block is the floor
+   * underneath them, because A-08 is a promise about the whole product and
+   * a promise kept only where someone remembered to type a variant is not a
+   * promise. A new component that forgets `motion-reduce:animate-none` is
+   * still honest for a user who asked for less motion; the reviewer catches
+   * the missing variant, the user is never the one who catches it.
+   *
+   * Durations go to 0.01ms rather than to 0 and animation-iteration-count to
+   * 1 rather than none, which is the standard formulation: it keeps
+   * `animationend` / `transitionend` firing, so a component that waits for
+   * an exit animation before unmounting (Radix does exactly this) still
+   * unmounts instead of hanging on screen forever.
+   *
+   * `scroll-behavior: auto` is included because a smooth-scrolled jump is
+   * motion the user did not ask for, and it is the one that most reliably
+   * triggers vestibular symptoms.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+
+    html {
+      scroll-behavior: auto !important;
+    }
   }
 }

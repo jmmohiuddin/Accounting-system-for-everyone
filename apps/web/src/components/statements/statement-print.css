@@ -1,0 +1,125 @@
+/*
+ * Print rules for the four financial statements (Document 8 §9).
+ *
+ * P-01 is the governing rule: print is a MEDIA QUERY on the same template,
+ * never a second design. Nothing below re-lays-out a statement — it removes
+ * the screen-only affordances (sticky positioning, horizontal scrolling,
+ * drill-through underlines), forces paper ink, and controls where the page
+ * is allowed to break.
+ *
+ * Scoped to `.statement-surface` so it can only ever affect a statement,
+ * and kept in this folder rather than in `src/index.css` so the rules live
+ * beside the component they belong to.
+ */
+
+@media print {
+  /* Paper is white and ink is black — printing a dark-mode statement on a
+     dark fill wastes toner and prints grey text on grey. Both themes print
+     the same page. */
+  .statement-surface {
+    background: #fff !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+
+  .statement-surface * {
+    color: #000 !important;
+    background: transparent !important;
+  }
+
+  /* T-05's section fill survives as a rule rather than a wash — a grey
+     fill across a full table width is a page of toner for one row. */
+  .statement-surface .statement-section-cell {
+    border-bottom: 1px solid #000 !important;
+    border-top: 1px solid #000 !important;
+  }
+
+  /* R-01's horizontal scroll and T-08's sticky header are screen
+     affordances. On paper the table is simply the width of the page. */
+  .statement-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  .statement-table {
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .statement-table th,
+  .statement-table td {
+    position: static !important;
+  }
+
+  /* P-06: the header row repeats at the top of every printed page. */
+  .statement-table thead {
+    display: table-header-group;
+  }
+
+  .statement-table tfoot {
+    display: table-footer-group;
+  }
+
+  /* P-06: a section total never orphans from its section, and no single
+     row is split across a page boundary. */
+  .statement-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .statement-table tr.statement-row-subtotal,
+  .statement-table tr.statement-row-total {
+    break-before: avoid;
+    page-break-before: avoid;
+  }
+
+  .statement-table tr.statement-row-section {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* T-04's rules are the accounting convention and must survive the ink
+     override above — a grand total without its double underline has lost
+     the thing that says "this is final". */
+  .statement-table .statement-rule-subtotal {
+    border-top: 1.5px solid #000 !important;
+  }
+
+  .statement-table .statement-rule-total {
+    border-top: 1.5px solid #000 !important;
+    border-bottom: 4px double #000 !important;
+  }
+
+  /* T-07 is a screen interaction. On paper an underline reads as emphasis
+     the figure has not earned. */
+  .statement-table a {
+    text-decoration: none !important;
+  }
+
+  /* The caption is screen-reader-only on screen (the page heading already
+     says it) and visible on paper, where a printed table separated from
+     its page is otherwise unlabelled. */
+  .statement-surface .statement-caption {
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    margin: 0 0 6px !important;
+    clip: auto !important;
+    clip-path: none !important;
+    overflow: visible !important;
+    white-space: normal !important;
+    text-align: left;
+    font-size: 11px;
+  }
+
+  .statement-page {
+    break-inside: auto;
+  }
+
+  .statement-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

@@ -30,6 +30,15 @@ const CHART_ACCOUNTS: AccountSummaryDto[] = [
     equitySubtype: null,
     founderId: null,
     archivedAt: null,
+    systemRole: null,
+    liquidityClass: null,
+    incomeStatementClass: null,
+    cashFlowClass: null,
+    parentAccountId: null,
+    isContra: false,
+    contraOfAccountId: null,
+    isSystem: false,
+    normalBalance: 'DEBIT',
   },
 ];
 
@@ -58,9 +67,10 @@ describe('JournalFilters', () => {
     const onChange = vi.fn();
     renderWithProviders(<Harness onChange={onChange} />);
 
-    await waitFor(() =>
-      expect(screen.getByText('Tooling & Subscriptions (6200)')).toBeInTheDocument(),
-    );
+    // The account's own NAME, with no code beside it: the harness renders in
+    // the default (Simple) mode, where an account code is a Tier 1 term
+    // (V-01). `account-select.test.tsx` covers both modes directly.
+    await waitFor(() => expect(screen.getByText('Tooling & Subscriptions')).toBeInTheDocument());
     await user.selectOptions(screen.getByLabelText('Account'), 'a1');
 
     expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'a1' }));

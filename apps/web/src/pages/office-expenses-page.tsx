@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/table.js';
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateOfficeExpenseDialog } from '@/components/office-expenses/create-office-expense-dialog.js';
+import { EntryConfirmationDialog } from '@/components/journal/entry-confirmation-dialog.js';
 import { DocumentList } from '@/components/documents/document-list.js';
 
 function OfficeExpensesSkeleton() {
@@ -41,6 +42,9 @@ function OfficeExpensesSkeleton() {
 export function OfficeExpensesPage() {
   const { data, isLoading, isError, error } = useOfficeExpenses();
   const [createOpen, setCreateOpen] = useState(false);
+  /** The entry a just-completed action posted, while its plain-language
+   * confirmation is on screen. Null means nothing to confirm. */
+  const [confirmingEntryId, setConfirmingEntryId] = useState<string | null>(null);
   const [documentsTarget, setDocumentsTarget] = useState<OfficeExpenseDto | null>(null);
   const hasAnyExpenses = (data?.length ?? 0) > 0;
 
@@ -51,7 +55,7 @@ export function OfficeExpensesPage() {
           <h1 className="text-2xl font-semibold text-foreground">Office Expenses</h1>
           <p className="text-sm text-muted-foreground">
             Recurring office costs — rent, internet, electricity, snacks, transport, stationery.
-            Every entry posts a real journal entry.
+            Everything you record here comes out of a Money Location straight away.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>
@@ -120,7 +124,19 @@ export function OfficeExpensesPage() {
         )}
       </QueryBoundary>
 
-      <CreateOfficeExpenseDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <CreateOfficeExpenseDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        onPosted={setConfirmingEntryId}
+      />
+
+      {/* What that expense actually did, in plain language (FR-32) —
+          shown in place of the toast that used to say only that something
+          had been "posted to the ledger". */}
+      <EntryConfirmationDialog
+        entryId={confirmingEntryId}
+        onClose={() => setConfirmingEntryId(null)}
+      />
 
       <Dialog
         open={documentsTarget !== null}

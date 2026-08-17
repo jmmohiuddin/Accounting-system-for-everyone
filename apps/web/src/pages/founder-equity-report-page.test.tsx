@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { FounderEquityStatementDto } from '@nfos/shared';
+import { ModeProvider } from '@/mode';
 import { FounderEquityReportPage } from './founder-equity-report-page.js';
 
 const { getFounderEquityStatementMock } = vi.hoisted(() => ({
@@ -48,11 +49,19 @@ function renderPage(founderId = 'f1') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`/reports/founder-equity/${founderId}`]}>
-        <Routes>
-          <Route path="/reports/founder-equity/:founderId" element={<FounderEquityReportPage />} />
-        </Routes>
-      </MemoryRouter>
+      {/* The page renders through the statement chrome, which reads the
+          mode. Accounting, because this suite asserts the Accounting
+          wording; §13.3's Simple wording is the mode system's own suite. */}
+      <ModeProvider initialMode="ACCOUNTING">
+        <MemoryRouter initialEntries={[`/reports/founder-equity/${founderId}`]}>
+          <Routes>
+            <Route
+              path="/reports/founder-equity/:founderId"
+              element={<FounderEquityReportPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </ModeProvider>
     </QueryClientProvider>,
   );
 }
@@ -67,8 +76,8 @@ describe('FounderEquityReportPage', () => {
     );
     expect(screen.getByText('JE-2026-000001')).toBeInTheDocument();
     expect(screen.getByText('Capital Investment')).toBeInTheDocument();
-    expect(screen.getAllByText('৳1,000.00')).toHaveLength(3); // amount + running balance + closing capital
-    expect(screen.getByText('৳0.00')).toBeInTheDocument(); // closing profit share
+    expect(screen.getAllByText('৳ 1,000.00')).toHaveLength(3); // amount + running balance + closing capital
+    expect(screen.getByText('৳ 0.00')).toBeInTheDocument(); // closing profit share
   });
 
   it('shows "No entries." for an empty section', async () => {
@@ -120,5 +129,73 @@ describe('FounderEquityReportPage', () => {
 
     expect(printSpy).toHaveBeenCalledOnce();
     printSpy.mockRestore();
+  });
+});
+
+describe('FounderEquityReportPage — statement rules', () => {
+  /**
+   * This report was the worst INV-18 failure in the product: a
+   * running-balance statement that stated no basis and no date of any kind.
+   * It still cannot state an as-at date — `getFounderEquityStatement` takes
+   * no date bound, so "As at today" would be a claim about coverage the
+   * endpoint does not make — so it states its coverage in words instead,
+   * and the footer carries the moment the figures were read.
+   */
+  it('INV-18: states its basis and what it covers, having previously stated neither', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+    expect(
+      screen.getByText(/Every entry since the business began · Accrual basis/),
+    ).toBeInTheDocument();
+  });
+
+  it('does NOT invent an as-at date the endpoint cannot support', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    const { container } = renderPage();
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+    expect(container.textContent).not.toMatch(/As at/);
+  });
+
+  it('§7.2 / P-03: the footer says when the figures were generated, with a timezone', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+    expect(screen.getByText(/^Generated .+ UTC\.$/)).toBeInTheDocument();
+  });
+
+  it('§7.3: an entry date renders as "1 Jan 2026", not as the raw ISO string', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('1 Jan 2026')).toBeInTheDocument());
+  });
+
+  it('T-04: the closing balance is the ruled total of its own ledger, not a card beside it', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    const { container } = renderPage();
+
+    await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
+
+    const closing = screen.getByText('Closing Capital');
+    expect(closing).toHaveAttribute('scope', 'row');
+    expect(closing.closest('tr')?.className).toContain('statement-row-total');
+
+    // One closing per ledger, each ruled as final.
+    expect(container.querySelectorAll('tr.statement-row-total')).toHaveLength(2);
+  });
+
+  it('a closing balance shows no movement of its own — an empty cell, never a zero', async () => {
+    getFounderEquityStatementMock.mockResolvedValue(statement());
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Closing Capital')).toBeInTheDocument());
+
+    const cells = screen.getByText('Closing Capital').closest('tr')?.querySelectorAll('td');
+    expect(cells?.[0]?.textContent).toBe('');
+    expect(cells?.[1]?.textContent).toBe('৳ 1,000.00');
   });
 });

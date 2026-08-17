@@ -1,4 +1,5 @@
 import { Users } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { FounderProfileDto } from '@nfos/shared';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card.js';
 import { EmptyState } from '@/components/empty-state.js';
@@ -10,6 +11,12 @@ import { formatMoney } from '@/lib/format-money.js';
  * side by side, never ranked or compared as if one "leads"). Every figure
  * is Balance Engine's own computed Capital/Profit Share/Total Equity —
  * nothing here adds, subtracts, or rounds anything.
+ *
+ * FR-178: the widget had no drill target at all, so three figures per
+ * founder sat there with no way to ask where they came from. The link is
+ * PER CARD rather than one for the section, because a single section-level
+ * link would have to pick a founder to open, and picking one is the
+ * ranking SEC-01 exists to prevent.
  */
 export function FounderEquityWidget({ founders }: { founders: FounderProfileDto[] }) {
   return (
@@ -51,6 +58,12 @@ export function FounderEquityWidget({ founders }: { founders: FounderProfileDto[
                     </dd>
                   </div>
                 </dl>
+                <Link
+                  to={`/reports/founder-equity/${founder.founderId}`}
+                  className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                >
+                  See where {founder.founderName}&apos;s share came from
+                </Link>
               </CardContent>
             </Card>
           ))}

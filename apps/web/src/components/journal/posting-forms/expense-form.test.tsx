@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountSummaryDto, JournalEntryDto, MoneyAccountDto } from '@nfos/shared';
+import { NotificationProvider } from '@/providers';
 import { renderWithProviders } from '@/test/render.js';
 import { ExpenseForm } from './expense-form.js';
 
@@ -35,6 +36,15 @@ const CATEGORY: AccountSummaryDto = {
   equitySubtype: null,
   founderId: null,
   archivedAt: null,
+  systemRole: null,
+  liquidityClass: null,
+  incomeStatementClass: null,
+  cashFlowClass: null,
+  parentAccountId: null,
+  isContra: false,
+  contraOfAccountId: null,
+  isSystem: false,
+  normalBalance: 'DEBIT',
 };
 
 function postedEntry(): JournalEntryDto {
@@ -48,8 +58,30 @@ function postedEntry(): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
+}
+
+/**
+ * FR-34 gave this form a receipt slot, and a failed upload is reported
+ * through `useNotify` — an outcome notice about a side effect, raised after
+ * the form itself is gone. That makes `NotificationProvider` a real
+ * dependency of rendering this component, not test scaffolding:
+ * `renderWithProviders` deliberately carries only Query, Router and Mode, so
+ * the provider is supplied here, the same way every other `useNotify` caller's
+ * test supplies it.
+ */
+function renderForm(
+  props: { onPosted?: (entry: JournalEntryDto) => void; onCancel?: () => void } = {},
+) {
+  return renderWithProviders(
+    <NotificationProvider>
+      <ExpenseForm onPosted={props.onPosted ?? vi.fn()} onCancel={props.onCancel ?? vi.fn()} />
+    </NotificationProvider>,
+  );
 }
 
 async function fillRequiredFields(user: ReturnType<typeof userEvent.setup>) {
@@ -66,11 +98,11 @@ describe('ExpenseForm', () => {
     const onPosted = vi.fn();
     const user = userEvent.setup();
 
-    renderWithProviders(<ExpenseForm onPosted={onPosted} onCancel={vi.fn()} />);
+    renderForm({ onPosted });
     await waitFor(() => expect(screen.getByText('Main Bank')).toBeInTheDocument());
 
     await fillRequiredFields(user);
-    await user.click(screen.getByRole('button', { name: 'Post entry' }));
+    await user.click(screen.getByRole('button', { name: 'Record this' }));
 
     await waitFor(() => expect(onPosted).toHaveBeenCalled());
     expect(onPosted.mock.calls[0]?.[0]).toEqual(postedEntry());
@@ -101,11 +133,11 @@ describe('ExpenseForm', () => {
     );
     const user = userEvent.setup();
 
-    renderWithProviders(<ExpenseForm onPosted={vi.fn()} onCancel={vi.fn()} />);
+    renderForm();
     await waitFor(() => expect(screen.getByText('Main Bank')).toBeInTheDocument());
 
     await fillRequiredFields(user);
-    await user.click(screen.getByRole('button', { name: 'Post entry' }));
+    await user.click(screen.getByRole('button', { name: 'Record this' }));
 
     await waitFor(() => expect(screen.getByText('Insufficient funds')).toBeInTheDocument());
   });
@@ -116,7 +148,7 @@ describe('ExpenseForm', () => {
     const onCancel = vi.fn();
     const user = userEvent.setup();
 
-    renderWithProviders(<ExpenseForm onPosted={vi.fn()} onCancel={onCancel} />);
+    renderForm({ onCancel });
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onCancel).toHaveBeenCalledOnce();
   });

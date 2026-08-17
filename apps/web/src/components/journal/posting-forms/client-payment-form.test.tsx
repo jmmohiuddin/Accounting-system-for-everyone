@@ -35,6 +35,15 @@ const REVENUE_ACCOUNT: AccountSummaryDto = {
   equitySubtype: null,
   founderId: null,
   archivedAt: null,
+  systemRole: null,
+  liquidityClass: null,
+  incomeStatementClass: null,
+  cashFlowClass: null,
+  parentAccountId: null,
+  isContra: false,
+  contraOfAccountId: null,
+  isSystem: false,
+  normalBalance: 'DEBIT',
 };
 
 function postedEntry(): JournalEntryDto {
@@ -48,6 +57,9 @@ function postedEntry(): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
 }
@@ -67,7 +79,7 @@ describe('ClientPaymentForm', () => {
     await user.selectOptions(screen.getByLabelText('Revenue category'), '4100');
     await user.selectOptions(screen.getByLabelText('Received into'), 'ma1');
     await user.type(screen.getByLabelText('Amount'), '4000');
-    await user.click(screen.getByRole('button', { name: 'Post entry' }));
+    await user.click(screen.getByRole('button', { name: 'Record this' }));
 
     await waitFor(() => expect(onPosted).toHaveBeenCalled());
     expect(recordClientPaymentMock.mock.calls[0]?.[0]).toEqual({

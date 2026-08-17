@@ -1,9 +1,13 @@
 import { useNavigate } from 'react-router-dom';
-import { Percent, Scale, TrendingUp, UserCircle } from 'lucide-react';
+import { BookOpenText, Percent, PiggyBank, Scale, TrendingUp, UserCircle } from 'lucide-react';
 import { useFounders } from '@/query';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { ReportCard } from '@/components/report-card.js';
+import { isAccountingOnlyRoute, useTerm } from '@/mode';
+
+const TRIAL_BALANCE_ROUTE = '/reports/trial-balance';
+const GENERAL_LEDGER_ROUTE = '/reports/general-ledger';
 
 function ReportsSkeleton() {
   return (
@@ -27,6 +31,13 @@ function ReportsSkeleton() {
 export function ReportsPage() {
   const navigate = useNavigate();
   const { data: founders, isLoading, isError, error } = useFounders();
+  const { t, mode } = useTerm();
+  // V-01a: navigation is part of the interface, and a card on the Reports
+  // index is navigation. The same predicate the route gate uses, from the
+  // same list, so the card and the gate cannot disagree about which
+  // destinations these are.
+  const showTrialBalance = !(mode === 'SIMPLE' && isAccountingOnlyRoute(TRIAL_BALANCE_ROUTE));
+  const showGeneralLedger = !(mode === 'SIMPLE' && isAccountingOnlyRoute(GENERAL_LEDGER_ROUTE));
 
   return (
     <div className="space-y-6 p-6">
@@ -44,18 +55,65 @@ export function ReportsPage() {
         loadingFallback={<ReportsSkeleton />}
       >
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {/* The Trial Balance is the one report §2.1 resolves by HIDING
+              the surface in Simple mode rather than paraphrasing it: its
+              name and both its columns are Tier 1 terms, and a trial
+              balance without debit and credit columns is not a trial
+              balance. Offering a Simple-mode reader a card reading "Check
+              everything adds up" and landing them on Trial Balance / Debit
+              / Credit is the same V-01 failure as a sidebar link would be,
+              so the card is ABSENT in Simple mode, not renamed — and the
+              answer comes from `ACCOUNTING_ONLY_STATEMENT_ROUTES` so this
+              page and any route-level gate cannot disagree.
+
+              What a Simple-mode reader loses is nothing they had: the
+              question "does it all still add up?" is answered in words on
+              the Balance Sheet, whose accounting-equation assertion says so
+              in a sentence. */}
+          {showTrialBalance && (
+            <ReportCard
+              icon={Scale}
+              title={t('trialBalance')}
+              description="Every account's live debit/credit balance, as of now."
+              onAction={() => navigate(TRIAL_BALANCE_ROUTE)}
+            />
+          )}
+          {/* Title is a literal rather than `t(...)`: the card is absent in
+              Simple mode, so there is no Simple wording for it to carry. */}
+          {showGeneralLedger && (
+            <ReportCard
+              icon={BookOpenText}
+              title="General Ledger"
+              description="Every account's entries for a period, each with the balance after it."
+              onAction={() => navigate(GENERAL_LEDGER_ROUTE)}
+            />
+          )}
+          {/* The three primary statements (M16). Same route in both modes
+              (M-05); only the card's name and sentence change. */}
           <ReportCard
             icon={Scale}
-            title="Trial Balance"
-            description="Every account's live debit/credit balance, as of now."
-            onAction={() => navigate('/reports/trial-balance')}
+            title={t('balanceSheet')}
+            description="What you own, what you owe and what is left, as at any date."
+            onAction={() => navigate('/reports/balance-sheet')}
           />
           <ReportCard
             icon={TrendingUp}
-            title="Profit & Loss"
-            description="Revenue, expenses, and net profit for a chosen period."
-            onAction={() => navigate('/reports/profit-and-loss')}
+            title={t('incomeStatement')}
+            description="Sales, what those sales cost, running costs and the profit, for any period."
+            onAction={() => navigate('/reports/income-statement')}
           />
+          <ReportCard
+            icon={PiggyBank}
+            title={t('retainedEarningsStatement')}
+            description="How this period's profit became part of your share of the business."
+            onAction={() => navigate('/reports/retained-earnings')}
+          />
+          {/* W-5: the Phase 1A "Profit & Loss" card used to sit here, beside
+              the Income Statement — two entries answering the same question
+              with different section structures, and one of them captioning
+              net sales as "Total Revenue". `/reports/profit-and-loss` now
+              redirects to the Income Statement, so nothing that linked to it
+              is broken; see the note on `ProfitAndLossReportPage`. */}
           <ReportCard
             icon={Percent}
             title="VAT Summary"

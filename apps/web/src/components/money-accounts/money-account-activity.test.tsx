@@ -27,7 +27,7 @@ describe('MoneyAccountActivity', () => {
   it('renders entries with signed, formatted amounts', () => {
     renderWithRouter(<MoneyAccountActivity moneyAccountId="ma1" entries={[entry()]} />);
     expect(screen.getByText('Domain renewal')).toBeInTheDocument();
-    expect(screen.getByText('-৳1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('-৳ 1,500.00')).toBeInTheDocument();
   });
 
   it('shows an empty state when there is no activity yet', () => {

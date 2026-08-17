@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { MoneyAccountDto, StatementImportDto } from '@nfos/shared';
 import { ReconciliationPage } from './reconciliation-page.js';
+import { ModeProvider } from '@/mode';
 
 const { listMoneyAccountsMock, listForMoneyAccountMock, importStatementMock } = vi.hoisted(() => ({
   listMoneyAccountsMock: vi.fn(),
@@ -51,13 +52,20 @@ function statementImport(overrides: Partial<StatementImportDto> = {}): Statement
   };
 }
 
+/** Rendered in Accounting mode: this suite was written against the
+ * Accounting-mode wording, and Document 8 M-05 keeps both modes on the same
+ * route, so the mode is the only thing that has to be stated. Simple-mode
+ * vocabulary for this screen is covered by
+ * `src/mode/simple-mode-vocabulary.test.tsx`. */
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/reconciliation']}>
-        <ReconciliationPage />
-      </MemoryRouter>
+      <ModeProvider initialMode="ACCOUNTING">
+        <MemoryRouter initialEntries={['/reconciliation']}>
+          <ReconciliationPage />
+        </MemoryRouter>
+      </ModeProvider>
     </QueryClientProvider>,
   );
 }

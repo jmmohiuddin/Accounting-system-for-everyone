@@ -15,7 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table.js';
-import { formatMoney } from '@/lib/format-money.js';
+import { formatMoney, formatMoneyPlain } from '@/lib/format-money.js';
+import { formatStatementDate } from '@/components/statements/statement-format.js';
 import { DueStatusBadge } from '@/components/due-tracking/due-status-badge.js';
 import { RecordPaymentDialog } from '@/components/vendors/record-payment-dialog.js';
 import { DocumentList } from '@/components/documents/document-list.js';
@@ -72,9 +73,11 @@ export function BillDetailPage() {
                   <h1 className="text-xl font-semibold text-foreground">{bill.billNumber}</h1>
                   <DueStatusBadge status={bill.status} overdue={bill.overdue} />
                 </div>
+                {/* §7.3: `17 Sep 2026` in prose and tables alike, never a
+                    locale-dependent `9/17/2026`. */}
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Billed {new Date(bill.billDate).toLocaleDateString()} — due{' '}
-                  {new Date(bill.dueDate).toLocaleDateString()}
+                  Billed {formatStatementDate(bill.billDate)} — due{' '}
+                  {formatStatementDate(bill.dueDate)}
                   {bill.vendorReferenceNumber && (
                     <> · Vendor reference: {bill.vendorReferenceNumber}</>
                   )}
@@ -108,18 +111,20 @@ export function BillDetailPage() {
 
             <div className="space-y-2">
               <h2 className="text-lg font-semibold text-foreground">Lines</h2>
-              <Table>
+              <Table caption={`What ${bill.billNumber} is for.`}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Description</TableHead>
-                    <TableHead>Amount</TableHead>
+                    {/* N-01/N-02 + N-05: right-aligned tabular figures
+                        under a header that carries the currency. */}
+                    <TableHead numeric>Amount (৳)</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {bill.lines.map((line) => (
                     <TableRow key={line.id}>
                       <TableCell>{line.description}</TableCell>
-                      <TableCell>{formatMoney(line.amount)}</TableCell>
+                      <TableCell numeric>{formatMoneyPlain(line.amount)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -134,19 +139,19 @@ export function BillDetailPage() {
                   No payments recorded yet.
                 </p>
               ) : (
-                <Table>
+                <Table caption={`Every payment made against ${bill.billNumber}.`}>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Date</TableHead>
-                      <TableHead>Amount</TableHead>
+                      <TableHead numeric>Amount (৳)</TableHead>
                       <TableHead>Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {bill.payments.map((payment) => (
                       <TableRow key={payment.id}>
-                        <TableCell>{new Date(payment.paidDate).toLocaleDateString()}</TableCell>
-                        <TableCell>{formatMoney(payment.amount)}</TableCell>
+                        <TableCell>{formatStatementDate(payment.paidDate)}</TableCell>
+                        <TableCell numeric>{formatMoneyPlain(payment.amount)}</TableCell>
                         <TableCell>
                           <Link
                             to={`/journal/${payment.journalEntryId}`}

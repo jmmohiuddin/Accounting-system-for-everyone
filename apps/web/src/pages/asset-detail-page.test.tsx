@@ -88,7 +88,7 @@ describe('AssetDetailPage', () => {
 
     await waitFor(() => expect(screen.getByText('MacBook Pro')).toBeInTheDocument());
     expect(screen.getByText(/Electronics/)).toBeInTheDocument();
-    expect(screen.getByText('৳150,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 1,50,000.00')).toBeInTheDocument();
     // "In Use" appears twice for an active asset: the status Badge and the
     // status <select>'s own selected option.
     expect(screen.getAllByText('In Use').length).toBeGreaterThanOrEqual(1);

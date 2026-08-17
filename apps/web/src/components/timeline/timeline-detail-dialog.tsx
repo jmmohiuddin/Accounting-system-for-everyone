@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck } from 'lucide-react';
+import { RotateCcw, ShieldCheck } from 'lucide-react';
 import type { TimelineEntryDto } from '@nfos/shared';
 import {
   Dialog,
@@ -15,6 +15,9 @@ import { EntryTypeBadge } from '@/components/journal/entry-type-badge.js';
 import { TraceDialog } from '@/components/audit/trace-dialog.js';
 import { useFounder } from '@/query';
 import { formatSignedMoney } from '@/lib/format-money.js';
+import { useMode } from '@/mode';
+import { RepeatEntryDialog } from './repeat-entry-dialog.js';
+import { canOfferRepeat } from './repeat-source.js';
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -48,6 +51,19 @@ export function TimelineDetailDialog({
 }) {
   const { data: founder } = useFounder(entry?.founderId ?? undefined);
   const [traceOpen, setTraceOpen] = useState(false);
+  /**
+   * FR-35. Holds the entry being repeated rather than a boolean, so the
+   * repeat dialog keeps the entry it was opened for even as this dialog
+   * closes underneath it — and so `RepeatEntryDialog`, which reads two
+   * registers, is not mounted at all until somebody asks for it.
+   */
+  const [repeating, setRepeating] = useState<TimelineEntryDto | null>(null);
+  // Timeline is a Simple-mode surface, so this link cannot say "journal
+  // entry" (Tier 1, V-01). Written as two whole labels rather than by
+  // substituting a term into one sentence: "View full what we recorded" is
+  // the awkward paraphrase §13.3 explicitly warns against. Same destination,
+  // same data — only the wording differs (M-02, M-03).
+  const { isSimple } = useMode();
 
   return (
     <>
@@ -98,13 +114,33 @@ export function TimelineDetailDialog({
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Close
                 </Button>
+                {/* FR-35 — "Do this again", not "Repeat". The label has to
+                    promise a form rather than an outcome: a founder who
+                    reads "Repeat" and gets a permanent entry has been
+                    misled, and a permanent entry is what a recorded one is
+                    (AC-063). This closes the detail view and opens the
+                    filled-in form; nothing is recorded until they submit
+                    it. */}
+                {canOfferRepeat(entry) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setRepeating(entry);
+                      onOpenChange(false);
+                    }}
+                  >
+                    <RotateCcw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                    Do this again
+                  </Button>
+                )}
                 <Button type="button" variant="outline" onClick={() => setTraceOpen(true)}>
                   <ShieldCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
                   Trace
                 </Button>
                 <Button asChild>
                   <Link to={`/journal/${entry.id}`} onClick={() => onOpenChange(false)}>
-                    View full Journal entry
+                    {isSimple ? 'See what we recorded' : 'View full journal entry'}
                   </Link>
                 </Button>
               </DialogFooter>
@@ -118,6 +154,19 @@ export function TimelineDetailDialog({
         entityId={traceOpen ? (entry?.id ?? null) : null}
         onOpenChange={setTraceOpen}
       />
+
+      {/* A sibling, and mounted only while it is in use — the same
+          reasoning TraceDialog is kept separate for (each keeps its own
+          Radix root), plus the fact that this one fetches. Keying on the
+          entry id makes a second repeat start from that entry's own values
+          rather than from the previous one's. */}
+      {repeating && (
+        <RepeatEntryDialog
+          key={repeating.id}
+          entry={repeating}
+          onOpenChange={(open) => !open && setRepeating(null)}
+        />
+      )}
     </>
   );
 }

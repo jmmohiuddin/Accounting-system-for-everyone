@@ -82,7 +82,7 @@ describe('SubscriptionDetailPage', () => {
 
     await waitFor(() => expect(screen.getByText('GitHub')).toBeInTheDocument());
     expect(screen.getByText(/Monthly/)).toBeInTheDocument();
-    expect(screen.getAllByText('৳500.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('৳ 500.00').length).toBeGreaterThanOrEqual(1);
   });
 
   it('shows the linked vendor name when one is set', async () => {

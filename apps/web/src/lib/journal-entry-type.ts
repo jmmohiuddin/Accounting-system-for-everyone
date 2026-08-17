@@ -9,8 +9,6 @@ export const ALL_ENTRY_TYPES: JournalEntryType[] = [
   'EXPENSE',
   'CAPITAL_CONTRIBUTION',
   'CAPITAL_RETURN',
-  'PROFIT_ALLOCATION',
-  'LOSS_ALLOCATION',
   'PROFIT_WITHDRAWAL',
   'FORMAL_EQUITY_ADJUSTMENT',
   'TRANSFER',
@@ -20,16 +18,20 @@ export const ALL_ENTRY_TYPES: JournalEntryType[] = [
   'FOUNDER_LOAN_REPAYMENT',
   'OPENING_BALANCE',
   'REVERSAL',
+  'MANUAL_JOURNAL',
 ];
 
-/** Automatic Profit/Loss Allocation sweep entries never appear as their
- * own standalone Timeline row (Architecture TL-08) — offering them as a
- * Timeline type-filter option would promise results that can never come
- * back. Still fully queryable directly via the Journal Workspace. */
-const TIMELINE_SUPPRESSED_TYPES = new Set<JournalEntryType>([
-  'PROFIT_ALLOCATION',
-  'LOSS_ALLOCATION',
-]);
+/** Entry types the API suppresses from the default Timeline feed
+ * (Architecture TL-08) — offering one as a Timeline type-filter option
+ * would promise results that can never come back. Still fully queryable
+ * directly via the Journal Workspace.
+ *
+ * DELIBERATELY EMPTY, not forgotten, and it must stay in step with
+ * `SUPPRESSED_FROM_TIMELINE` in the API's timeline.service.ts — the filter
+ * offers what the feed can return, so the two sets are one decision made
+ * in two places. Its only members were the 50/50 profit sweep's
+ * PROFIT_ALLOCATION and LOSS_ALLOCATION, and that sweep is retired. */
+const TIMELINE_SUPPRESSED_TYPES = new Set<JournalEntryType>();
 
 export const TIMELINE_FILTERABLE_ENTRY_TYPES: JournalEntryType[] = ALL_ENTRY_TYPES.filter(
   (type) => !TIMELINE_SUPPRESSED_TYPES.has(type),
@@ -42,8 +44,6 @@ const ENTRY_TYPE_LABELS: Record<JournalEntryType, string> = {
   EXPENSE: 'Expense',
   CAPITAL_CONTRIBUTION: 'Capital Investment',
   CAPITAL_RETURN: 'Capital Return',
-  PROFIT_ALLOCATION: 'Profit Allocation',
-  LOSS_ALLOCATION: 'Loss Allocation',
   PROFIT_WITHDRAWAL: 'Profit Withdrawal',
   FORMAL_EQUITY_ADJUSTMENT: 'Formal Equity Adjustment',
   TRANSFER: 'Transfer',
@@ -53,6 +53,7 @@ const ENTRY_TYPE_LABELS: Record<JournalEntryType, string> = {
   FOUNDER_LOAN_REPAYMENT: 'Founder Loan Repayment',
   OPENING_BALANCE: 'Opening Balance',
   REVERSAL: 'Reversal',
+  MANUAL_JOURNAL: 'Manual Entry',
 };
 
 export function entryTypeLabel(type: JournalEntryType): string {
@@ -64,8 +65,6 @@ const ENTRY_TYPE_BADGE_VARIANT: Record<JournalEntryType, NonNullable<BadgeProps[
   EXPENSE: 'secondary',
   CAPITAL_CONTRIBUTION: 'success',
   CAPITAL_RETURN: 'secondary',
-  PROFIT_ALLOCATION: 'outline',
-  LOSS_ALLOCATION: 'outline',
   PROFIT_WITHDRAWAL: 'secondary',
   FORMAL_EQUITY_ADJUSTMENT: 'warning',
   TRANSFER: 'outline',
@@ -75,6 +74,10 @@ const ENTRY_TYPE_BADGE_VARIANT: Record<JournalEntryType, NonNullable<BadgeProps[
   FOUNDER_LOAN_REPAYMENT: 'outline',
   OPENING_BALANCE: 'outline',
   REVERSAL: 'destructive',
+  // `warning`, matching FORMAL_EQUITY_ADJUSTMENT: both are entries a person
+  // composed by hand rather than ones an engine produced from a fixed
+  // shape, and that is the thing worth noticing while scanning a list.
+  MANUAL_JOURNAL: 'warning',
 };
 
 export function entryTypeBadgeVariant(type: JournalEntryType): NonNullable<BadgeProps['variant']> {

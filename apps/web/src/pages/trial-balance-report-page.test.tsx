@@ -23,26 +23,61 @@ vi.mock('@/providers', async () => {
 
 function report(overrides: Partial<TrialBalanceDto> = {}): TrialBalanceDto {
   return {
+    // The Trial Balance rebuild (FR-60…FR-63) added a header, the
+    // unadjusted/adjusted scope, an explicit verdict, per-line abnormal
+    // flags, and the "what a trial balance cannot catch" section. All of it
+    // comes from the backend verbatim, so the fixture carries it rather
+    // than the page inventing any of it.
+    header: {
+      statement: 'TRIAL_BALANCE',
+      title: 'Adjusted Trial Balance',
+      basis: 'ACCRUAL',
+      basisNote: 'Accrual basis.',
+      asOf: '2026-01-15T10:00:00.000Z',
+      comparativeAsOf: null,
+      periodStart: null,
+      periodEnd: null,
+      comparativePeriodStart: null,
+      comparativePeriodEnd: null,
+      generatedAt: '2026-01-15T10:00:00.000Z',
+    },
     asOf: '2026-01-15T10:00:00.000Z',
+    scope: 'ADJUSTED',
     lines: [
       {
+        accountId: '018f4d3a-0000-7000-8000-000000000001',
         accountCode: '1100',
         accountName: 'Bank Account(s)',
         type: 'ASSET',
         debitBalance: '5000.00',
         creditBalance: '0.00',
+        isAbnormal: false,
+        abnormalExplanation: null,
       },
       {
+        accountId: '018f4d3a-0000-7000-8000-000000000002',
         accountCode: '4400',
         accountName: 'Consulting Revenue',
         type: 'REVENUE',
         debitBalance: '0.00',
         creditBalance: '5000.00',
+        isAbnormal: false,
+        abnormalExplanation: null,
       },
     ],
     totalDebit: '5000.00',
     totalCredit: '5000.00',
     balanced: true,
+    verdict: 'Balanced. Total debits of 5000.00 equal total credits of 5000.00.',
+    limitations: {
+      summary: 'A trial balance proves one thing only: that total debits equal total credits.',
+      cannotCatch: [
+        { mistake: 'An entry posted to the wrong account.', whyItStillBalances: 'Still equal.' },
+        { mistake: 'A transaction left out entirely.', whyItStillBalances: 'Nothing recorded.' },
+        { mistake: 'The same transaction recorded twice.', whyItStillBalances: 'Both balance.' },
+      ],
+      whatCatchesThem: 'The Verification Report.',
+    },
     ...overrides,
   };
 }
@@ -66,7 +101,7 @@ describe('TrialBalanceReportPage', () => {
 
     await waitFor(() => expect(screen.getByText('Bank Account(s)')).toBeInTheDocument());
     expect(screen.getByText('Consulting Revenue')).toBeInTheDocument();
-    expect(screen.getAllByText('৳5,000.00')).toHaveLength(4); // 2 lines + 2 totals
+    expect(screen.getAllByText('৳ 5,000.00')).toHaveLength(4); // 2 lines + 2 totals
   });
 
   it('shows a Balanced badge when the report is balanced', async () => {
@@ -107,7 +142,7 @@ describe('TrialBalanceReportPage', () => {
     // Totals row still reflects the backend's full-report totals, not a
     // recomputed sum over the filtered subset.
     expect(screen.getByText('Total')).toBeInTheDocument();
-    expect(screen.getAllByText('৳5,000.00').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('৳ 5,000.00').length).toBeGreaterThanOrEqual(1);
   });
 
   it('type filter narrows the visible rows', async () => {
@@ -132,9 +167,157 @@ describe('TrialBalanceReportPage', () => {
 
     expect(downloadCsvMock).toHaveBeenCalledWith(
       expect.stringContaining('trial-balance'),
-      ['Code', 'Name', 'Type', 'Debit', 'Credit'],
-      expect.arrayContaining([['1100', 'Bank Account(s)', 'Asset', '5000.00', '0.00']]),
+      ['Section', 'Code', 'Line', 'Level', 'Type', 'Debit', 'Credit'],
+      expect.arrayContaining([['', '1100', 'Bank Account(s)', 'Line', 'Asset', '5000.00', '0.00']]),
     );
+  });
+
+  /**
+   * FR-60 says a trial balance states its totals and whether it balances.
+   * The export used to state neither: it walked the filtered lines and
+   * emitted the account rows alone, so the file omitted both — and a
+   * spreadsheet reader could only recover the totals by summing a column
+   * that, on a filtered export, was not the whole report.
+   */
+  it('FR-60: the exported file carries the backend’s totals row and its balanced verdict', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    const user = userEvent.setup();
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Bank Account(s)')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    const rows = downloadCsvMock.mock.calls.at(-1)?.[2] as string[][];
+
+    // The backend's totals, marked as a Total so nobody sums them with the
+    // lines above.
+    expect(rows).toContainEqual(['', '', 'Total', 'Total', '', '5000.00', '5000.00']);
+    // The verdict, in the backend's own words, with empty money cells — a
+    // sentence is not a figure and must not land in a summed column.
+    expect(rows).toContainEqual([
+      '',
+      '',
+      'Balanced. Total debits of 5000.00 equal total credits of 5000.00.',
+      'Note',
+      '',
+      '',
+      '',
+    ]);
+  });
+
+  /**
+   * Without this the two exports are byte-identical in structure and differ
+   * only in how many rows they happen to have, so a filtered file reads as a
+   * complete trial balance whose lines mysteriously do not reach its total.
+   */
+  it('says in the file when the list was filtered, and that the total is still the whole report’s', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    const user = userEvent.setup();
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Bank Account(s)')).toBeInTheDocument());
+
+    // Unfiltered: no such note, because there is nothing to warn about.
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    const unfiltered = downloadCsvMock.mock.calls.at(-1)?.[2] as string[][];
+    expect(unfiltered.some((row) => row[2]?.startsWith('Filtered —'))).toBe(false);
+
+    await user.selectOptions(screen.getByLabelText('Type'), 'Revenue');
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    const filtered = downloadCsvMock.mock.calls.at(-1)?.[2] as string[][];
+
+    expect(filtered.some((row) => row[2]?.startsWith('Filtered — 1 of 2 accounts'))).toBe(true);
+    // And the total is still the backend's total for all of them, not a sum
+    // of what survived the filter.
+    expect(filtered).toContainEqual(['', '', 'Total', 'Total', '', '5000.00', '5000.00']);
+    expect(filtered.some((row) => row[2] === 'Bank Account(s)')).toBe(false);
+  });
+
+  it('FR-63/AC-078: states what a trial balance CANNOT catch, in full', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    renderPage();
+
+    // A required honesty feature, not a nicety — a balanced trial balance
+    // is routinely read as "the books are correct". The backend supplies
+    // the wording and it is shown, not summarised away.
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          'A trial balance proves one thing only: that total debits equal total credits.',
+        ),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByText('An entry posted to the wrong account.')).toBeInTheDocument();
+    expect(screen.getByText('A transaction left out entirely.')).toBeInTheDocument();
+    expect(screen.getByText('The same transaction recorded twice.')).toBeInTheDocument();
+    expect(screen.getByText('Still equal.')).toBeInTheDocument();
+    expect(screen.getByText('The Verification Report.')).toBeInTheDocument();
+  });
+
+  it('FR-60: states the balanced verdict in words, not only as two totals to compare by eye', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    renderPage();
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('Balanced. Total debits of 5000.00 equal total credits of 5000.00.'),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it('INV-18/P-03: basis and as-at in the header, generation timestamp in the footer', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByText(/As at 15 January 2026 · Accrual basis/)).toBeInTheDocument(),
+    );
+    expect(screen.getByText('Generated 15 January 2026 at 10:00 UTC.')).toBeInTheDocument();
+  });
+
+  it('asks the backend for the chosen scope', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    const user = userEvent.setup();
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Bank Account(s)')).toBeInTheDocument());
+    await user.selectOptions(screen.getByLabelText('Scope'), 'UNADJUSTED');
+
+    await waitFor(() => expect(getTrialBalanceMock).toHaveBeenCalledWith({ scope: 'UNADJUSTED' }));
+  });
+
+  it('FR-62: an abnormal balance is flagged with the WORD and its explanation, never a colour alone', async () => {
+    const base = report();
+    getTrialBalanceMock.mockResolvedValue(
+      report({
+        lines: [
+          {
+            ...base.lines[0]!,
+            isAbnormal: true,
+            abnormalExplanation: 'An asset with a credit balance usually means an overpayment.',
+          },
+        ],
+      }),
+    );
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Abnormal')).toBeInTheDocument());
+    expect(
+      screen.getByText('An asset with a credit balance usually means an overpayment.'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders in Accounting vocabulary regardless of mode — the surface is Simple-mode-hidden, not paraphrased (§2.1)', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    renderPage();
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Adjusted Trial Balance' })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole('columnheader', { name: 'Debit' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Credit' })).toBeInTheDocument();
+    // Account codes are visible here, and only here.
+    expect(screen.getByText('1100')).toBeInTheDocument();
   });
 
   it('Print calls window.print()', async () => {
@@ -148,5 +331,32 @@ describe('TrialBalanceReportPage', () => {
 
     expect(printSpy).toHaveBeenCalledOnce();
     printSpy.mockRestore();
+  });
+
+  /**
+   * The exported file is the one surface the V-01 guard structurally cannot
+   * see: `findTier1Violations()` walks a rendered DOM and a downloaded CSV
+   * is not in it — while §13.3 names exports explicitly ("including … PDF
+   * exports"). This screen's answer is not to paraphrase (a trial balance
+   * whose columns were renamed would not be a trial balance; §2.1 hides the
+   * surface from Simple mode instead), so the guarantee that matters is
+   * that the file and the screen say the SAME thing. One constant feeds
+   * both, and this test is what stops them drifting.
+   */
+  it('the CSV header row carries the same wording as the column headers on screen', async () => {
+    getTrialBalanceMock.mockResolvedValue(report());
+    const user = userEvent.setup();
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Bank Account(s)')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+
+    const header = downloadCsvMock.mock.calls.at(-1)?.[1] as string[];
+    const onScreen = screen.getAllByRole('columnheader').map((th) => th.textContent?.trim());
+
+    // The two money columns, whatever they are called.
+    for (const column of header.slice(-2)) {
+      expect(onScreen).toContain(column);
+    }
   });
 });

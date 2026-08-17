@@ -128,9 +128,9 @@ export function MoneyAccountDetailPage() {
             }}
             title="Archive this account?"
             description={
-              `${account.name} will no longer appear as a destination for new postings, but every ` +
-              'past journal entry and its history stay exactly as they are, permanently (DL-01 ' +
-              'soft-delete).' +
+              `${account.name} will no longer be offered when you record money moving, but ` +
+              'everything already recorded against it stays exactly as it is, permanently. ' +
+              'Nothing is deleted.' +
               (archiveMutation.isError
                 ? ` ${
                     archiveMutation.error instanceof Error

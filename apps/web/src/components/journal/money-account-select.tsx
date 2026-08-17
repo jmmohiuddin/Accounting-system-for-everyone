@@ -14,6 +14,10 @@ export interface MoneyAccountSelectProps {
    * filter" option rather than a disabled prompt (posting forms want the
    * opposite — a form field must not silently submit empty). */
   allowEmpty?: boolean;
+  /** A-11 — set by `FormField` so an error message is programmatically
+   * associated with this control, not merely adjacent to it. */
+  'aria-describedby'?: string;
+  'aria-invalid'?: boolean;
 }
 
 export function MoneyAccountSelect({
@@ -24,6 +28,8 @@ export function MoneyAccountSelect({
   excludeId,
   placeholder = 'Select a Money Location…',
   allowEmpty = false,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
 }: MoneyAccountSelectProps) {
   const { data, isLoading } = useMoneyAccounts(false);
   const options = (data ?? []).filter((account) => account.id !== excludeId);
@@ -35,6 +41,8 @@ export function MoneyAccountSelect({
       onChange={(e) => onChange(e.target.value)}
       required={required}
       disabled={isLoading}
+      aria-describedby={describedBy}
+      aria-invalid={invalid}
     >
       <option value="" disabled={!allowEmpty}>
         {isLoading ? 'Loading…' : placeholder}

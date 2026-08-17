@@ -85,8 +85,8 @@ export function MarkRenewedDialog({
           <DialogHeader>
             <DialogTitle>Mark {subscriptionName} as Renewed</DialogTitle>
             <DialogDescription>
-              Registered amount {registeredAmount}. Posts a real journal entry immediately and may
-              be rejected if the Money Location doesn't hold enough.
+              Registered amount {registeredAmount}. Saved the moment you record it — and turned down
+              if the Money Location you pick doesn't hold enough.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

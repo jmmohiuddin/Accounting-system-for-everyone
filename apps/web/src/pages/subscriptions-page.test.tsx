@@ -13,6 +13,7 @@ import type {
 } from '@nfos/shared';
 import { NotificationProvider } from '@/providers';
 import { SubscriptionsPage } from './subscriptions-page.js';
+import { ModeProvider } from '@/mode';
 
 const {
   listSubscriptionsMock,
@@ -88,6 +89,15 @@ function account(): AccountSummaryDto {
     equitySubtype: null,
     founderId: null,
     archivedAt: null,
+    systemRole: null,
+    liquidityClass: null,
+    incomeStatementClass: null,
+    cashFlowClass: null,
+    parentAccountId: null,
+    isContra: false,
+    contraOfAccountId: null,
+    isSystem: false,
+    normalBalance: 'DEBIT',
   };
 }
 
@@ -99,14 +109,21 @@ function founder(): FounderSummaryDto {
   return { id: 'founder-1', name: 'Abul Bashar Maruf', mfaEnabled: true };
 }
 
+/** Rendered in Accounting mode: this suite was written against the
+ * Accounting-mode wording, and Document 8 M-05 keeps both modes on the same
+ * route, so the mode is the only thing that has to be stated. Simple-mode
+ * vocabulary for this screen is covered by
+ * `src/mode/simple-mode-vocabulary.test.tsx`. */
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
       <NotificationProvider>
-        <MemoryRouter initialEntries={['/subscriptions']}>
-          <SubscriptionsPage />
-        </MemoryRouter>
+        <ModeProvider initialMode="ACCOUNTING">
+          <MemoryRouter initialEntries={['/subscriptions']}>
+            <SubscriptionsPage />
+          </MemoryRouter>
+        </ModeProvider>
       </NotificationProvider>
     </QueryClientProvider>,
   );

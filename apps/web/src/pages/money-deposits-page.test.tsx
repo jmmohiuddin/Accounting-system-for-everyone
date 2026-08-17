@@ -79,7 +79,7 @@ describe('MoneyDepositsPage', () => {
     renderPage();
 
     await waitFor(() => expect(screen.getByText('Owner Money (Capital)')).toBeInTheDocument());
-    expect(screen.getByText('৳50,000.00')).toBeInTheDocument();
+    expect(screen.getByText('৳ 50,000.00')).toBeInTheDocument();
     expect(screen.getByText('Abul Bashar Maruf')).toBeInTheDocument();
   });
 

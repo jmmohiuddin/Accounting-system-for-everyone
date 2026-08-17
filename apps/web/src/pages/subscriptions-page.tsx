@@ -20,6 +20,7 @@ import {
 import { formatMoney } from '@/lib/format-money.js';
 import { CreateSubscriptionDialog } from '@/components/subscriptions/create-subscription-dialog.js';
 import { SubscriptionStatusBadge } from '@/components/subscriptions/subscription-status-badge.js';
+import { useMode } from '@/mode';
 
 const CYCLE_LABELS: Record<RecurringCycle, string> = {
   MONTHLY: 'Monthly',
@@ -45,6 +46,7 @@ function SubscriptionsSkeleton() {
  * alongside it; nothing here is a stored status.
  */
 export function SubscriptionsPage() {
+  const { isAccounting } = useMode();
   const [vendorId, setVendorId] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -63,9 +65,13 @@ export function SubscriptionsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-foreground">Subscriptions</h1>
+          {/* Same rule, two readers (V-01): "posts to the ledger" is two
+              Tier 1 terms in five words, and what it tells an owner is
+              simply that nothing is recorded until they mark the renewal. */}
           <p className="text-sm text-muted-foreground">
-            Register once, then Mark as Renewed each cycle — the only way a subscription posts to
-            the ledger.
+            {isAccounting
+              ? 'Register once, then Mark as Renewed each cycle — the only way a subscription posts to the ledger.'
+              : 'Register once, then Mark as Renewed each cycle — nothing is recorded until you do.'}
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>

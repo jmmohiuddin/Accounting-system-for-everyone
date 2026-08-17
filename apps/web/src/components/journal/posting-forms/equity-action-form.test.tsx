@@ -56,6 +56,9 @@ function postedEntry(entryType: JournalEntryDto['entryType']): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
 }
@@ -66,7 +69,7 @@ async function submitEquityForm(moneyAccountLabel: string) {
   await user.selectOptions(screen.getByLabelText('Founder'), 'f1');
   await user.selectOptions(screen.getByLabelText(moneyAccountLabel), 'ma1');
   await user.type(screen.getByLabelText('Amount'), '500');
-  await user.click(screen.getByRole('button', { name: 'Post entry' }));
+  await user.click(screen.getByRole('button', { name: 'Record this' }));
 }
 
 describe('CapitalInvestmentForm', () => {

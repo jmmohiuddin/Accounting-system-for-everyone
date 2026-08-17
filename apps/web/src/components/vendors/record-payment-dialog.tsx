@@ -53,7 +53,13 @@ export function RecordPaymentDialog({
       { amount, moneyAccountId },
       {
         onSuccess: () => {
-          notify.notifySuccess('Payment recorded', 'Posted to the ledger.');
+          // V-01: "ledger" is a Tier 1 term and a toast is user-facing
+          // copy. What the reader needs to know is that the supplier now
+          // owes less, not which internal record moved.
+          notify.notifySuccess(
+            'Payment recorded',
+            'This supplier’s outstanding balance has gone down.',
+          );
           reset();
           onOpenChange(false);
         },
@@ -74,8 +80,8 @@ export function RecordPaymentDialog({
           <DialogHeader>
             <DialogTitle>Record a Payment</DialogTitle>
             <DialogDescription>
-              Outstanding balance: {outstandingAmount}. Posts a real journal entry immediately and
-              may be rejected if the Money Location doesn't hold enough.
+              Still owed: {outstandingAmount}. Saved the moment you record it — and turned down if
+              the Money Location you pick doesn't hold enough.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">

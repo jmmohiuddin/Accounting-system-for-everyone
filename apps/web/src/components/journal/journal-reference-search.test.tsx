@@ -28,6 +28,9 @@ function entry(): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
 }

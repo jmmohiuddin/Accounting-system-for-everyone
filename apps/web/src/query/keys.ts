@@ -34,16 +34,42 @@ export const queryKeys = {
     detail: (id: string) => ['journal', id] as const,
     byReference: (referenceNumber: string) => ['journal', 'by-reference', referenceNumber] as const,
   },
+  /** Keyed separately from `journal` so a ledger-wide invalidation after
+   * a posting refetches the entry AND its confirmation, while a plain
+   * entry read never drags the confirmation's extra balance queries
+   * along with it. */
+  entryExplanation: {
+    detail: (id: string) => ['entry-explanation', id] as const,
+  },
   timeline: {
     list: (filters: TimelineFilters = {}) => ['timeline', filters] as const,
   },
   reports: {
-    trialBalance: ['reports', 'trial-balance'] as const,
+    /** Keyed by as-at date AND scope: an adjusted trial balance and an
+     * unadjusted one at the same date are two different reports, and
+     * caching them under one key would serve the wrong one. */
+    trialBalance: (asOf?: string, scope?: string) =>
+      ['reports', 'trial-balance', { asOf, scope }] as const,
+    balanceSheet: (asOf: string, comparativeAsOf?: string) =>
+      ['reports', 'balance-sheet', { asOf, comparativeAsOf }] as const,
+    incomeStatement: (params: Record<string, string | undefined>) =>
+      ['reports', 'income-statement', params] as const,
+    retainedEarnings: (params: Record<string, string | undefined>) =>
+      ['reports', 'retained-earnings', params] as const,
+    financialStatements: (params: Record<string, string | undefined>) =>
+      ['reports', 'financial-statements', params] as const,
     founderEquity: (founderId: string) => ['reports', 'founder-equity', founderId] as const,
     profitAndLoss: (startDate: string, endDate: string) =>
       ['reports', 'profit-and-loss', startDate, endDate] as const,
     vatSummary: (startDate: string, endDate: string) =>
       ['reports', 'vat-summary', startDate, endDate] as const,
+    /** Keyed by account AND period: a ledger's opening balance, every
+     * running balance and its closing balance are all functions of the
+     * period, so two periods of one account are two different reports. */
+    accountLedger: (accountId: string, params: Record<string, string | undefined>) =>
+      ['reports', 'ledger', accountId, params] as const,
+    generalLedger: (params: Record<string, string | boolean | undefined>) =>
+      ['reports', 'general-ledger', params] as const,
   },
   financial: {
     moneySnapshot: ['financial', 'money-snapshot'] as const,
@@ -116,5 +142,12 @@ export const queryKeys = {
   documents: {
     list: (filter: DocumentListFilter) => ['documents', 'list', filter] as const,
     detail: (id: string) => ['documents', 'detail', id] as const,
+  },
+  exports: {
+    /** Keyed by period: the pack's every document is a function of it. */
+    accountantPack: (params: Record<string, string | undefined>) =>
+      ['exports', 'accountant-pack', params] as const,
+    /** Unparameterised — a partial data export is not a data export. */
+    data: ['exports', 'data'] as const,
   },
 };

@@ -90,8 +90,9 @@ export function DisposeAssetDialog({
           <DialogHeader>
             <DialogTitle>Dispose {assetName}</DialogTitle>
             <DialogDescription>
-              Original cost {cost}. Posts a real journal entry immediately (Cr Fixed Assets, plus
-              any gain or loss against proceeds) and can only be done once for this asset.
+              What it cost you: {cost}. Saved the moment you record it, along with whatever the
+              business gained or lost against what it was paid. This can only be done once for this
+              item.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -107,7 +108,8 @@ export function DisposeAssetDialog({
                 required
               />
               <p className="text-xs text-muted-foreground">
-                Leave at 0.00 for a scrapped or donated asset — the full cost posts as a loss.
+                Leave at 0.00 for a scrapped or donated asset — the whole of what it cost you is
+                recorded as a loss.
               </p>
             </div>
             {!proceedsAreZero && (

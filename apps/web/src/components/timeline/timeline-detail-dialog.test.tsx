@@ -5,16 +5,24 @@ import type { FounderSummaryDto, TimelineEntryDto } from '@nfos/shared';
 import { renderWithProviders } from '@/test/render.js';
 import { TimelineDetailDialog } from './timeline-detail-dialog.js';
 
-const { getFounderMock, traceEntityMock } = vi.hoisted(() => ({
-  getFounderMock: vi.fn(),
-  traceEntityMock: vi.fn(),
-}));
+const { getFounderMock, traceEntityMock, listOfficeExpensesMock, listMoneyDepositsMock } =
+  vi.hoisted(() => ({
+    getFounderMock: vi.fn(),
+    traceEntityMock: vi.fn(),
+    listOfficeExpensesMock: vi.fn(),
+    listMoneyDepositsMock: vi.fn(),
+  }));
 vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
     foundersApi: { getFounder: getFounderMock },
     auditEventsApi: { traceEntity: traceEntityMock },
+    // FR-35's repeat dialog reads both simple registers to find the row
+    // behind an entry. Empty is the interesting answer here: this file
+    // tests the control that opens it, not what it finds.
+    officeExpensesApi: { listOfficeExpenses: listOfficeExpensesMock },
+    moneyDepositsApi: { listMoneyDeposits: listMoneyDepositsMock },
   };
 });
 
@@ -48,7 +56,7 @@ describe('TimelineDetailDialog', () => {
     expect(screen.getByText('JE-2026-000001')).toBeInTheDocument();
     expect(screen.getByText('Expense')).toBeInTheDocument();
     expect(screen.getByText('Expense paid')).toBeInTheDocument();
-    expect(screen.getByText('-৳1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('-৳ 1,500.00')).toBeInTheDocument();
   });
 
   it("resolves and shows the entry's founder", async () => {
@@ -73,10 +81,10 @@ describe('TimelineDetailDialog', () => {
     );
   });
 
-  it('the "View full Journal entry" link points at this entry\'s own id', () => {
+  it('the "See what we recorded" link points at this entry\'s own id', () => {
     getFounderMock.mockResolvedValue(FOUNDER);
     renderWithProviders(<TimelineDetailDialog entry={entry()} onOpenChange={vi.fn()} />);
-    expect(screen.getByRole('link', { name: 'View full Journal entry' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'See what we recorded' })).toHaveAttribute(
       'href',
       '/journal/e1',
     );
@@ -91,6 +99,53 @@ describe('TimelineDetailDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Trace' }));
 
     await waitFor(() => expect(traceEntityMock).toHaveBeenCalledWith('journal-entry', 'e1'));
+  });
+
+  it('offers "Do this again" on an entry a founder repeats (FR-35)', () => {
+    // The label promises a form, not an outcome. A founder who reads
+    // "Repeat" and gets a permanent entry has been misled, and permanent is
+    // what a recorded entry is.
+    getFounderMock.mockResolvedValue(FOUNDER);
+    renderWithProviders(<TimelineDetailDialog entry={entry()} onOpenChange={vi.fn()} />);
+
+    expect(screen.getByRole('button', { name: 'Do this again' })).toBeInTheDocument();
+  });
+
+  it('never offers to repeat a correction', () => {
+    // Repeating a reversal would cancel the same entry a second time. A
+    // founder pressing "do this again" on a fix means the original action.
+    getFounderMock.mockResolvedValue(FOUNDER);
+    renderWithProviders(
+      <TimelineDetailDialog
+        entry={entry({ entryType: 'REVERSAL', reversalOfEntryId: 'orig-1' })}
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole('button', { name: 'Do this again' })).not.toBeInTheDocument();
+  });
+
+  it('closes this dialog and opens the filled-in form, recording nothing on the way', async () => {
+    getFounderMock.mockResolvedValue(FOUNDER);
+    listOfficeExpensesMock.mockResolvedValue([]);
+    listMoneyDepositsMock.mockResolvedValue([]);
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(<TimelineDetailDialog entry={entry()} onOpenChange={onOpenChange} />);
+
+    await user.click(screen.getByRole('button', { name: 'Do this again' }));
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    // The repeat dialog reads two registers, so it must not be mounted
+    // until it is asked for — otherwise every Timeline visit pays for a
+    // control most visits never touch. Its arrival is what this asserts:
+    // it goes looking for the original the moment it mounts, and never
+    // before.
+    await waitFor(() =>
+      expect(
+        screen.getByText(/was not recorded through a form we can open again/),
+      ).toBeInTheDocument(),
+    );
   });
 
   it('Close calls onOpenChange(false)', async () => {

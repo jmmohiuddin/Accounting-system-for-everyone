@@ -36,12 +36,16 @@ const toastVariants = cva(
     'data-[state=open]:animate-in data-[state=closed]:animate-out ' +
     'data-[swipe=end]:animate-out data-[state=closed]:fade-out-80 ' +
     'data-[state=closed]:slide-out-to-right-full data-[state=open]:slide-in-from-top-full ' +
-    'data-[state=open]:sm:slide-in-from-bottom-full',
+    'data-[state=open]:sm:slide-in-from-bottom-full ' +
+    // A-08. A toast slides in from off-screen, which is the loudest motion
+    // in the app and the one a motion-sensitive reader least wants; the
+    // toast still appears and still announces, it simply arrives in place.
+    'motion-reduce:animate-none',
   {
     variants: {
       variant: {
         default: 'border-border bg-background text-foreground',
-        destructive: 'border-destructive bg-destructive text-destructive-foreground',
+        destructive: 'border-destructive bg-destructive-surface text-destructive-foreground',
         // Semantic state color, not a brand color — same emerald used by
         // Badge/Alert's `success` variant (Design System §2.3).
         success: 'border-emerald-600/50 bg-background text-foreground dark:border-emerald-500/50',
@@ -70,8 +74,12 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      'inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent ' +
-        'px-3 text-sm font-medium transition-colors hover:bg-secondary focus:outline-none ' +
+      // A-04: 44px, not the upstream 32px. A toast action is the offer of an
+      // undo or a retry, and it is the one control in the app the user has
+      // only a few seconds to hit — the last place to make a target small.
+      'inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border bg-transparent ' +
+        'px-3 text-sm font-medium transition-colors motion-reduce:transition-none ' +
+        'hover:bg-secondary focus:outline-none ' +
         'focus:ring-2 focus:ring-ring disabled:pointer-events-none disabled:opacity-50',
       className,
     )}
@@ -87,7 +95,11 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      'absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity ' +
+      // A-04: 16px of ink in a 44px box. A dismiss cross should not compete
+      // with the toast's own action for attention, so the paint stays small
+      // and the target grows around it.
+      'absolute right-1 top-1 inline-flex h-11 w-11 items-center justify-center rounded-md ' +
+        'text-foreground/50 opacity-0 transition-opacity motion-reduce:transition-none ' +
         'hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 ' +
         'group-hover:opacity-100',
       className,

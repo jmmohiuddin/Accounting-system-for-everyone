@@ -19,7 +19,7 @@ describe('StatCard', () => {
     rerender(
       <StatCard
         label="Marketing Expense"
-        value="৳65,000"
+        value="৳ 65,000.00"
         trend={{ direction: 'up', label: 'Up 18% this month', isPositive: false }}
       />,
     );

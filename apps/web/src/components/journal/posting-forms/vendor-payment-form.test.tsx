@@ -35,6 +35,15 @@ const CATEGORY: AccountSummaryDto = {
   equitySubtype: null,
   founderId: null,
   archivedAt: null,
+  systemRole: null,
+  liquidityClass: null,
+  incomeStatementClass: null,
+  cashFlowClass: null,
+  parentAccountId: null,
+  isContra: false,
+  contraOfAccountId: null,
+  isSystem: false,
+  normalBalance: 'DEBIT',
 };
 
 function postedEntry(): JournalEntryDto {
@@ -48,6 +57,9 @@ function postedEntry(): JournalEntryDto {
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType: null,
+    sourceId: null,
+    reversedByEntryId: null,
     lines: [],
   };
 }
@@ -67,7 +79,7 @@ describe('VendorPaymentForm', () => {
     await user.selectOptions(screen.getByLabelText('Category'), '6100');
     await user.selectOptions(screen.getByLabelText('Paid from'), 'ma1');
     await user.type(screen.getByLabelText('Amount'), '250');
-    await user.click(screen.getByRole('button', { name: 'Post entry' }));
+    await user.click(screen.getByRole('button', { name: 'Record this' }));
 
     await waitFor(() => expect(onPosted).toHaveBeenCalled());
     expect(recordVendorPaymentMock.mock.calls[0]?.[0]).toEqual({

@@ -5,16 +5,19 @@ import { describe, expect, it, vi } from 'vitest';
 import type {
   ClientDueReportDto,
   DashboardDto,
+  NeedsAttentionDto,
   PaginatedResponseDto,
   ProfitAndLossDto,
   SubscriptionListResponseDto,
   TimelineEntryDto,
   VendorDueReportDto,
 } from '@nfos/shared';
+import { makeDashboard, makeMoneySnapshot, makeRunway } from '@/test/dashboard-fixture.js';
 import { DashboardPage } from './dashboard-page.js';
 
 const {
   getDashboardMock,
+  getNeedsAttentionMock,
   getTimelineMock,
   getClientDueReportMock,
   getVendorDueReportMock,
@@ -22,6 +25,7 @@ const {
   listSubscriptionsMock,
 } = vi.hoisted(() => ({
   getDashboardMock: vi.fn(),
+  getNeedsAttentionMock: vi.fn(),
   getTimelineMock: vi.fn(),
   getClientDueReportMock: vi.fn(),
   getVendorDueReportMock: vi.fn(),
@@ -32,7 +36,10 @@ vi.mock('@/api', async () => {
   const actual = await vi.importActual<typeof import('@/api')>('@/api');
   return {
     ...actual,
-    dashboardApi: { getDashboard: getDashboardMock },
+    dashboardApi: {
+      getDashboard: getDashboardMock,
+      getNeedsAttention: getNeedsAttentionMock,
+    },
     timelineApi: { getTimeline: getTimelineMock },
     clientDueApi: { getClientDueReport: getClientDueReportMock },
     vendorDueApi: { getVendorDueReport: getVendorDueReportMock },
@@ -89,26 +96,9 @@ function vendorDueReport(): VendorDueReportDto {
 }
 
 function dashboard(): DashboardDto {
-  return {
-    moneySnapshot: {
-      moneyLocations: [
-        { moneyAccountId: 'ma1', name: 'Main Bank', type: 'BANK', balance: '150000.00' },
-      ],
-      totalLiquid: '150000.00',
-      totalAssets: '0.00',
-      totalNetWorth: '150000.00',
-    },
-    founderEquity: [
-      {
-        founderId: 'f1',
-        founderName: 'Abul Bashar Maruf',
-        capitalBalance: '150000.00',
-        profitShareBalance: '0.00',
-        totalEquity: '150000.00',
-      },
-    ],
-    runway: { liquidBalance: '150000.00', avgMonthlyExpense: '0.00', runwayMonths: null },
-  };
+  return makeDashboard({
+    runway: makeRunway({ avgMonthlyExpense: '0.00', runwayMonths: null }),
+  });
 }
 
 function timelinePage(items: TimelineEntryDto[] = []): PaginatedResponseDto<TimelineEntryDto> {
@@ -117,6 +107,10 @@ function timelinePage(items: TimelineEntryDto[] = []): PaginatedResponseDto<Time
 
 function subscriptionsResponse(): SubscriptionListResponseDto {
   return { items: [], reminderWindowDays: 14 };
+}
+
+function needsAttention(items: NeedsAttentionDto['items'] = []): NeedsAttentionDto {
+  return { checkedAt: '2026-08-17T10:00:00.000Z', items };
 }
 
 function renderPage(
@@ -134,6 +128,7 @@ function renderPage(
 describe('DashboardPage', () => {
   it('renders both sections once both reads succeed', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
+    getNeedsAttentionMock.mockResolvedValue(needsAttention());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
@@ -164,6 +159,7 @@ describe('DashboardPage', () => {
 
   it('the two sections load and fail independently', async () => {
     getDashboardMock.mockResolvedValue(dashboard());
+    getNeedsAttentionMock.mockResolvedValue(needsAttention());
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
@@ -178,16 +174,59 @@ describe('DashboardPage', () => {
   });
 
   it('renders empty states when there is genuinely no data yet', async () => {
-    getDashboardMock.mockResolvedValue({
-      moneySnapshot: {
-        moneyLocations: [],
-        totalLiquid: '0.00',
-        totalAssets: '0.00',
-        totalNetWorth: '0.00',
-      },
-      founderEquity: [],
-      runway: { liquidBalance: '0.00', avgMonthlyExpense: '0.00', runwayMonths: null },
-    } satisfies DashboardDto);
+    getDashboardMock.mockResolvedValue(
+      makeDashboard({
+        moneySnapshot: makeMoneySnapshot({
+          moneyLocations: [],
+          totalLiquid: '0.00',
+          totalAssets: '0.00',
+          totalLiabilities: '0.00',
+          totalEquity: '0.00',
+          totalNetWorth: '0.00',
+        }),
+        founderEquity: [],
+        runway: makeRunway({
+          liquidBalance: '0.00',
+          avgMonthlyExpense: '0.00',
+          runwayMonths: null,
+        }),
+      }) satisfies DashboardDto,
+    );
+    getNeedsAttentionMock.mockResolvedValue(needsAttention());
+    getClientDueReportMock.mockResolvedValue(clientDueReport());
+    getVendorDueReportMock.mockResolvedValue(vendorDueReport());
+    getProfitAndLossMock.mockResolvedValue(profitAndLoss());
+    getTimelineMock.mockResolvedValue(timelinePage([]));
+    listSubscriptionsMock.mockResolvedValue(subscriptionsResponse());
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('No money accounts yet')).toBeInTheDocument());
+    expect(screen.getByText('No founder equity yet')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('No activity yet')).toBeInTheDocument());
+  });
+
+  it('puts what needs attention above the figures (FR-176)', async () => {
+    // Order is the feature. A founder who has to scroll past their money
+    // snapshot to find out their books do not add up has not been told —
+    // and the panel is the only thing in this product that volunteers bad
+    // news, so it is the one thing that cannot be below the fold.
+    getDashboardMock.mockResolvedValue(dashboard());
+    getNeedsAttentionMock.mockResolvedValue(
+      needsAttention([
+        {
+          id: 'integrity',
+          kind: 'INTEGRITY_CHECK_FAILED',
+          severity: 'CRITICAL',
+          title: '2 safety checks on your books failed',
+          whatToDo: 'Open the checks and read which one failed.',
+          actionLabel: 'See what failed',
+          actionHref: '/verification',
+          count: 2,
+          amount: null,
+        },
+      ]),
+    );
     getClientDueReportMock.mockResolvedValue(clientDueReport());
     getVendorDueReportMock.mockResolvedValue(vendorDueReport());
     getProfitAndLossMock.mockResolvedValue(profitAndLoss());
@@ -196,8 +235,26 @@ describe('DashboardPage', () => {
 
     renderPage();
 
-    await waitFor(() => expect(screen.getByText('No money accounts yet')).toBeInTheDocument());
-    expect(screen.getByText('No founder equity yet')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText('No activity yet')).toBeInTheDocument());
+    const attention = await screen.findByText('2 safety checks on your books failed');
+    const snapshot = await screen.findByText('Main Bank');
+    expect(attention.compareDocumentPosition(snapshot)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('keeps the money figures when the attention read is the one that fails', async () => {
+    // The attention read runs every integrity check, so it is both the
+    // slowest and the likeliest to break. It must never take the founder's
+    // money snapshot down with it.
+    getDashboardMock.mockResolvedValue(dashboard());
+    getNeedsAttentionMock.mockRejectedValue(new Error('boom'));
+    getClientDueReportMock.mockResolvedValue(clientDueReport());
+    getVendorDueReportMock.mockResolvedValue(vendorDueReport());
+    getProfitAndLossMock.mockResolvedValue(profitAndLoss());
+    listSubscriptionsMock.mockResolvedValue(subscriptionsResponse());
+    getTimelineMock.mockResolvedValue(timelinePage([]));
+
+    renderPage();
+
+    await waitFor(() => expect(screen.getByText('Main Bank')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Couldn't load this")).toBeInTheDocument());
   });
 });

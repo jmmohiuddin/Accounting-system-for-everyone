@@ -35,7 +35,7 @@ describe('TimelineTable', () => {
     expect(screen.getByText('JE-2026-000001')).toBeInTheDocument();
     expect(screen.getByText('Expense')).toBeInTheDocument();
     expect(screen.getByText('Expense paid')).toBeInTheDocument();
-    expect(screen.getByText('-৳1,500.00')).toBeInTheDocument();
+    expect(screen.getByText('-৳ 1,500.00')).toBeInTheDocument();
   });
 
   it('resolves founderId to the founder name', async () => {
