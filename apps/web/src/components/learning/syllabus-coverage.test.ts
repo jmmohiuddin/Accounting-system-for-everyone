@@ -48,8 +48,18 @@ function findDocumentOne(): string {
 
 const DOCUMENT_ONE = findDocumentOne();
 
-/** Concept rows look like `| AC-001 | statement | source | … |`. */
-const CONCEPT_ROW = /^\| (AC-\d+[a-z]?) \|/gm;
+/**
+ * Concept rows look like `| AC-001 | statement | source | … |`.
+ *
+ * Tolerant of column padding on purpose. This began as `^\| (AC-\d+) \|`,
+ * requiring exactly one space, and it worked until Prettier reformatted
+ * Document 1's tables and padded some columns to two — at which point it
+ * silently stopped seeing fourteen rows and reported them as ids invented
+ * here that the document never had. The transcription was right; the reader
+ * was brittle. A parser for a hand-maintained document must not depend on
+ * whitespace a formatter is free to change.
+ */
+const CONCEPT_ROW = /^\|\s*(AC-\d+[a-z]?)\s*\|/gm;
 
 function conceptIdsInDocumentOne(): string[] {
   const text = readFileSync(DOCUMENT_ONE, 'utf8');
@@ -88,6 +98,18 @@ describe('the concept list itself', () => {
     // grow by itself.
     const inDocument = conceptIdsInDocumentOne();
     const transcribed = SYLLABUS_CONCEPTS.map((concept) => concept.id);
+
+    // Checked BEFORE the two comparisons, because an extractor that matches
+    // nothing makes both of them pass on empty arrays — the same
+    // vacuous-success failure this whole file exists to prevent, one level
+    // down. It has already happened once: a whitespace-sensitive regex
+    // stopped seeing fourteen rows after the document was reformatted.
+    expect(
+      inDocument.length,
+      `Only ${inDocument.length} concept ids were read out of Document 1, which is far ` +
+        'too few — the row pattern has almost certainly stopped matching the document ' +
+        'rather than the document having shrunk. Fix the parser, not this number.',
+    ).toBeGreaterThan(150);
 
     expect(transcribed.filter((id) => !inDocument.includes(id))).toEqual([]);
     expect(inDocument.filter((id) => !transcribed.includes(id))).toEqual([]);
