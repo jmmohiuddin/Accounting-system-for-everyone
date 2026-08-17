@@ -1,10 +1,13 @@
-import { AlertTriangle, CheckCircle2, Info, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, Info, ShieldCheck } from 'lucide-react';
 import { QueryBoundary } from '@/components/query-boundary.js';
 import { Badge, type BadgeProps } from '@/components/ui/badge.js';
 import { Button } from '@/components/ui/button.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { formatStatementTimestamp } from '@/components/statements/statement-format.js';
+import { useAcknowledgeAlert, useAlerts } from '@/query/hooks/use-alerts.js';
+import { useFounders } from '@/query/hooks/use-founders.js';
 import { useVerificationReport } from '@/query/hooks/use-verification.js';
+import type { AlertDto, AlertStatus } from '@/api/endpoints/alerts.js';
 import type {
   VerificationCheckStatus,
   VerificationFindingDto,
@@ -63,6 +66,153 @@ const STATUS_ICON = {
   FAIL: AlertTriangle,
 } as const;
 
+/**
+ * ══════════════════════════════════════════════════════════════════════
+ *  Alerts (FR-194) — and why they are on THIS page.
+ * ══════════════════════════════════════════════════════════════════════
+ *
+ * An alert's own `actionHref` is `/verification`. It is written that way
+ * because the only useful next step after "a safety check on your books
+ * failed" is reading which one — so this is the screen a founder is already
+ * being sent to, from the dashboard panel, from a notification, and one day
+ * from an email.
+ *
+ * Putting the acknowledgement here rather than on an alerts screen of its
+ * own is therefore not a shortcut. A separate screen would list the same
+ * failure the panel and the report below already state, and would ask the
+ * reader to press "Seen" somewhere other than where they went to see it.
+ *
+ * ── Why "Seen" is a real button and not a dismiss ──────────────────────
+ *
+ * Acknowledging silences that failure's fingerprint on the server until the
+ * check passes and fails again. It does not clear the dashboard panel and
+ * does not change a single figure, because the check still fails — an
+ * acknowledged alert that made the warning disappear would be a dismiss
+ * button pretending to be a fix. What it buys is that the same problem
+ * stops shouting every night, which is the only thing standing between an
+ * alerting channel and wallpaper.
+ *
+ * ── Why resolved alerts stay on screen ─────────────────────────────────
+ *
+ * The whole argument for a durable record is somebody arriving on Monday
+ * asking what fired over the weekend. An alert that vanished the moment it
+ * was fixed would answer that question with silence, and a founder cannot
+ * tell "nothing happened" from "something happened and I was not here".
+ */
+
+const ALERT_STATUS_WORD: Record<AlertStatus, string> = {
+  OPEN: 'Not yet seen',
+  ACKNOWLEDGED: 'Seen',
+  RESOLVED: 'Fixed since',
+};
+
+/** D6 / A-03: the colour never carries the meaning alone — every badge
+ * renders its word. */
+const ALERT_STATUS_VARIANT: Record<AlertStatus, NonNullable<BadgeProps['variant']>> = {
+  OPEN: 'destructive',
+  ACKNOWLEDGED: 'secondary',
+  RESOLVED: 'success',
+};
+
+function AlertCard({
+  alert,
+  acknowledgedByName,
+  onAcknowledge,
+  isAcknowledging,
+}: {
+  alert: AlertDto;
+  /** Null when the name cannot be resolved — see the caller. */
+  acknowledgedByName: string | null;
+  onAcknowledge: () => void;
+  isAcknowledging: boolean;
+}) {
+  return (
+    <li className="rounded-lg border border-border bg-card p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h3 className="text-sm font-semibold text-foreground">{alert.title}</h3>
+        <Badge variant={ALERT_STATUS_VARIANT[alert.status]}>
+          {ALERT_STATUS_WORD[alert.status]}
+        </Badge>
+      </div>
+
+      {/* Written by the server and rendered verbatim. Re-wording it here
+          would put a second, unswept copy of a serious message in the
+          product, and would let this screen and a future email describe the
+          same failure differently. */}
+      <p className="mt-2 text-sm text-muted-foreground">{alert.body}</p>
+
+      <p className="mt-2 text-xs text-muted-foreground">
+        Found {formatStatementTimestamp(alert.raisedAt)}.
+        {alert.acknowledgedAt && (
+          <>
+            {' '}
+            {acknowledgedByName ? `Seen by ${acknowledgedByName}` : 'Seen'}{' '}
+            {formatStatementTimestamp(alert.acknowledgedAt)}.
+          </>
+        )}
+        {alert.resolvedAt && <> Fixed by {formatStatementTimestamp(alert.resolvedAt)}.</>}
+      </p>
+
+      {alert.status !== 'ACKNOWLEDGED' && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-3"
+          onClick={onAcknowledge}
+          loading={isAcknowledging}
+          loadingLabel="Recording that you have seen it…"
+        >
+          I have seen this
+        </Button>
+      )}
+    </li>
+  );
+}
+
+function AlertsSection() {
+  const alerts = useAlerts();
+  const founders = useFounders();
+  const acknowledge = useAcknowledgeAlert();
+
+  // Silence is a reachable state, deliberately. A panel that always has
+  // something in it is a panel a founder learns to scroll past, and then
+  // the one time it matters they scroll past that too.
+  if (!alerts.data || alerts.data.length === 0) return null;
+
+  /** The founder list is a separate, independently-failing read. A name we
+   * cannot look up must never stop the acknowledgement itself from being
+   * shown — so this returns null and the card says "Seen" without one,
+   * rather than the section refusing to render. */
+  const nameFor = (founderId: string | null): string | null =>
+    founders.data?.find((founder) => founder.id === founderId)?.name ?? null;
+
+  return (
+    <section className="space-y-3" aria-labelledby="alerts-heading">
+      <h2 id="alerts-heading" className="text-lg font-semibold text-foreground">
+        <BellRing className="mr-1.5 inline h-5 w-5 align-[-3px]" aria-hidden="true" />
+        What we have told you about
+      </h2>
+      <p className="text-sm text-muted-foreground">
+        Every time these checks were run and something was wrong, it was written down here. Saying
+        you have seen one stops it being raised again for the same problem — it does not fix the
+        problem, and the check will keep failing until you do.
+      </p>
+      <ul className="space-y-3">
+        {alerts.data.map((alert) => (
+          <AlertCard
+            key={alert.id}
+            alert={alert}
+            acknowledgedByName={nameFor(alert.acknowledgedByFounderId)}
+            onAcknowledge={() => acknowledge.mutate(alert.id)}
+            isAcknowledging={acknowledge.isPending && acknowledge.variables === alert.id}
+          />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function VerificationSkeleton() {
   return (
     <div className="space-y-3" role="status" aria-label="Checking your books">
@@ -113,6 +263,15 @@ export function VerificationReportPage() {
           Check again
         </Button>
       </div>
+
+      {/* Outside the report's own boundary, and above it. Above, because a
+          founder who arrived here from an alert came to deal with THAT, and
+          a screen that made them scroll past a fresh report to find it has
+          buried the thing it sent them for. Outside, because the two are
+          independent reads — the integrity run walks every invariant in the
+          ledger, and an alert somebody needs to acknowledge must not be
+          hidden behind it failing or being slow. */}
+      <AlertsSection />
 
       {/* A-07: the verdict is announced when it arrives, not only shown.
           `polite` rather than `assertive` — this is a result the reader

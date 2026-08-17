@@ -193,6 +193,20 @@ describe('DocumentsPage (PRD 71)', () => {
       expect(screen.getByRole('option', { name: 'Assets' })).toBeInTheDocument();
     });
 
+    /**
+     * The state `mode/simple-mode-vocabulary.test.tsx` renders a screen in
+     * once it joins SIMPLE_SCREENS: mounted, nothing chosen, no query
+     * fired. Asserted here too, so that guard's entry cannot be the first
+     * thing to discover a leak in copy this workstream owns.
+     */
+    it('carries no Tier 1 term before anything has been chosen', async () => {
+      const { container } = renderPage('SIMPLE');
+
+      await waitFor(() => expect(screen.getByText('No record chosen yet')).toBeInTheDocument());
+      const violations = findTier1Violations(container);
+      expect(violations, describeTier1Violations(violations)).toEqual([]);
+    });
+
     it('carries no Tier 1 term in Simple mode, files and all', async () => {
       const user = userEvent.setup();
       const { container } = renderPage('SIMPLE');
