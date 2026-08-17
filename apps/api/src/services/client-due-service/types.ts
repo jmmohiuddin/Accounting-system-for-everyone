@@ -161,6 +161,54 @@ export interface InvoiceWithDue extends InvoiceDue {
   receipts: Receipt[];
 }
 
+/**
+ * Something that happened alongside a write that SUCCEEDED, and that the
+ * founder needs to know about (FR-70).
+ *
+ * Not an error. The transaction committed; there is nothing to retry and
+ * nothing to fix. An error would say the opposite, and would push a caller
+ * into a failure branch for a record that exists.
+ */
+export interface PostingWarning {
+  code: 'CREDIT_LIMIT_EXCEEDED';
+  /** Plain language, ready to render. Names the figures — a warning that a
+   * limit was exceeded without saying by how much makes the reader go and
+   * look it up, which is the moment they stop reading warnings. */
+  message: string;
+  details: Record<string, string>;
+}
+
+/**
+ * What `createInvoice` returns: the invoice, AND anything worth saying
+ * about it.
+ *
+ * ── Why this is an envelope rather than a field on the invoice ─────────
+ *
+ * No 2xx response can be made impossible to ignore — 2xx means success and
+ * this write succeeded, so a caller reading only a status code learns
+ * nothing either way. What an envelope CAN do is make the payload
+ * unreachable without stepping over the warnings: a caller that expects the
+ * invoice at the top level gets `undefined` at its first field access,
+ * immediately and loudly, instead of silently dropping a warning.
+ *
+ * This reshaped a response that had already shipped. That was acceptable
+ * for exactly one reason, and it is worth writing down because it will stop
+ * being true: THE ONLY CONSUMER IS OUR OWN WEB CLIENT, so `tsc` enumerates
+ * every call site and the compiler does the work. The day an external
+ * consumer exists, this endpoint needs a version rather than a quiet
+ * reshape.
+ */
+export interface CreateInvoiceResult {
+  /** Named `created`, not `invoice`: `InvoiceWithDue` already has an
+   * `.invoice` inside it, and `result.invoice.invoice` reads like a
+   * mistake. The HTTP envelope calls it `invoice` because the DTO there is
+   * flat. */
+  created: InvoiceWithDue;
+  /** ALWAYS present, `[]` when there is nothing to say. An empty array is
+   * a positive statement; an absent field is a question. */
+  warnings: PostingWarning[];
+}
+
 export interface ClientDue {
   client: Client;
   totalDue: Prisma.Decimal;
@@ -208,7 +256,9 @@ export interface ClientDueService {
    * Receivable, credit revenue per line, credit TAX_PAYABLE for the VAT —
    * in one database transaction. This is the moment revenue is recognized;
    * it is no longer recognized when cash arrives. */
-  createInvoice(input: CreateInvoiceInput): Promise<InvoiceWithDue>;
+  /** Returns the invoice AND any warnings raised by creating it — see
+   * `CreateInvoiceResult` for why the shape is an envelope. */
+  createInvoice(input: CreateInvoiceInput): Promise<CreateInvoiceResult>;
   listInvoices(filter?: InvoiceListFilter): Promise<InvoiceDue[]>;
   /** Throws NotFoundError when no such Invoice exists. */
   getInvoice(id: string): Promise<InvoiceWithDue>;

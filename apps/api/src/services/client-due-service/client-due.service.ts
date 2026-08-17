@@ -59,8 +59,10 @@ import type {
   CreateClientInput,
   CreateInvoiceInput,
   InvoiceDue,
+  CreateInvoiceResult,
   InvoiceListFilter,
   InvoiceWithDue,
+  PostingWarning,
   ReceiptAllocationInput,
   RecordCreditNoteInput,
   RecordReceiptInput,
@@ -159,7 +161,7 @@ export class ClientDueServiceImpl implements ClientDueService {
     this.events.publish(createEvent('client.archived', { clientId: id }));
   }
 
-  async createInvoice(input: CreateInvoiceInput): Promise<InvoiceWithDue> {
+  async createInvoice(input: CreateInvoiceInput): Promise<CreateInvoiceResult> {
     const client = await this.clients.findById(input.clientId);
     if (!client) {
       throw new NotFoundError(`Client ${input.clientId} does not exist`);
@@ -277,6 +279,10 @@ export class ClientDueServiceImpl implements ClientDueService {
     const invoiceId = generateId();
     let postedReferenceNumber = '';
 
+    // FR-70 — the credit-limit snapshot, taken BEFORE the write so the
+    // figures it records are the ones the founder is warned about.
+    const creditCheck = await this.assessCreditLimit(client, subtotal.plus(vatAmount));
+
     const invoice = await this.invoiceUow.runSerializable(async (ctx) => {
       const entry = await this.journalPosting.postWithinTransaction(ctx, {
         entryType: 'REVENUE',
@@ -316,6 +322,11 @@ export class ClientDueServiceImpl implements ClientDueService {
         vatExemptReason: input.vatExempt ? input.vatExemptReason : null,
         vatAmount,
         journalEntryId: entry.id,
+        // All three or none — the DB enforces it. `assessCreditLimit`
+        // returns nulls together when no limit was agreed.
+        creditLimitAtIssue: creditCheck.creditLimitAtIssue,
+        outstandingAfterIssue: creditCheck.outstandingAfterIssue,
+        creditLimitOverage: creditCheck.creditLimitOverage,
         lines: lineData,
       });
     });
@@ -323,7 +334,99 @@ export class ClientDueServiceImpl implements ClientDueService {
     this.publishInvoiceIssued(invoice, postedReferenceNumber);
 
     const due = computeInvoiceSettlement(invoice, new Date());
-    return { ...due, lines: invoice.lines, receipts: invoice.receipts };
+    return {
+      created: { ...due, lines: invoice.lines, receipts: invoice.receipts },
+      warnings: creditCheck.warnings,
+    };
+  }
+
+  /**
+   * What the client's credit limit says about an invoice about to be
+   * raised — the snapshot to store, and the warning to show.
+   *
+   * ── It warns; it cannot refuse ─────────────────────────────────────
+   *
+   * Ruled 2026-08-17. A credit limit is a POLICY, not a physical
+   * impossibility: BR-19's money floor refuses because the cash genuinely
+   * is not there, whereas a customer going over their limit is a business
+   * judgement and the sale actually happened. A system that will not record
+   * something that occurred pushes the user to record it wrongly somewhere
+   * else, and that workaround is what corrupts books. Nothing in this
+   * method throws.
+   *
+   * ── Why the extra read is free for almost everybody ────────────────
+   *
+   * `creditLimit` is nullable and means "no limit agreed", which is the
+   * common case. When it is null this returns immediately, so no invoice
+   * for a client without a limit pays for a second query.
+   *
+   * ── A race that is deliberately not closed ─────────────────────────
+   *
+   * Two invoices raised concurrently for the same client each read the
+   * balance before the other commits, so both could report the same
+   * headroom. That is accepted rather than serialised: this is a warning,
+   * not a control, and the worst outcome is a founder being told about a
+   * breach one invoice later. Locking a client's whole invoice history to
+   * sharpen an advisory message would cost far more than it protects.
+   */
+  private async assessCreditLimit(
+    client: Client,
+    invoiceTotal: Prisma.Decimal,
+  ): Promise<{
+    creditLimitAtIssue: Prisma.Decimal | null;
+    outstandingAfterIssue: Prisma.Decimal | null;
+    creditLimitOverage: Prisma.Decimal | null;
+    warnings: PostingWarning[];
+  }> {
+    if (client.creditLimit === null) {
+      // NOT a zero limit. All three null records "no limit was agreed",
+      // which must stay distinguishable from "a limit applied and was
+      // respected" — see the Invoice schema comment.
+      return {
+        creditLimitAtIssue: null,
+        outstandingAfterIssue: null,
+        creditLimitOverage: null,
+        warnings: [],
+      };
+    }
+
+    const existing = await this.invoices.findMany({ clientId: client.id });
+    const asOf = new Date();
+    const outstandingBefore = existing.reduce((sum, row) => {
+      const outstanding = computeInvoiceSettlement(row, asOf).outstandingAmount;
+      return outstanding.greaterThan(0) ? sum.plus(outstanding) : sum;
+    }, zero());
+    const outstandingAfterIssue = outstandingBefore.plus(invoiceTotal);
+
+    // Floored at zero: an invoice comfortably inside its limit has an
+    // overage of nothing, not of "minus the headroom".
+    const overage = Prisma.Decimal.max(zero(), outstandingAfterIssue.minus(client.creditLimit));
+
+    const warnings: PostingWarning[] = overage.greaterThan(0)
+      ? [
+          {
+            code: 'CREDIT_LIMIT_EXCEEDED',
+            message:
+              `${client.name} now owes ${formatTaka(outstandingAfterIssue.toFixed(2))}, which is ` +
+              `${formatTaka(overage.toFixed(2))} more than the ` +
+              `${formatTaka(client.creditLimit.toFixed(2))} limit agreed with them. The invoice ` +
+              'has been recorded — this is for you to know about, not something to fix.',
+            details: {
+              clientId: client.id,
+              creditLimit: client.creditLimit.toFixed(2),
+              outstandingAfter: outstandingAfterIssue.toFixed(2),
+              overage: overage.toFixed(2),
+            },
+          },
+        ]
+      : [];
+
+    return {
+      creditLimitAtIssue: client.creditLimit,
+      outstandingAfterIssue,
+      creditLimitOverage: overage,
+      warnings,
+    };
   }
 
   /** Resolves each DISTINCT per-line revenue code once, and verifies each

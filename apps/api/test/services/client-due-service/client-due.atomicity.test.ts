@@ -117,7 +117,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         startDate: new Date(),
         createdByFounderId: maruf.id,
       });
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
@@ -190,7 +190,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         startDate: new Date(),
         createdByFounderId: maruf.id,
       });
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,

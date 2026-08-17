@@ -32,6 +32,12 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     vatExempt: false,
     vatExemptReason: null,
     vatAmount: d('50.00'),
+    // FR-70 snapshot — all three null means "no credit limit was agreed
+    // when this invoice was raised", which is the accurate reading for a
+    // fixture that says nothing about limits.
+    creditLimitAtIssue: null,
+    outstandingAfterIssue: null,
+    creditLimitOverage: null,
     createdByFounderId: 'founder-1',
     archivedAt: null,
     createdAt: new Date('2026-01-01T00:00:00.000Z'),

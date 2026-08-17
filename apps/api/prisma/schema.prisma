@@ -1381,6 +1381,30 @@ model Invoice {
   journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
   journalEntry   JournalEntry? @relation("InvoiceIssue", fields: [journalEntryId], references: [id])
 
+  /// ── FR-70 credit-limit snapshot (20260817170000) ─────────────────
+  ///
+  /// What was true about the client's credit limit WHEN THIS INVOICE WAS
+  /// RAISED. Snapshots, never references: the value is stored, not a
+  /// pointer to `Client.creditLimit`, because the whole point is that it
+  /// survives the limit being renegotiated.
+  ///
+  /// All three are NULL together or set together (CHECK constraint). All
+  /// NULL means NO LIMIT WAS AGREED; a limit that applied and was
+  /// respected stores its value with `creditLimitOverage` of 0. Those two
+  /// must stay distinguishable — see the migration.
+  ///
+  /// EVIDENCE, NOT AN INPUT. Nothing may read these to refuse, gate or
+  /// score anything; the limit warns and never blocks. They answer "was
+  /// this invoice raised over the limit?", which cannot be re-derived
+  /// because both the limit and the balance move.
+  creditLimitAtIssue    Decimal? @map("credit_limit_at_issue") @db.Decimal(18, 2)
+  outstandingAfterIssue Decimal? @map("outstanding_after_issue") @db.Decimal(18, 2)
+  /// Arithmetically `GREATEST(0, outstandingAfterIssue - creditLimitAtIssue)`,
+  /// so it is redundant with the two above — stored anyway because it is the
+  /// figure that was SHOWN to the founder. A snapshot records what was
+  /// asserted at the time, not what can be recomputed from its neighbours.
+  creditLimitOverage    Decimal? @map("credit_limit_overage") @db.Decimal(18, 2)
+
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
@@ -1646,9 +1670,11 @@ model MoneyDeposit {
 // deliberately diverging where they don't:
 //   - No VAT anywhere (Architecture has no VAT rule for vendor bills —
 //     BR-15/RV-08 are revenue-side only).
-//   - Bill.dueDate is founder-supplied, never computed — unlike
-//     Invoice.dueDate (always issueDate + 15 days, BR-10), Architecture
-//     names no fixed vendor payment term at all.
+//   - Bill.dueDate WAS founder-supplied and never computed, because
+//     Architecture named no fixed vendor payment term. SUPERSEDED by FR-70
+//     (2026-08-17): vendors now carry `payment_term_days`, so a bill's due
+//     date is derived from the vendor's terms when none is supplied, and
+//     still accepted verbatim when one is. See Bill.dueDate itself.
 //   - Bills carry BOTH an internal, system-assigned, gap-free
 //     `billNumber` (Trigger 9, symmetric with Invoice's BR-05
 //     numbering) AND a free-text `vendorReferenceNumber` — the vendor's
@@ -1755,10 +1781,24 @@ model Bill {
   vendorReferenceNumber String? @map("vendor_reference_number")
 
   billDate DateTime @map("bill_date") @db.Date
-  /// Founder-supplied, never computed (founder decision 2026-07-23:
-  /// "Bills use a founder-supplied due date. Do not assume a default
-  /// payment term.") — the one deliberate divergence from
-  /// Invoice.dueDate's BR-10 auto-computation.
+  /// ── SUPERSEDED, not deleted ──────────────────────────────────────
+  ///
+  /// The rule was: founder-supplied, never computed. Founder decision
+  /// 2026-07-23, verbatim — "Bills use a founder-supplied due date. Do not
+  /// assume a default payment term." — and it was the one deliberate
+  /// divergence from Invoice.dueDate's BR-10 auto-computation. It was
+  /// correct while there was nowhere to record a vendor's terms.
+  ///
+  /// FR-70 (2026-08-17) changed the premise by adding
+  /// `vendors.payment_term_days`. The rule is now: **derived from the
+  /// vendor's terms when no due date is supplied, and taken verbatim when
+  /// one is.** Both halves matter — a bill often carries a due date the
+  /// vendor printed on it that is not their standard terms, so deriving
+  /// ALWAYS would refuse a fact the founder is holding in their hand, and
+  /// deriving NEVER is the daily typing FR-70 exists to remove.
+  ///
+  /// Stored either way, computed once, never recomputed — so changing a
+  /// vendor's terms cannot re-date a bill already recorded.
   dueDate  DateTime @map("due_date") @db.Date
 
   /// The expense category every Payment against this bill posts to —

@@ -81,6 +81,36 @@ export interface InvoiceDto {
   paymentPercentage: number;
 }
 
+/**
+ * Something that happened alongside a write that SUCCEEDED (FR-70).
+ *
+ * Never an error — the record exists and there is nothing to retry.
+ */
+export interface PostingWarningDto {
+  code: 'CREDIT_LIMIT_EXCEEDED';
+  /** Plain language, ready to render as-is. */
+  message: string;
+  details: Record<string, string>;
+}
+
+/**
+ * The 201 body from creating an invoice: the invoice, AND anything worth
+ * saying about it.
+ *
+ * An envelope rather than the invoice itself, so the payload cannot be
+ * reached without stepping over `warnings` — a caller that expects the
+ * invoice at the top level gets `undefined` at its first field access
+ * rather than silently dropping a warning. No 2xx response can be made
+ * impossible to ignore (2xx means success, and this succeeded); this is the
+ * strongest property available.
+ *
+ * `warnings` is ALWAYS present, `[]` when empty.
+ */
+export interface CreateInvoiceResultDto {
+  invoice: InvoiceWithDetailsDto;
+  warnings: PostingWarningDto[];
+}
+
 export interface InvoiceWithDetailsDto extends InvoiceDto {
   lines: InvoiceLineDto[];
   receipts: ReceiptDto[];

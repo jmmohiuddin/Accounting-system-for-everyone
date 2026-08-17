@@ -169,7 +169,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
       //   Dr Accounts Receivable  1050.00
       //     Cr Project Revenue              1000.00
       //     Cr VAT Payable                     50.00
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
@@ -304,7 +304,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
 
       // Hand-computed: an 800.00 VAT-exempt invoice puts 800.00 into
       // Accounts Receivable and recognizes 800.00 of revenue.
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: revenueAccount.code,
@@ -483,7 +483,10 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
       const openingAr = await accountBalance(tx, arAccount.id);
 
       async function issue(amount: string) {
-        return service.createInvoice({
+        // FR-70 — unwrap the envelope here so every caller of this helper
+        // keeps working on the invoice itself. The warnings are asserted
+        // directly against `createInvoice` where they are the subject.
+        const { created } = await service.createInvoice({
           clientId: client.id,
           dealId: deal.id,
           revenueAccountCode: revenueAccount.code,
@@ -492,6 +495,7 @@ describe.skipIf(!dbAvailable)('The accrual cycle (live database)', () => {
           lines: [{ description: 'Work', amount }],
           createdByFounderId: maruf.id,
         });
+        return created;
       }
 
       // Hand-computed: 400.00 + 600.00 = 1000.00 receivable across two

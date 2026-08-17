@@ -5,6 +5,7 @@ import type {
   CreateClientInputDto,
   CreateInvoiceInputDto,
   InvoiceDto,
+  CreateInvoiceResultDto,
   InvoiceWithDetailsDto,
   ReceiptDto,
   RecordReceiptInputDto,
@@ -46,8 +47,18 @@ export function getClientActivity(clientId: string): Promise<ClientActivityItemD
   return request<ClientActivityItemDto[]>(`/clients/${clientId}/activity`);
 }
 
-export function createInvoice(input: CreateInvoiceInputDto): Promise<InvoiceWithDetailsDto> {
-  return request<InvoiceWithDetailsDto>('/invoices', { method: 'POST', body: input });
+/**
+ * Returns an ENVELOPE, not the invoice (FR-70): `{ invoice, warnings }`,
+ * with `warnings` always present and `[]` when there is nothing to say.
+ *
+ * The type here is a hand-written assertion over `request<T>()` — it is not
+ * derived from the server, so it does NOT fail to compile on its own when
+ * the API's response shape changes. Keeping it in step is manual, and it is
+ * what makes every CALLER's mismatch a compile error. It went stale exactly
+ * once, silently, which is how this note came to be written.
+ */
+export function createInvoice(input: CreateInvoiceInputDto): Promise<CreateInvoiceResultDto> {
+  return request<CreateInvoiceResultDto>('/invoices', { method: 'POST', body: input });
 }
 
 export function listInvoices(

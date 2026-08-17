@@ -15,6 +15,7 @@ import {
   ClientDtoSchema,
   ClientDueReportDtoSchema,
   InvoiceDtoSchema,
+  CreateInvoiceResultDtoSchema,
   InvoiceWithDetailsDtoSchema,
   ReceiptDtoSchema,
   UuidString,
@@ -232,11 +233,11 @@ export default async function clientDueRoutes(app: FastifyInstance) {
         summary: 'Create an Invoice (BR-05 numbering, BR-10 due date, BR-15 VAT)',
         security: [{ bearerAuth: [] }],
         body: CreateInvoiceBody,
-        response: { 201: InvoiceWithDetailsDtoSchema },
+        response: { 201: CreateInvoiceResultDtoSchema },
       },
     },
     async (request, reply) => {
-      const invoice = await clientDueService.createInvoice({
+      const result = await clientDueService.createInvoice({
         clientId: request.body.clientId,
         dealId: request.body.dealId,
         revenueAccountCode: request.body.revenueAccountCode,
@@ -246,7 +247,12 @@ export default async function clientDueRoutes(app: FastifyInstance) {
         lines: request.body.lines,
         createdByFounderId: request.user.founderId,
       });
-      return reply.status(201).send(toInvoiceWithDetailsDto(invoice));
+      // The envelope, not the invoice — see CreateInvoiceResultDtoSchema.
+      // `warnings` always ships, empty when there is nothing to say.
+      return reply.status(201).send({
+        invoice: toInvoiceWithDetailsDto(result.created),
+        warnings: result.warnings,
+      });
     },
   );
 

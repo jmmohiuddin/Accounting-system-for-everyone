@@ -99,7 +99,10 @@ export function useCreateInvoice() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateInvoiceInputDto) => clientDueApi.createInvoice(input),
-    onSuccess: (invoice) => {
+    // FR-70 — the response is an envelope, `{ invoice, warnings }`. The
+    // destructuring is the point: a caller cannot reach the invoice without
+    // having the warnings in hand.
+    onSuccess: ({ invoice }) => {
       void queryClient.invalidateQueries({ queryKey: ['client-due'] });
       void queryClient.invalidateQueries({
         queryKey: queryKeys.clientDue.activity(invoice.clientId),

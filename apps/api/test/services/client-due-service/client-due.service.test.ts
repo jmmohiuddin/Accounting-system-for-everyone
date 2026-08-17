@@ -101,6 +101,13 @@ class FakeClientRepo implements ClientRepository {
     const row = this.rows.get(id);
     if (row) this.rows.set(id, { ...row, paymentTermDays });
   }
+
+  /** Test-only: agree a credit limit. `null` is meaningful and different
+   * from zero — no limit agreed, versus a limit of nothing. */
+  setCreditLimit(id: string, creditLimit: Prisma.Decimal | null) {
+    const row = this.rows.get(id);
+    if (row) this.rows.set(id, { ...row, creditLimit });
+  }
   async findMany(filter: Parameters<ClientRepository['findMany']>[0] = {}) {
     return [...this.rows.values()].filter((c) => filter.includeArchived || !c.archivedAt);
   }
@@ -214,6 +221,13 @@ class FakeInvoiceRepo implements InvoiceRepository {
       vatExempt: data.vatExempt,
       vatExemptReason: data.vatExemptReason ?? null,
       vatAmount: d(String(data.vatAmount)),
+      // FR-70 snapshot. `?? null` rather than passthrough: the columns are
+      // nullable in the database and `undefined` is not a value it can
+      // hold, so the fake must land on the same three-nulls-or-three-values
+      // shape the CHECK constraint enforces.
+      creditLimitAtIssue: data.creditLimitAtIssue ?? null,
+      outstandingAfterIssue: data.outstandingAfterIssue ?? null,
+      creditLimitOverage: data.creditLimitOverage ?? null,
       createdByFounderId: data.createdByFounderId,
       archivedAt: null,
       createdAt: new Date(),
@@ -728,7 +742,7 @@ describe('ClientDueServiceImpl', () => {
       const { client, deal } = await makeClientAndDeal();
       clients.setTerms(client.id, 30);
 
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -748,7 +762,7 @@ describe('ClientDueServiceImpl', () => {
       // must produce the date this service produced before terms existed.
       const { client, deal } = await makeClientAndDeal();
 
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -765,7 +779,7 @@ describe('ClientDueServiceImpl', () => {
       const { client, deal } = await makeClientAndDeal();
       clients.setTerms(client.id, 0);
 
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -822,7 +836,7 @@ describe('ClientDueServiceImpl', () => {
 
     it('computes subtotal/VAT correctly and publishes invoice.created', async () => {
       const { client, deal } = await makeClientAndDeal();
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -844,7 +858,7 @@ describe('ClientDueServiceImpl', () => {
 
     it('accepts vatExempt with a reason and posts zero VAT', async () => {
       const { client, deal } = await makeClientAndDeal();
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -861,7 +875,7 @@ describe('ClientDueServiceImpl', () => {
     //    hand-computed expectation) ──────────────────────────────────────
     it('posts Dr Accounts Receivable 1050.00 / Cr Revenue 1000.00 / Cr VAT Payable 50.00', async () => {
       const { client, deal } = await makeClientAndDeal();
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -946,7 +960,7 @@ describe('ClientDueServiceImpl', () => {
 
     it('links the invoice to the entry that issued it, and posts before the row exists', async () => {
       const { client, deal } = await makeClientAndDeal();
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -976,7 +990,10 @@ describe('ClientDueServiceImpl', () => {
         startDate: new Date(),
         createdByFounderId: 'founder-1',
       });
-      return service.createInvoice({
+      // FR-70 — unwrap the envelope here so every caller of this helper
+      // keeps working on the invoice itself. The warnings are asserted
+      // directly against `createInvoice` where they are the subject.
+      const { created } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -985,6 +1002,7 @@ describe('ClientDueServiceImpl', () => {
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',
       });
+      return created;
     }
 
     it('rejects an unknown invoice', async () => {
@@ -1146,7 +1164,10 @@ describe('ClientDueServiceImpl', () => {
 
   describe('recordReceipt — allocations across several invoices (FR-73)', () => {
     async function makeInvoiceFor(clientId: string, dealId: string, amount: string) {
-      return service.createInvoice({
+      // FR-70 — unwrap the envelope here so every caller of this helper
+      // keeps working on the invoice itself. The warnings are asserted
+      // directly against `createInvoice` where they are the subject.
+      const { created } = await service.createInvoice({
         clientId,
         dealId,
         revenueAccountCode: '4100',
@@ -1155,6 +1176,7 @@ describe('ClientDueServiceImpl', () => {
         lines: [{ description: 'Work', amount }],
         createdByFounderId: 'founder-1',
       });
+      return created;
     }
 
     async function twoInvoices() {
@@ -1308,7 +1330,10 @@ describe('ClientDueServiceImpl', () => {
         startDate: new Date(),
         createdByFounderId: 'founder-1',
       });
-      return service.createInvoice({
+      // FR-70 — unwrap the envelope here so every caller of this helper
+      // keeps working on the invoice itself. The warnings are asserted
+      // directly against `createInvoice` where they are the subject.
+      const { created } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',
@@ -1317,6 +1342,7 @@ describe('ClientDueServiceImpl', () => {
         lines: [{ description: 'Work', amount: '1000.00' }],
         createdByFounderId: 'founder-1',
       });
+      return created;
     }
 
     it('writes off a bad debt: Dr Bad Debt Expense 1000.00 / Cr Accounts Receivable 1000.00', async () => {
@@ -1481,6 +1507,158 @@ describe('ClientDueServiceImpl', () => {
     });
 
     /**
+     * FR-70 — the credit limit WARNS and never refuses (ruled 2026-08-17).
+     *
+     * The distinction being defended: BR-19's money floor refuses because
+     * the cash genuinely is not there, so the transaction could not have
+     * happened. A customer going over their credit limit is a business
+     * judgement and the sale DID happen — refusing to record it pushes the
+     * founder to record it wrongly somewhere else.
+     */
+    describe('credit limit', () => {
+      async function clientWithLimit(limit: string | null) {
+        const client = await service.createClient({ name: 'Acme Corp' });
+        clients.setCreditLimit(client.id, limit === null ? null : d(limit));
+        const deal = await deals.create({
+          id: generateId(),
+          clientId: client.id,
+          title: 'Website Rebuild',
+          totalValue: d('1000.00'),
+          startDate: new Date(),
+          createdByFounderId: 'founder-1',
+        });
+        return { client, deal };
+      }
+
+      async function invoiceFor(client: Client, deal: Deal, amount: string) {
+        return service.createInvoice({
+          clientId: client.id,
+          dealId: deal.id,
+          revenueAccountCode: '4100',
+          vatExempt: true,
+          vatExemptReason: 'Export of services',
+          lines: [{ description: 'Work', amount }],
+          createdByFounderId: 'founder-1',
+        });
+      }
+
+      it('records the invoice and warns, rather than refusing it', async () => {
+        // Limit ৳1,000. An invoice of ৳1,200 takes them ৳200 over.
+        const { client, deal } = await clientWithLimit('1000.00');
+        const result = await invoiceFor(client, deal, '1200.00');
+
+        // The invoice EXISTS. This is the whole ruling.
+        expect(result.created.invoice.id).toBeTruthy();
+        expect(result.created.invoice.subtotal.toFixed(2)).toBe('1200.00');
+
+        expect(result.warnings).toHaveLength(1);
+        expect(result.warnings[0]!.code).toBe('CREDIT_LIMIT_EXCEEDED');
+        expect(result.warnings[0]!.details).toEqual({
+          clientId: client.id,
+          creditLimit: '1000.00',
+          outstandingAfter: '1200.00',
+          overage: '200.00',
+        });
+        // The sentence names all three figures — a warning that a limit was
+        // exceeded without saying by how much sends the reader off to look
+        // it up, which is when they stop reading warnings.
+        // `formatTaka` drops a trailing `.00`, so these are the strings a
+        // founder actually reads. The `details` above carry the exact 2dp
+        // figures for anything that needs to compute.
+        expect(result.warnings[0]!.message).toContain('৳ 1,200');
+        expect(result.warnings[0]!.message).toContain('৳ 200 more');
+        expect(result.warnings[0]!.message).toContain('৳ 1,000 limit');
+      });
+
+      it('counts what was ALREADY outstanding, not just this invoice', async () => {
+        // Limit ৳1,000. Two invoices of ৳600 each: the first is inside the
+        // limit, the second takes the balance to ৳1,200 — ৳200 over.
+        const { client, deal } = await clientWithLimit('1000.00');
+
+        const first = await invoiceFor(client, deal, '600.00');
+        expect(first.warnings).toEqual([]);
+
+        const second = await invoiceFor(client, deal, '600.00');
+        expect(second.warnings).toHaveLength(1);
+        expect(second.warnings[0]!.details.outstandingAfter).toBe('1200.00');
+        expect(second.warnings[0]!.details.overage).toBe('200.00');
+      });
+
+      it('says nothing when the limit is respected exactly', async () => {
+        // Boundary: ৳1,000 against a ৳1,000 limit is AT the limit, not over
+        // it. An overage of zero is not a breach.
+        const { client, deal } = await clientWithLimit('1000.00');
+        const result = await invoiceFor(client, deal, '1000.00');
+        expect(result.warnings).toEqual([]);
+      });
+
+      it('says nothing when no limit was agreed, however large the invoice', async () => {
+        const { client, deal } = await clientWithLimit(null);
+        const result = await invoiceFor(client, deal, '9999999.00');
+        expect(result.warnings).toEqual([]);
+      });
+
+      it('treats a limit of zero as a real limit, not as no limit', async () => {
+        // "Cash only". Any invoice at all breaches it — which is exactly
+        // why `creditLimit` is nullable rather than defaulted to zero.
+        const { client, deal } = await clientWithLimit('0.00');
+        const result = await invoiceFor(client, deal, '1.00');
+        expect(result.warnings).toHaveLength(1);
+        expect(result.warnings[0]!.details.overage).toBe('1.00');
+      });
+
+      /**
+       * The snapshot. It exists because the question asked later — "was
+       * this invoice raised over the limit?" — CANNOT be re-derived: both
+       * the limit and the balance move afterwards.
+       */
+      describe('what is recorded on the invoice', () => {
+        it('stores the limit, the balance after, and the overage on a breach', async () => {
+          const { client, deal } = await clientWithLimit('1000.00');
+          const result = await invoiceFor(client, deal, '1200.00');
+
+          expect(result.created.invoice.creditLimitAtIssue?.toFixed(2)).toBe('1000.00');
+          expect(result.created.invoice.outstandingAfterIssue?.toFixed(2)).toBe('1200.00');
+          expect(result.created.invoice.creditLimitOverage?.toFixed(2)).toBe('200.00');
+        });
+
+        it('records a limit that was RESPECTED, with an overage of zero', async () => {
+          // Distinguishable from "no limit agreed", which is the point of
+          // storing anything at all in this case: it is what lets someone
+          // say which invoices were ever SUBJECT to a limit.
+          const { client, deal } = await clientWithLimit('1000.00');
+          const result = await invoiceFor(client, deal, '400.00');
+
+          expect(result.created.invoice.creditLimitAtIssue?.toFixed(2)).toBe('1000.00');
+          expect(result.created.invoice.creditLimitOverage?.toFixed(2)).toBe('0.00');
+        });
+
+        it('records all three as null when no limit was agreed', async () => {
+          const { client, deal } = await clientWithLimit(null);
+          const result = await invoiceFor(client, deal, '400.00');
+
+          expect(result.created.invoice.creditLimitAtIssue).toBeNull();
+          expect(result.created.invoice.outstandingAfterIssue).toBeNull();
+          expect(result.created.invoice.creditLimitOverage).toBeNull();
+        });
+
+        it('is a snapshot: changing the limit afterwards does not rewrite it', async () => {
+          // The reason the column holds a VALUE and not a reference. If it
+          // were a join to the client's current limit, renegotiating would
+          // silently rewrite history and the stored evidence would answer a
+          // question nobody asked.
+          const { client, deal } = await clientWithLimit('1000.00');
+          const result = await invoiceFor(client, deal, '1200.00');
+
+          clients.setCreditLimit(client.id, d('5000.00'));
+
+          expect(result.created.invoice.creditLimitAtIssue?.toFixed(2)).toBe('1000.00');
+          expect(result.created.invoice.creditLimitOverage?.toFixed(2)).toBe('200.00');
+        });
+      });
+    });
+
+    /**
      * DU-02 — the as-at report.
      *
      * The defect these guard is the one that does not look like a defect: an
@@ -1510,7 +1688,7 @@ describe('ClientDueServiceImpl', () => {
           startDate: ISSUE,
           createdByFounderId: 'founder-1',
         });
-        const invoice = await service.createInvoice({
+        const { created: invoice } = await service.createInvoice({
           clientId: client.id,
           dealId: deal.id,
           revenueAccountCode: '4100',
@@ -1669,7 +1847,7 @@ describe('ClientDueServiceImpl', () => {
         startDate: new Date(),
         createdByFounderId: 'founder-1',
       });
-      const invoice = await service.createInvoice({
+      const { created: invoice } = await service.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: '4100',

@@ -46,6 +46,12 @@ export interface CreateInvoiceData {
   vatExempt: boolean;
   vatExemptReason?: string | null;
   vatAmount: Prisma.Decimal | string | number;
+  /** FR-70 credit-limit snapshot — all three together or none at all (the
+   * DB enforces that). See Invoice's own schema comment: evidence of what
+   * was true when the invoice was raised, never an input to anything. */
+  creditLimitAtIssue?: Prisma.Decimal | null;
+  outstandingAfterIssue?: Prisma.Decimal | null;
+  creditLimitOverage?: Prisma.Decimal | null;
   /** THE ACCRUAL CHANGE (C-05, AC-085, AC-104): the entry that DEBITED
    * Accounts Receivable and CREDITED revenue (plus TAX_PAYABLE for the VAT
    * portion) when this invoice was issued. Written here, at creation, in

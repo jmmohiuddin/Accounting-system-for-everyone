@@ -104,8 +104,35 @@ export function CreateInvoiceDialog({
         })),
       },
       {
-        onSuccess: (invoice) => {
+        /*
+         * FR-70 — the invoice was created AND anything worth saying about
+         * it comes back in the same envelope.
+         *
+         * A warning is not an error: the invoice exists, nothing failed,
+         * and nothing needs retrying. So it is reported as its own notice
+         * rather than through the dialog's error path, and the success
+         * notice still fires — telling someone their invoice was created is
+         * not made untrue by also telling them the customer is over their
+         * limit.
+         *
+         * The backend's sentence is shown verbatim. It already names the
+         * figures, and paraphrasing a warning is how the figures go stale.
+         */
+        onSuccess: ({ invoice, warnings }) => {
           notify.notifySuccess('Invoice created', `${invoice.invoiceNumber} is ready.`);
+          for (const warning of warnings) {
+            // `notifyInfo`, not `notifyError` — the invoice exists, so the
+            // destructive treatment would say something untrue about what
+            // just happened.
+            //
+            // There is no `warning` variant on the toast system and
+            // `components/ui/**` is another workstream's; info is the
+            // honest choice of what exists rather than the ideal one. The
+            // sentence carries the weight, and the durable record is the
+            // snapshot stored on the invoice — a dismissed toast loses
+            // nothing.
+            notify.notifyInfo('Worth knowing', warning.message);
+          }
           reset();
           onOpenChange(false);
         },

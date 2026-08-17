@@ -770,6 +770,35 @@ export const InvoiceWithDetailsDtoSchema = InvoiceDtoSchema.extend({
   receipts: z.array(ReceiptDtoSchema),
 });
 
+/**
+ * Something that happened alongside a write that SUCCEEDED (FR-70).
+ *
+ * Never an error: the record exists, there is nothing to retry. The error
+ * contract is for requests that failed, and putting a warning through it
+ * would send a caller down a failure branch for an invoice that was created.
+ */
+export const PostingWarningDtoSchema = z.object({
+  code: z.literal('CREDIT_LIMIT_EXCEEDED'),
+  message: z.string(),
+  details: z.record(z.string()),
+});
+
+/**
+ * The 201 body for invoice creation.
+ *
+ * An envelope rather than the invoice itself, so the payload cannot be
+ * reached without stepping over `warnings`. No 2xx response can be made
+ * impossible to ignore — 2xx means success, and this succeeded — but a
+ * caller that expects the invoice at the top level gets `undefined` at its
+ * first field access instead of silently dropping a warning.
+ *
+ * `warnings` is ALWAYS present, `[]` when there is nothing to say.
+ */
+export const CreateInvoiceResultDtoSchema = z.object({
+  invoice: InvoiceWithDetailsDtoSchema,
+  warnings: z.array(PostingWarningDtoSchema),
+});
+
 const AgingBucketLabelSchema = z.enum(['CURRENT', '1-30', '31-60', '61-90', '90+']);
 
 export const AgingBucketDtoSchema = z.object({

@@ -76,7 +76,7 @@ describe.runIf(dbAvailable)('Invoice issue — per-line revenue accounts', () =>
 
       // Hand-computed: 700.00 project + 300.00 consulting = 1000.00 subtotal.
       // VAT exempt, so gross = 1000.00 and AR is debited once for all of it.
-      const invoice = await svc.createInvoice({
+      const { created: invoice } = await svc.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: project.code, // the invoice-level default
@@ -130,7 +130,7 @@ describe.runIf(dbAvailable)('Invoice issue — per-line revenue accounts', () =>
 
       // Every pre-existing caller sends lines with no revenueAccountCode.
       // They must keep behaving exactly as they did.
-      const invoice = await svc.createInvoice({
+      const { created: invoice } = await svc.createInvoice({
         clientId: client.id,
         dealId: deal.id,
         revenueAccountCode: project.code,
