@@ -22,6 +22,7 @@ import {
   Receipt,
   ReceiptText,
   Repeat,
+  Paperclip,
   ShieldCheck,
   Tag,
   Truck,
@@ -264,6 +265,14 @@ const NAV_MODEL: readonly NavGroupDef[] = [
       },
       { to: '/timeline', label: 'Timeline', icon: Clock },
       { to: '/tags', label: 'Tags', icon: Tag },
+      // PRD 71. Present in both modes: "proof" is not Tier 1 vocabulary and
+      // the question this answers -- where is that receipt -- is asked far
+      // more often by the owner than by the bookkeeper.
+      {
+        to: '/documents',
+        label: { SIMPLE: 'Proof you saved', ACCOUNTING: 'Documents' },
+        icon: Paperclip,
+      },
       // FR-181 says the glossary is reachable by "search or navigation".
       // Without this entry it was reachable only from a tooltip or a
       // first-run panel — which serves a reader who already has the term in

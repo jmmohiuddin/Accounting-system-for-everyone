@@ -23,6 +23,7 @@ import { CustomerStatementPage } from '@/pages/customer-statement-page.js';
 import { DashboardPage } from '@/pages/dashboard-page.js';
 import { DealDetailPage } from '@/pages/deal-detail-page.js';
 import { DeferredRevenuePage } from '@/pages/deferred-revenue-page.js';
+import { DocumentsPage } from '@/pages/documents-page.js';
 import { FounderEquityReportPage } from '@/pages/founder-equity-report-page.js';
 import { FounderSettingsPage } from '@/pages/founder-settings-page.js';
 import { GeneralLedgerPage } from '@/pages/general-ledger-page.js';
@@ -107,6 +108,10 @@ export function AppRoutes() {
           <Route path="glossary" element={<GlossaryPage />} />
           <Route path="tags" element={<TagsPage />} />
           <Route path="audit-trail" element={<AuditTrailPage />} />
+          {/* PRD 71. `DocumentList` was embedded on eight detail pages with
+              no way to see everything at once -- so the one question a
+              founder actually asks ("where is that receipt?") had no screen. */}
+          <Route path="documents" element={<DocumentsPage />} />
           <Route path="reconciliation" element={<ReconciliationPage />} />
           <Route path="reconciliation/:id" element={<ReconciliationWorkspacePage />} />
           <Route path="reconciliation/:id/report" element={<ReconciliationReportPage />} />

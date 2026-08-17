@@ -63,6 +63,7 @@ import { ApAgingPage } from '@/pages/ap-aging-page.js';
 import { ArAgingPage } from '@/pages/ar-aging-page.js';
 import { BillsPage } from '@/pages/bills-page.js';
 import { CustomerStatementPage } from '@/pages/customer-statement-page.js';
+import { DocumentsPage } from '@/pages/documents-page.js';
 import { InvoicesPage } from '@/pages/invoices-page.js';
 import { OpeningBalancesPage } from '@/pages/opening-balances-page.js';
 import { PaymentCalendarPage } from '@/pages/payment-calendar-page.js';
@@ -407,6 +408,7 @@ const SIMPLE_SCREENS: Screen[] = [
     element: () => <ArAgingPage />,
   },
   { route: 'payables/aging', name: 'How long you have owed money', element: () => <ApAgingPage /> },
+  { route: 'documents', name: 'Proof you saved', element: () => <DocumentsPage /> },
   {
     route: 'payment-calendar',
     name: 'What you owe and when',
