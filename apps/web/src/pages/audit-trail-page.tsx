@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input.js';
 import { Label } from '@/components/ui/label.js';
 import { CursorPagination } from '@/components/cursor-pagination.js';
 import { AuditEventTable } from '@/components/audit/audit-event-table.js';
+import { AccountingOnlyPanel } from '@/components/accounting-only-panel.js';
+import { useMode } from '@/mode';
 
 const PAGE_SIZE = 25;
 
@@ -28,8 +30,40 @@ function AuditTrailSkeleton() {
  * counterpart: every chained action, its sequence position, and its hash,
  * newest first. `npm run verify:audit-trail` proves the chain underneath
  * this list is unbroken; this page just renders what's already there.
+ *
+ * ── Why it refuses in Simple mode ──────────────────────────────────────
+ *
+ * `mode/navigation.ts` already gives this route `SIMPLE: null` and says
+ * why: the filter is typed in backend event names, "which is Tier 1
+ * vocabulary in the one place a user must type". But an unmarked nav entry
+ * hides the LINK, not the page — the route itself is ungated, so a Simple
+ * reader arriving by URL, back button or bookmark got a table of
+ * `journal.posted` and 64-character hashes. V-01b asks for absence, and a
+ * link that is merely unlisted is not absence.
+ *
+ * So the refusal is in place, on the same pattern `/reports/accountant-pack`
+ * uses, which keeps the URL working and offers the mode switch as the way
+ * through. Timeline is the same event stream in plain language and stays
+ * in the Simple nav, so M-03 holds: no record is out of reach, only the
+ * raw view of it.
  */
 export function AuditTrailPage() {
+  const { mode } = useMode();
+
+  // Split so the refusal is a component boundary rather than a branch
+  // around a rendered tree: the view below owns the query, and a component
+  // that is never mounted never fires it. A `hidden` or early-returned
+  // body would still have fetched every chained event in the system for a
+  // reader who is not going to be shown one.
+  if (mode !== 'ACCOUNTING') {
+    return (
+      <AccountingOnlyPanel what="It is the raw, technical record of every change ever made, named and searched in the words the software itself uses. Timeline shows you the same history, in yours." />
+    );
+  }
+  return <AuditTrailView />;
+}
+
+function AuditTrailView() {
   const [eventType, setEventType] = useState('');
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [cursorStack, setCursorStack] = useState<string[]>([]);
@@ -65,8 +99,12 @@ export function AuditTrailPage() {
     <div className="space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Audit Trail</h1>
+        {/* No "(Architecture §22)". A specification reference is an
+            internal identifier: it means nothing to the reader and it is
+            not somewhere they can look it up. The citation belongs in this
+            file's own comments, where it is useful. */}
         <p className="mt-1 text-sm text-muted-foreground">
-          Every recorded action, hash-chained so tampering is detectable (Architecture §22).
+          Every recorded action, hash-chained so tampering is detectable. Newest first.
         </p>
       </div>
 

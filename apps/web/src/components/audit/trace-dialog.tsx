@@ -12,6 +12,8 @@ import {
 import { Button } from '@/components/ui/button.js';
 import { Skeleton } from '@/components/ui/skeleton.js';
 import { EmptyState } from '@/components/empty-state.js';
+import { useMode, type Mode } from '@/mode';
+import { eventLabel } from './event-labels.js';
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString(undefined, {
@@ -32,42 +34,60 @@ function shortHash(hash: string): string {
   return `${hash.slice(0, 8)}…${hash.slice(-8)}`;
 }
 
-const EVENT_LABELS: Partial<Record<string, string>> = {
-  'journal.posted': 'Posted',
-  'journal.reversed': 'Reversed',
-  'money-account.created': 'Created',
-  'money-account.archived': 'Archived',
-  'money-account.renamed': 'Renamed',
-  'founder.updated': 'Founder settings changed',
-  'tag.created': 'Tag created',
-  'tag.renamed': 'Tag renamed',
-  'tag.archived': 'Tag archived',
-  'tag.attached': 'Tag attached',
-  'tag.detached': 'Tag detached',
-  'auth.login.succeeded': 'Signed in',
-  'auth.login.failed': 'Sign-in attempt failed',
-  'auth.logout': 'Signed out',
+/**
+ * The dialog's own copy, in both vocabularies.
+ *
+ * The chain rows are shown in BOTH modes, deliberately. They are the whole
+ * point of Trace — M-03 forbids Accounting-only data, and "this record is
+ * sealed and here is the seal" is a claim a Simple-mode owner is entitled
+ * to check. What changes is what the three rows are CALLED: "Hash" and
+ * "Links from" name the mechanism, and a reader who has not met a hash
+ * chain needs to be told what they are looking at instead.
+ */
+const COPY: Record<Mode, { description: string; position: string; seal: string; links: string }> = {
+  ACCOUNTING: {
+    description: 'Every recorded action for this entry, in a tamper-evident hash chain.',
+    position: 'Chain position',
+    seal: 'Hash',
+    links: 'Links from',
+  },
+  SIMPLE: {
+    description:
+      'Everything that has ever happened to this record. Each one is sealed to the one before ' +
+      'it, so a change made afterwards cannot be hidden.',
+    position: 'Number in the sealed history',
+    seal: 'Its seal',
+    links: 'Sealed to',
+  },
 };
 
-function AuditEventRow({ event }: { event: AuditEventDto }) {
+function AuditEventRow({ event, mode }: { event: AuditEventDto; mode: Mode }) {
+  const copy = COPY[mode];
   return (
     <li className="space-y-1 border-l-2 border-border py-2 pl-4">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        {/* Never `?? event.eventType`. The raw key is meaningless to the
+            reader, and in Simple mode `journal.posted` renders two banned
+            words at once — see event-labels.ts. */}
         <span className="text-sm font-medium text-foreground">
-          {EVENT_LABELS[event.eventType] ?? event.eventType}
+          {eventLabel(event.eventType, mode)}
         </span>
         <span className="text-xs text-muted-foreground">{formatDateTime(event.occurredAt)}</span>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-        <dt>Chain position</dt>
+        <dt>{copy.position}</dt>
         <dd className="font-mono">#{event.sequence}</dd>
-        <dt>Hash</dt>
+        <dt>{copy.seal}</dt>
         <dd className="font-mono" title={event.hash}>
           {shortHash(event.hash)}
         </dd>
-        <dt>Links from</dt>
+        <dt>{copy.links}</dt>
         <dd className="font-mono" title={event.prevHash ?? undefined}>
-          {event.prevHash ? shortHash(event.prevHash) : '(chain start)'}
+          {event.prevHash
+            ? shortHash(event.prevHash)
+            : mode === 'SIMPLE'
+              ? '(the very first record)'
+              : '(chain start)'}
         </dd>
       </dl>
     </li>
@@ -92,6 +112,7 @@ export function TraceDialog({
   entityId: string | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { mode } = useMode();
   const { data: events, isLoading } = useEntityAuditTrail(entityType, entityId ?? undefined);
   const chronological = events ? [...events].reverse() : undefined;
 
@@ -103,9 +124,11 @@ export function TraceDialog({
             <ShieldCheck className="h-4 w-4 text-foreground" aria-hidden="true" />
             <DialogTitle>Audit trail</DialogTitle>
           </div>
-          <DialogDescription>
-            Every recorded action for this entry, in a tamper-evident hash chain (Architecture §22).
-          </DialogDescription>
+          {/* No "(Architecture §22)". A specification reference is an
+              internal identifier too — it means nothing to the person
+              reading the dialog, and it is not where they would look it
+              up. The reasoning stays in this file's own comments. */}
+          <DialogDescription>{COPY[mode].description}</DialogDescription>
         </DialogHeader>
 
         {isLoading && (
@@ -126,7 +149,7 @@ export function TraceDialog({
         {chronological && chronological.length > 0 && (
           <ul className="max-h-96 space-y-1 overflow-y-auto">
             {chronological.map((event) => (
-              <AuditEventRow key={event.id} event={event} />
+              <AuditEventRow key={event.id} event={event} mode={mode} />
             ))}
           </ul>
         )}

@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { JournalEntryDto, ReversalResultDto } from '@nfos/shared';
 import { NotificationProvider } from '@/providers';
 import { LearningProvider, type AppMode } from '@/components/learning';
+import { ModeProvider } from '@/mode';
 import { JournalDetailPage } from './journal-detail-page.js';
 
 const {
@@ -61,16 +62,27 @@ function renderDetail(id = 'je1', mode: AppMode = 'simple') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <LearningProvider mode={mode}>
-        <NotificationProvider>
-          <MemoryRouter initialEntries={[`/journal/${id}`]}>
-            <Routes>
-              <Route path="/journal/:id" element={<JournalDetailPage />} />
-              <Route path="/journal" element={<div>Journal List Page</div>} />
-            </Routes>
-          </MemoryRouter>
-        </NotificationProvider>
-      </LearningProvider>
+      {/*
+       * `ModeProvider` as well as `LearningProvider`: this page mounts
+       * `TraceDialog`, which calls `useMode()` directly, and `useMode()`
+       * THROWS outside a provider rather than falling back. The learning
+       * seam exists precisely so a component need not do that (see
+       * `account-select.tsx`'s note), but Trace does, so its host's tests
+       * have to supply one. Both are set to the same mode so the two
+       * systems cannot disagree inside one render.
+       */}
+      <ModeProvider initialMode={mode === 'accounting' ? 'ACCOUNTING' : 'SIMPLE'}>
+        <LearningProvider mode={mode}>
+          <NotificationProvider>
+            <MemoryRouter initialEntries={[`/journal/${id}`]}>
+              <Routes>
+                <Route path="/journal/:id" element={<JournalDetailPage />} />
+                <Route path="/journal" element={<div>Journal List Page</div>} />
+              </Routes>
+            </MemoryRouter>
+          </NotificationProvider>
+        </LearningProvider>
+      </ModeProvider>
     </QueryClientProvider>,
   );
 }
@@ -278,8 +290,18 @@ describe('JournalDetailPage', () => {
     await waitFor(() => expect(screen.getByText('JE-2026-000001')).toBeInTheDocument());
     await user.click(screen.getByRole('button', { name: 'Trace' }));
 
+    // What this test is for: the button opens Trace, scoped to THIS entry.
     expect(traceEntityMock).toHaveBeenCalledWith('journal-entry', 'je1');
-    await waitFor(() => expect(screen.getByText('Posted')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
+
+    // Asserted on the row being THERE, not on what the event is called.
+    // `TraceDialog` owns that wording and it is mode-dependent — it used to
+    // render a fixed "Posted", which is a Tier 1 term and therefore wrong
+    // in Simple mode, and it now words the label per mode. Pinning this
+    // page's test to that copy made a correct fix over there look like a
+    // failure over here; the label has its own tests where it belongs.
+    const dialog = screen.getByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByText(/dddddddd/)).toBeInTheDocument());
   });
 
   it('shows an error alert when the entry fails to load', async () => {
