@@ -25,6 +25,14 @@ function client(overrides: Partial<ClientDto> = {}): ClientDto {
     address: null,
     logoUrl: null,
     notes: null,
+    // The column default, and "no limit agreed" — so this fixture goes on
+    // meaning "a client nobody has configured", which is what these tests
+    // need it to be. `creditLimit: null` rather than omitted: null and
+    // absent are different facts here, and the whole reason that column is
+    // nullable is that "no limit agreed" and "a limit of zero, cash only"
+    // must stay distinguishable.
+    paymentTermDays: 15,
+    creditLimit: null,
     archivedAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     ...overrides,

@@ -150,3 +150,61 @@ export const REQUIRED_ACCOUNT_ROLES: AccountRole[] = [
   'INTEREST_EXPENSE',
   'INTEREST_PAYABLE',
 ];
+
+/**
+ * Every role deliberately NOT in the list above, and why.
+ *
+ * ── Why this exists ────────────────────────────────────────────────────
+ *
+ * `AccountRole` has far more members than any engine currently resolves,
+ * and `resolve()` THROWS for a role with no account behind it. A role that
+ * is in the enum, absent from `REQUIRED_ACCOUNT_ROLES`, and unbound in the
+ * chart is therefore a latent throw that fires the day something first
+ * calls it — not at startup, not in CI, but in front of whoever performed
+ * the action.
+ *
+ * That is not hypothetical. `PURCHASE_RETURNS` and `PURCHASE_DISCOUNTS`
+ * sat in this enum from the semantic-roles migration with no account bound
+ * to either, and nothing noticed, because nothing called them. The vendor
+ * credit note (FR-87) was the first caller and found them by throwing.
+ *
+ * So the enum is now covered exhaustively: a role is REQUIRED, or it is
+ * here with a reason. The completeness test enumerates `AccountRole` from
+ * the Prisma client — never from a literal, which is the thing that goes
+ * stale — and fails on any member in neither list. Adding a role to the
+ * schema now costs one line in one of the two, and the choice has to be
+ * made rather than defaulted.
+ */
+export const DELIBERATELY_UNBOUND_ROLES: Partial<Record<AccountRole, string>> = {
+  // Resolved per owner through `resolveForOwner`, never business-wide — so
+  // a single bound account is exactly what these must NOT have.
+  OWNER_CAPITAL: 'Per-owner; resolved by resolveForOwner, never business-wide.',
+  OWNER_DRAWINGS: 'Per-owner; resolved by resolveForOwner, never business-wide.',
+
+  // Phase 2 engines. Forward-design: the day an engine resolves one of
+  // these, the role moves up into REQUIRED_ACCOUNT_ROLES in that commit.
+  INVENTORY: 'Inventory engine is Phase 2 (M10). No caller.',
+  COST_OF_GOODS_SOLD: 'COGS engine is Phase 2 (M11).',
+  PURCHASES: 'Periodic COGS worksheet, Phase 2 (M11).',
+  FREIGHT_IN: 'Periodic COGS worksheet, Phase 2 (M11).',
+  INVENTORY_SHRINKAGE: 'Stock count, Phase 2 (M10).',
+  ACCUMULATED_DEPRECIATION:
+    'Depreciation is Phase 2 (M12). Asset disposal reads this balance per asset and short-circuits to zero while it is unbound — see accumulated-depreciation.ts.',
+  DEPRECIATION_EXPENSE: 'Depreciation is Phase 2 (M12).',
+  INTANGIBLE_ASSET: 'Intangibles are Phase 2 (M13).',
+  ACCUMULATED_AMORTIZATION: 'Intangibles are Phase 2 (M13).',
+  AMORTIZATION_EXPENSE: 'Intangibles are Phase 2 (M13).',
+
+  // Bound and used, but reached through a path that does not resolve them
+  // at startup — so an unbound one fails the action, not the boot.
+  PREPAID_EXPENSE: 'Resolved per prepaid item by the adjustment engine.',
+  UNEARNED_REVENUE: 'Resolved per deferred-revenue item by the adjustment engine.',
+  ACCRUED_REVENUE: 'Resolved by the adjustment engine when an accrual is recorded.',
+  ACCRUED_LIABILITY: 'Resolved by the adjustment engine when an accrual is recorded.',
+  OPENING_BALANCE_SUSPENSE: 'Resolved by the opening-balance wizard only, on migration.',
+  PURCHASE_RETURNS: 'Resolved by the vendor credit note (FR-87) at the point of issue.',
+  PURCHASE_DISCOUNTS: 'Resolved by the vendor credit note (FR-87) at the point of issue.',
+  INTEREST_INCOME: 'Resolved by the Money Deposit register when that reason is chosen.',
+  TAX_RECEIVABLE: 'Input VAT is Phase 3 (M22). Nothing computes it.',
+  DUE_FROM_OWNERS: 'No engine posts to it in this build.',
+};
