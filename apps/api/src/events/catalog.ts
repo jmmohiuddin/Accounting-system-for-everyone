@@ -71,7 +71,34 @@ export interface TimelineChangedPayload {
 }
 
 export interface ReportGeneratedPayload {
-  reportType: 'trial-balance' | 'founder-equity-statement' | 'profit-and-loss' | 'vat-summary';
+  reportType:
+    | 'trial-balance'
+    | 'founder-equity-statement'
+    | 'profit-and-loss'
+    | 'vat-summary'
+    // The primary financial statements (M16, FR-150…FR-158).
+    // `financial-statements` is the three of them produced together with
+    // their cross-statement tie-outs, not a fourth report.
+    | 'balance-sheet'
+    | 'income-statement'
+    | 'statement-of-retained-earnings'
+    | 'financial-statements'
+    // FR-156 — the same period on the cash basis and the accrual basis, side
+    // by side. Its own member rather than a second `income-statement`: it
+    // produces no figure the Income Statement does not, but somebody running
+    // it went looking for the DIFFERENCE between the two bases, and an audit
+    // trail recording it as an ordinary Income Statement would lose that.
+    | 'basis-comparison'
+    // The ledger (FR-50…FR-53) — one account's own history, and the
+    // cross-account view of the same thing. Not statements: they classify
+    // positions at a moment, a ledger lists postings in sequence.
+    | 'account-ledger'
+    | 'general-ledger'
+    // The exports (FR-203, FR-204). Neither produces a figure of its own —
+    // both are assemblies of what the reports above already computed — but
+    // both are a read of the whole book, which is worth recording.
+    | 'accountant-pack'
+    | 'data-export';
 }
 
 export interface TagCreatedPayload {
@@ -391,6 +418,43 @@ export interface DocumentArchivedPayload {
   documentId: string;
 }
 
+/** Period Close (PRD M15, TR §5.7). Ids and bare facts only, per the
+ * payload discipline above — never the net income, the distributions, or
+ * any figure the verification computed; those have one source of truth and
+ * it is the ledger, not an event.
+ *
+ * `close.periodReopened` is the exception that carries prose: FR-144 and
+ * TR-CLO-02 require the REASON itself to reach the audit trail, and a
+ * reason that is only in a service log is a reason nobody can audit. */
+export interface CloseStartedPayload {
+  closeRunId: string;
+  fiscalPeriodId: string;
+  startedByFounderId: string;
+}
+
+export interface CloseEntriesPostedPayload {
+  closeRunId: string;
+  fiscalPeriodId: string;
+  /** The closing entries this run posted — between one and four, since a
+   * step with nothing to close posts nothing (FR-142). */
+  entryIds: string[];
+  postedByFounderId: string;
+}
+
+export interface ClosePeriodLockedPayload {
+  closeRunId: string;
+  fiscalPeriodId: string;
+  lockedByFounderId: string;
+}
+
+export interface ClosePeriodReopenedPayload {
+  closeRunId: string;
+  fiscalPeriodId: string;
+  reopenedByFounderId: string;
+  reason: string;
+  reversalEntryIds: string[];
+}
+
 export interface EventPayloadMap {
   'journal.posted': JournalPostedPayload;
   'journal.reversed': JournalReversedPayload;
@@ -446,6 +510,10 @@ export interface EventPayloadMap {
   'budget.archived': BudgetArchivedPayload;
   'document.uploaded': DocumentUploadedPayload;
   'document.archived': DocumentArchivedPayload;
+  'close.started': CloseStartedPayload;
+  'close.entriesPosted': CloseEntriesPostedPayload;
+  'close.periodLocked': ClosePeriodLockedPayload;
+  'close.periodReopened': ClosePeriodReopenedPayload;
 }
 
 export type EventType = keyof EventPayloadMap;

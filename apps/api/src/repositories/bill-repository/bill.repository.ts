@@ -8,6 +8,16 @@ import type {
   CreateBillData,
 } from './types.js';
 
+/** Everything the live settlement calculation needs, in one round trip.
+ * Declared once so `findMany` and `findById` can never drift apart —
+ * the same bill reporting two different outstanding balances depending on
+ * which read produced it is exactly the class of bug this prevents.
+ * Mirrors invoice.repository.ts's SETTLEMENT_INCLUDE. */
+const SETTLEMENT_INCLUDE = {
+  payments: { include: { allocations: true } },
+  paymentAllocations: true,
+} as const;
+
 export class PrismaBillRepository implements BillRepository {
   constructor(private readonly db: QueryClient = defaultPrisma) {}
 
@@ -22,9 +32,10 @@ export class PrismaBillRepository implements BillRepository {
         dueDate: data.dueDate,
         subtotal: data.subtotal,
         vendorReferenceNumber: data.vendorReferenceNumber,
+        journalEntryId: data.journalEntryId,
         lines: { create: data.lines },
       },
-      include: { lines: true, payments: true },
+      include: { lines: true, ...SETTLEMENT_INCLUDE },
     });
   }
 
@@ -34,7 +45,7 @@ export class PrismaBillRepository implements BillRepository {
         ...(filter.includeArchived ? {} : { archivedAt: null }),
         ...(filter.vendorId ? { vendorId: filter.vendorId } : {}),
       },
-      include: { payments: true },
+      include: SETTLEMENT_INCLUDE,
       orderBy: { billDate: 'desc' },
     });
   }
@@ -42,7 +53,7 @@ export class PrismaBillRepository implements BillRepository {
   async findById(id: string): Promise<BillWithDetails | null> {
     return this.db.bill.findUnique({
       where: { id },
-      include: { lines: true, payments: true },
+      include: { lines: true, ...SETTLEMENT_INCLUDE },
     });
   }
 

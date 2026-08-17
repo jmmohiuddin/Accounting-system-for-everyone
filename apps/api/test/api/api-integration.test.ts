@@ -70,15 +70,31 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     expect(body.totalEquity).toMatch(/^-?\d+\.\d{2}$/);
   });
 
-  it('GET /accounts lists the 36-account Chart of Accounts; /accounts/:code resolves', async () => {
+  it('GET /accounts lists the 44-account Chart of Accounts; /accounts/:code resolves', async () => {
     const list = await app.inject({ url: '/api/v1/accounts', headers: auth() });
     expect(list.statusCode).toBe(200);
     // 33 as of the Vendor Due round, +2 for Company Asset Register's own
     // Gain/Loss on Disposal accounts (Architecture §13.4 AS-05, founder
     // decision 2026-07-27) = 35, +1 for the Office Expense Register's own
     // fixed posting account, `6900 Office Expenses` (founder decision
-    // 2026-08-09).
-    expect(list.json().length).toBe(36);
+    // 2026-08-09) = 36, +2 for the Add Money to Account register's
+    // `2500 Loans from Founders` and `7200 Other Income` (commit a3dcec9).
+    //
+    // Those last two shipped without this assertion being updated, and the
+    // suite still went green, because CI ran the database-gated tests
+    // against an UNSEEDED database -- `prisma db seed` was never a CI step,
+    // so `/accounts` returned an empty chart and no count could disagree.
+    // Roadmap item 0.8 adds the seed step, and this assertion is the first
+    // thing it caught. Keep the running arithmetic above accurate whenever
+    // the seeded chart changes.
+    //
+    // +6 for the accrual/close round (migration
+    // 20260817070000_accrual_close_and_adjustments): 1400 Accrued Revenue,
+    // 2700 Interest Payable, 3800 Opening Balance Suspense, 4910 Sales
+    // Returns, 6250 Interest Expense, 6950 Bad Debt Expense — each bound to
+    // a semantic role the adjustment, loan, close or credit-note engines
+    // resolve. = 44.
+    expect(list.json().length).toBe(44);
 
     const one = await app.inject({ url: '/api/v1/accounts/1100', headers: auth() });
     expect(one.statusCode).toBe(200);
@@ -321,7 +337,16 @@ describe.skipIf(!dbAvailable)('API integration (live database)', () => {
     });
     expect(renewal.statusCode).toBe(422);
     expect(renewal.json().error.code).toBe('INTEGRITY_RULE_VIOLATION');
-    expect(renewal.json().error.message).toMatch(/BR-19/);
+    // The RULE is asserted on the structured field, never on the sentence.
+    // User-facing copy no longer carries internal rule ids — an owner reads
+    // "does not have enough in it", not "BR-19 violation" — so matching the
+    // message would both fail and, worse, pin the wording of copy that is
+    // meant to be rewritten freely.
+    expect(renewal.json().error.details.rule).toBe('BR-19');
+    // The message still has to be the USEFUL one: it names the location and
+    // states the shortfall, which is the entire point of the rewrite.
+    expect(renewal.json().error.message).toMatch(/does not have enough in it/);
+    expect(renewal.json().error.message).toContain('৳ 500');
   });
 
   it('tag lifecycle: create -> read -> rename -> duplicate rejected -> archive', async () => {

@@ -46,7 +46,7 @@ describe.skipIf(!dbAvailable)('Trigger 4 — Atomic Reversal (BR-26)', () => {
       });
 
       const allocation = await insertJournalEntry(tx, {
-        entryType: 'PROFIT_ALLOCATION',
+        entryType: 'FORMAL_EQUITY_ADJUSTMENT',
         createdByFounderId: maruf.id,
         sourceEntryId: source.id,
       });
@@ -124,7 +124,7 @@ describe.skipIf(!dbAvailable)('Trigger 4 — Atomic Reversal (BR-26)', () => {
       });
 
       const allocation = await insertJournalEntry(tx, {
-        entryType: 'PROFIT_ALLOCATION',
+        entryType: 'FORMAL_EQUITY_ADJUSTMENT',
         createdByFounderId: maruf.id,
         sourceEntryId: source.id,
       });

@@ -58,7 +58,14 @@ export async function founderInvests(
     accountId: bank.id,
     debit: amount,
     moneyAccountId: ctx.moneyAccountId,
-    founderId,
+    // NO `founderId` here. 1100 is a business-wide account — the bank does
+    // not belong to an owner — and Equity Engine tags only the EQUITY line
+    // (equity-engine.service.ts:77). This fixture used to tag both, which
+    // made an account-scoped read and an owner-scoped read of the same
+    // posting attribute the money to different people. Who *performed* the
+    // contribution is already recorded on the entry's `createdByFounderId`;
+    // a line's `founderId` answers the different question of whose equity
+    // this is.
   });
   await insertJournalLine(ctx.tx, {
     journalEntryId: entry.id,
@@ -184,7 +191,7 @@ export async function allocateProfit(
   const remainder = total.minus(half).minus(half); // 0 or 0.01
 
   const entry = await insertJournalEntry(ctx.tx, {
-    entryType: 'PROFIT_ALLOCATION',
+    entryType: 'FORMAL_EQUITY_ADJUSTMENT',
     createdByFounderId: ctx.maruf.id,
     reason: 'Profit allocation — 50/50 split',
   });
@@ -235,7 +242,9 @@ export async function withdrawProfit(
     accountId: bank.id,
     credit: amount,
     moneyAccountId: ctx.moneyAccountId,
-    founderId,
+    // NO `founderId` — see the capital-contribution helper above. The money
+    // leaving the bank is the business's; only the Profit Share line below
+    // belongs to an owner.
   });
   await insertJournalLine(ctx.tx, {
     journalEntryId: entry.id,
@@ -265,7 +274,8 @@ export async function returnCapital(
     accountId: bank.id,
     credit: amount,
     moneyAccountId: ctx.moneyAccountId,
-    founderId,
+    // NO `founderId` — see the capital-contribution helper above. Only the
+    // Capital line below belongs to an owner.
   });
   await insertJournalLine(ctx.tx, {
     journalEntryId: entry.id,

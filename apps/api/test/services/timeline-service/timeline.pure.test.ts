@@ -9,6 +9,7 @@ import type { JournalEntryWithLines } from '../../../src/services/journal-postin
 function fakeEntry(
   entryType: JournalEntryType,
   lines: { accountId: string; debit?: string; credit?: string; moneyAccountId?: string | null }[],
+  sourceType: string | null = null,
 ): JournalEntryWithLines {
   return {
     id: 'entry-1',
@@ -20,6 +21,10 @@ function fakeEntry(
     reason: null,
     reversalOfEntryId: null,
     sourceEntryId: null,
+    sourceType,
+    sourceId: null,
+    isAdjusting: false,
+    isClosing: false,
     lines: lines.map((l, i) => ({
       id: `line-${i}`,
       journalEntryId: 'entry-1',
@@ -34,11 +39,36 @@ function fakeEntry(
 }
 
 describe('describeEntry', () => {
-  it('maps known entry types to plain language', () => {
-    expect(describeEntry(fakeEntry('REVENUE', []))).toBe('Client payment received');
+  it('falls back to the entry type when an entry has no provenance', () => {
+    // An ad-hoc income or expense recorded directly, with no invoice or bill
+    // behind it. Note REVENUE is no longer "Client payment received": under
+    // accrual a bare REVENUE entry is income recognized, not cash arriving.
+    expect(describeEntry(fakeEntry('REVENUE', []))).toBe('Income received');
     expect(describeEntry(fakeEntry('EXPENSE', []))).toBe('Expense paid');
     expect(describeEntry(fakeEntry('CAPITAL_CONTRIBUTION', []))).toBe('Capital invested');
     expect(describeEntry(fakeEntry('PROFIT_WITHDRAWAL', []))).toBe('Profit withdrawn');
+  });
+
+  it('prefers PROVENANCE over entry type, because entry type is now ambiguous (FR-46)', () => {
+    // The case this exists for: issuing an invoice and receiving an ad-hoc
+    // payment are BOTH `REVENUE`, and settling an invoice and moving money
+    // between your own accounts are BOTH `TRANSFER`. Labelling by entry type
+    // alone would call a settlement "income", which is precisely the
+    // confusion the accrual change exists to remove — the money arriving is
+    // not the sale.
+    expect(describeEntry(fakeEntry('REVENUE', [], 'INVOICE'))).toBe('Invoice issued to a client');
+    expect(describeEntry(fakeEntry('TRANSFER', [], 'RECEIPT'))).toBe('Client paid an invoice');
+    expect(describeEntry(fakeEntry('EXPENSE', [], 'BILL'))).toBe('Bill received from a supplier');
+    expect(describeEntry(fakeEntry('TRANSFER', [], 'PAYMENT'))).toBe("Supplier's bill paid");
+
+    // And a plain transfer, with no provenance, still reads as one.
+    expect(describeEntry(fakeEntry('TRANSFER', []))).toBe('Money moved');
+  });
+
+  it('falls back to the entry type for a provenance it has no wording for', () => {
+    // A label from the type is worse than a bespoke one and far better than
+    // none — an unlabelled row is the only genuinely bad outcome.
+    expect(describeEntry(fakeEntry('EXPENSE', [], 'SOME_FUTURE_ENGINE'))).toBe('Expense paid');
   });
 
   it('describes a REVERSAL distinctly (TL-06)', () => {
@@ -73,7 +103,7 @@ describe('computeHeadlineAmount', () => {
 
   it('returns null when no line touches a Money Location', () => {
     const amount = computeHeadlineAmount(
-      fakeEntry('PROFIT_ALLOCATION', [
+      fakeEntry('FORMAL_EQUITY_ADJUSTMENT', [
         { accountId: 'pl-summary', debit: '80000.00' },
         { accountId: 'profit-share', credit: '80000.00' },
       ]),

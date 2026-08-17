@@ -7,11 +7,54 @@ import type { TimelineEntry, TimelineFilters, TimelinePage, TimelineService } fr
 /** Entry types that never appear as their own standalone Timeline row
  * (Architecture TL-08) — they are automatic consequences of another entry,
  * not something a founder "did." Still fully queryable directly via
- * Journal Query Service / Trace (AT-05); just excluded from the feed. */
-const SUPPRESSED_FROM_TIMELINE = new Set(['PROFIT_ALLOCATION', 'LOSS_ALLOCATION']);
+ * Journal Query Service / Trace (AT-05); just excluded from the feed.
+ *
+ * DELIBERATELY EMPTY, not forgotten. Its only members were
+ * PROFIT_ALLOCATION and LOSS_ALLOCATION, the entry types of the 50/50
+ * profit sweep, which is retired — PRD §11.6 supersedes the old fixed
+ * two-founder rule, and Close Service's four-step close is now the single
+ * path by which profit reaches equity. No entry type qualifies today, so
+ * the feed shows everything.
+ *
+ * The set stays because the RULE it encodes has not gone anywhere: the
+ * next engine that derives an entry automatically from another one needs
+ * exactly this, and rediscovering the requirement costs far more than an
+ * empty Set. Add the type here rather than filtering inline at the call
+ * site. `apps/web/src/lib/journal-entry-type.ts` keeps the mirror of this
+ * set for the same reason — the Timeline's type-filter must never offer an
+ * option that can return nothing. */
+export const SUPPRESSED_FROM_TIMELINE = new Set<string>();
+
+/**
+ * Preferred label, keyed by the entry's PROVENANCE (`sourceType`, FR-46).
+ *
+ * Checked before the entry-type map below, because under accrual the entry
+ * type alone no longer identifies what happened. Issuing an invoice and
+ * receiving an ad-hoc payment are both `REVENUE`; settling an invoice and
+ * moving money between your own accounts are both `TRANSFER`. Labelling a
+ * settlement "Client payment received" was right under cash basis and is
+ * wrong now — the money arriving is not the sale, and the whole point of the
+ * accrual change is that those are different events on different dates.
+ *
+ * `sourceType` is the field that distinguishes them, which is what it was
+ * added for.
+ */
+const PLAIN_LANGUAGE_BY_SOURCE: Partial<Record<string, string>> = {
+  INVOICE: 'Invoice issued to a client',
+  RECEIPT: 'Client paid an invoice',
+  BILL: 'Bill received from a supplier',
+  PAYMENT: "Supplier's bill paid",
+  CREDIT_NOTE: 'Credit issued to a client',
+  LOAN: 'Loan activity',
+  OPENING_BALANCE: 'Opening balance brought forward',
+  ACCRUAL_MIGRATION: 'Books converted to accrual basis',
+  'adjustment-schedule': 'Period-end adjustment',
+};
 
 const PLAIN_LANGUAGE_DESCRIPTIONS: Partial<Record<string, string>> = {
-  REVENUE: 'Client payment received',
+  // Reached only when `sourceType` is absent — an ad-hoc income or expense
+  // recorded directly, with no invoice or bill behind it.
+  REVENUE: 'Income received',
   EXPENSE: 'Expense paid',
   CAPITAL_CONTRIBUTION: 'Capital invested',
   CAPITAL_RETURN: 'Capital returned',
@@ -72,6 +115,13 @@ function toTimelineEntry(entry: JournalEntryWithLines): TimelineEntry {
 export function describeEntry(entry: JournalEntryWithLines): string {
   if (entry.entryType === 'REVERSAL') {
     return `Correction (reverses an earlier entry)`;
+  }
+  // Provenance first (see PLAIN_LANGUAGE_BY_SOURCE), entry type second, and
+  // the raw type only if neither knows the answer — a row with no label at
+  // all is worse than one labelled by its type.
+  if (entry.sourceType) {
+    const bySource = PLAIN_LANGUAGE_BY_SOURCE[entry.sourceType];
+    if (bySource) return bySource;
   }
   return PLAIN_LANGUAGE_DESCRIPTIONS[entry.entryType] ?? entry.entryType;
 }

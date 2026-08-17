@@ -26,6 +26,13 @@ export function toJournalEntryDto(entry: JournalEntryWithLines): JournalEntryDto
     reason: entry.reason,
     reversalOfEntryId: entry.reversalOfEntryId,
     sourceEntryId: entry.sourceEntryId,
+    sourceType: entry.sourceType,
+    sourceId: entry.sourceId,
+    // `?? null` rather than `?.id ?? null` alone: the relation is only
+    // present when the caller's query included it, and an entry that was
+    // never corrected and an entry whose reversal was not loaded must not be
+    // told apart by the DTO — both read "no correction on record here".
+    reversedByEntryId: entry.reversedByEntry?.id ?? null,
     lines: entry.lines.map(toJournalLineDto),
   };
 }

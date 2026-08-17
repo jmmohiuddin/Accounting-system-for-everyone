@@ -4,6 +4,7 @@ import {
   validateLines,
   negateLines,
 } from '../../../src/services/journal-posting/journal-posting.service.js';
+import { captureThrown, expectUserFacingError } from '../../helpers/assert-error-copy.js';
 
 /**
  * DB-independent — proves the input-level validation and reversal-line
@@ -22,31 +23,67 @@ describe('validateLines', () => {
     ).not.toThrow();
   });
 
-  it('rejects an empty lines array', () => {
-    expect(() => validateLines([])).toThrow(/at least one line/);
+  it('rejects an empty lines array, and says the rule is TWO lines (V-01)', () => {
+    const error = captureThrown(() => validateLines([]));
+    // The message states "at least two" while the condition is still
+    // `=== 0` — see the note in journal-posting.service.ts. Pinning the
+    // wording here is what stops the message drifting back to "at least
+    // one" the next time someone reads the condition and not the rule.
+    expectUserFacingError(error, {
+      code: 'VALIDATION_ERROR',
+      rule: 'V-01',
+      mentions: ['at least two lines'],
+    });
   });
 
-  it('rejects an unbalanced entry', () => {
-    expect(() =>
+  it('rejects an unbalanced entry (BR-01)', () => {
+    const error = captureThrown(() =>
       validateLines([
         { accountId: 'a', debit: '100.00' },
         { accountId: 'b', credit: '99.99' },
       ]),
-    ).toThrow(/do not balance/);
+    );
+    // Asserted on the rule id and on the FIGURES, not on the sentence: a
+    // user who is told only "these do not balance" cannot find the line
+    // that is wrong. The one paisa gap is the whole point of the example.
+    expectUserFacingError(error, {
+      code: 'VALIDATION_ERROR',
+      rule: 'BR-01',
+      mentions: ['৳ 100', '৳ 99.99', '৳ 0.01'],
+    });
   });
 
   it('rejects a line with both debit and credit set', () => {
-    expect(() => validateLines([{ accountId: 'a', debit: '10.00', credit: '10.00' }])).toThrow(
-      /cannot have both/,
+    const error = captureThrown(() =>
+      validateLines([{ accountId: 'a', debit: '10.00', credit: '10.00' }]),
     );
+    // No rule id on the shape checks — they have no BR of their own — so
+    // what is pinned instead is that the message locates the offending row
+    // for the user, and is fit to show them.
+    expectUserFacingError(error, { code: 'VALIDATION_ERROR', mentions: ['Line 1'] });
   });
 
   it('rejects a line with neither debit nor credit set', () => {
-    expect(() => validateLines([{ accountId: 'a' }])).toThrow(/non-zero debit or credit/);
+    const error = captureThrown(() => validateLines([{ accountId: 'a' }]));
+    expectUserFacingError(error, { code: 'VALIDATION_ERROR', mentions: ['Line 1'] });
   });
 
   it('rejects a negative debit or credit', () => {
-    expect(() => validateLines([{ accountId: 'a', debit: '-5.00' }])).toThrow(/never be negative/);
+    const error = captureThrown(() => validateLines([{ accountId: 'a', debit: '-5.00' }]));
+    expectUserFacingError(error, { code: 'VALIDATION_ERROR', mentions: ['Line 1', 'negative'] });
+  });
+
+  it('numbers the offending line the way the user counts them, from one', () => {
+    // 0-based indexing is an implementation detail leaking into copy: the
+    // third row on screen is "Line 3", never "Line 2".
+    const error = captureThrown(() =>
+      validateLines([
+        { accountId: 'a', debit: '10.00' },
+        { accountId: 'b', credit: '10.00' },
+        { accountId: 'c', debit: '5.00', credit: '5.00' },
+      ]),
+    );
+    expectUserFacingError(error, { mentions: ['Line 3'] });
   });
 
   it('balances across many lines, not just two', () => {

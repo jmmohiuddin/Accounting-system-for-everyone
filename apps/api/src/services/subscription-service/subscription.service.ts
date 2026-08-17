@@ -21,6 +21,8 @@ import {
   rethrowKnownOrMapDatabaseError,
 } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import { addCycle } from './cycle-math.js';
@@ -39,6 +41,7 @@ export class SubscriptionServiceImpl implements SubscriptionService {
   constructor(
     private readonly subscriptions: RecurringItemRepository = recurringItemRepository,
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly policies: PolicyRepository = policyRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
@@ -64,7 +67,7 @@ export class SubscriptionServiceImpl implements SubscriptionService {
     // needed at registration time (only at renewal, when a line is
     // actually posted), but a founder-supplied moneyAccountId is still an
     // ordinary, expected failure mode to resolve here.
-    await resolveMoneyLocation(this.moneyAccounts, this.accounts, input.moneyAccountId);
+    await resolveMoneyLocation(this.moneyAccounts, this.resolver, input.moneyAccountId);
 
     const subscription = await this.subscriptions.create({
       id: generateId(),
@@ -117,7 +120,7 @@ export class SubscriptionServiceImpl implements SubscriptionService {
       categoryAccountId = categoryAccount.id;
     }
     if (input.moneyAccountId) {
-      await resolveMoneyLocation(this.moneyAccounts, this.accounts, input.moneyAccountId);
+      await resolveMoneyLocation(this.moneyAccounts, this.resolver, input.moneyAccountId);
     }
     if (input.amount !== undefined && !new Prisma.Decimal(input.amount).greaterThan(0)) {
       throw new ValidationError('A subscription amount must be greater than zero');
@@ -167,7 +170,7 @@ export class SubscriptionServiceImpl implements SubscriptionService {
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId ?? subscription.moneyAccountId,
     );
 

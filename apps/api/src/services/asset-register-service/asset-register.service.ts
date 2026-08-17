@@ -3,17 +3,20 @@ import { generateId } from '../../lib/id.js';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
 import { createEvent } from '../../events/event-factory.js';
-import { accountRepository } from '../../repositories/account-repository/account.repository.js';
-import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { assetRepository } from '../../repositories/asset-repository/asset.repository.js';
 import type { AssetRepository } from '../../repositories/asset-repository/types.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
+import { journalLineRepository } from '../../repositories/journal-line-repository/journal-line.repository.js';
+import type { JournalLineRepository } from '../../repositories/journal-line-repository/types.js';
 import { assetUnitOfWork } from '../../repositories/asset-unit-of-work/asset-unit-of-work.js';
 import type { AssetUnitOfWork } from '../../repositories/asset-unit-of-work/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService, JournalLineInput } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
+import { accumulatedDepreciationFor } from './accumulated-depreciation.js';
 import type {
   AssetListFilter,
   AssetRegisterService,
@@ -22,18 +25,21 @@ import type {
   UpdateAssetInput,
 } from './types.js';
 
-const FIXED_ASSETS_ACCOUNT_CODE = '1500';
-const GAIN_ON_DISPOSAL_ACCOUNT_CODE = '7100';
-const LOSS_ON_DISPOSAL_ACCOUNT_CODE = '6800';
-
 export class AssetRegisterServiceImpl implements AssetRegisterService {
   constructor(
     private readonly assets: AssetRepository = assetRepository,
-    private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly assetUow: AssetUnitOfWork = assetUnitOfWork,
     private readonly events: EventPublisher = eventBus,
+    /** Appended last, following this codebase's append-only constructor
+     * convention, so no existing positional construction had to change.
+     * Read by `accumulatedDepreciationFor` only — disposal needs the
+     * asset's accumulated depreciation, and the ledger is where that
+     * lives. Deliberately read OUTSIDE the unit of work, like every other
+     * lookup `disposeAsset` performs before it opens one. */
+    private readonly journalLines: JournalLineRepository = journalLineRepository,
   ) {}
 
   async acquireAsset(input: CreateAssetInput): Promise<Asset> {
@@ -47,10 +53,13 @@ export class AssetRegisterServiceImpl implements AssetRegisterService {
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId,
     );
-    const fixedAssetsAccount = await this.accounts.getByCodeOrThrow(FIXED_ASSETS_ACCOUNT_CODE);
+    // Acquiring an asset moves value from a Money Location into the
+    // business's fixed-asset holding — the FIXED_ASSET role, never the
+    // account that happens to sit at one code today (R-11).
+    const fixedAssetsAccount = await this.resolver.resolve('FIXED_ASSET');
     const purchaseDate = input.purchaseDate ?? new Date();
 
     let postedReferenceNumber = '';
@@ -145,8 +154,31 @@ export class AssetRegisterServiceImpl implements AssetRegisterService {
       );
     }
 
-    const fixedAssetsAccount = await this.accounts.getByCodeOrThrow(FIXED_ASSETS_ACCOUNT_CODE);
-    const gainLoss = proceeds.minus(asset.cost);
+    // Disposal credits the asset back out of the same role acquireAsset
+    // debited it into — see there for why this is a role, not a code.
+    const fixedAssetsAccount = await this.resolver.resolve('FIXED_ASSET');
+
+    // FR-115: a disposal removes the asset's COST **and** its ACCUMULATED
+    // DEPRECIATION, and gain or loss is whatever balances the entry. So the
+    // figure the sale is measured against is BOOK VALUE, never cost.
+    //
+    // This used to read `proceeds.minus(asset.cost)` (AUD-07). That is only
+    // correct while accumulated depreciation is zero — which it is today,
+    // and which is precisely what made it dangerous instead of obviously
+    // wrong: right numbers now, silently wrong ones on every disposal the
+    // moment depreciation lands, with nothing failing. Deriving from book
+    // value is correct in both worlds.
+    //
+    // `accumulated-depreciation.ts` is the single source of this number and
+    // documents at length why it is zero today and what a future
+    // depreciation engine must do to make it non-zero.
+    const accumulatedDepreciation = await accumulatedDepreciationFor(
+      asset.id,
+      this.resolver,
+      this.journalLines,
+    );
+    const bookValue = asset.cost.minus(accumulatedDepreciation);
+    const gainLoss = proceeds.minus(bookValue);
     const disposedDate = input.entryDate ?? new Date();
 
     const lines: JournalLineInput[] = [];
@@ -154,7 +186,7 @@ export class AssetRegisterServiceImpl implements AssetRegisterService {
     if (proceeds.greaterThan(0)) {
       const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
         this.moneyAccounts,
-        this.accounts,
+        this.resolver,
         input.moneyAccountId!,
       );
       lines.push({
@@ -164,13 +196,36 @@ export class AssetRegisterServiceImpl implements AssetRegisterService {
       });
     }
 
+    // Clearing the contra-asset: depreciation credited it up over the
+    // asset's life, so disposal debits the whole accumulated balance back
+    // out. Emitted only when there is something to clear — which today is
+    // never, so this line is absent and the posted entry is byte-identical
+    // to the one this code produced before (proved in
+    // asset-register.service.test.ts). Resolving the role only on the
+    // branch that needs it is the same discipline the GAIN/LOSS lines
+    // below already follow, and is why a chart with no
+    // accumulated-depreciation account keeps working.
+    if (accumulatedDepreciation.greaterThan(0)) {
+      const accumulatedDepreciationAccount = await this.resolver.resolve(
+        'ACCUMULATED_DEPRECIATION',
+      );
+      lines.push({
+        accountId: accumulatedDepreciationAccount.id,
+        debit: accumulatedDepreciation,
+      });
+    }
+
     lines.push({ accountId: fixedAssetsAccount.id, credit: asset.cost });
 
+    // Selling above or below BOOK VALUE lands in whichever of the two
+    // disposal roles the sign calls for — resolved only on the branch
+    // actually taken, so a chart that has never needed one of them still
+    // works until it does.
     if (gainLoss.greaterThan(0)) {
-      const gainAccount = await this.accounts.getByCodeOrThrow(GAIN_ON_DISPOSAL_ACCOUNT_CODE);
+      const gainAccount = await this.resolver.resolve('GAIN_ON_DISPOSAL');
       lines.push({ accountId: gainAccount.id, credit: gainLoss });
     } else if (gainLoss.lessThan(0)) {
-      const lossAccount = await this.accounts.getByCodeOrThrow(LOSS_ON_DISPOSAL_ACCOUNT_CODE);
+      const lossAccount = await this.resolver.resolve('LOSS_ON_DISPOSAL');
       lines.push({ accountId: lossAccount.id, debit: gainLoss.abs() });
     }
 

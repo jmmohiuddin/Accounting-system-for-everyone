@@ -23,6 +23,7 @@ import type { StatementImportRepository } from '../../repositories/statement-imp
 import { statementLineRepository } from '../../repositories/statement-line-repository/statement-line.repository.js';
 import type { StatementLineRepository } from '../../repositories/statement-line-repository/types.js';
 import { reconciliationUnitOfWork } from '../../repositories/reconciliation-unit-of-work/reconciliation-unit-of-work.js';
+import { formatTaka } from '../shared/error-copy.js';
 import type { ReconciliationUnitOfWork } from '../../repositories/reconciliation-unit-of-work/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
@@ -47,6 +48,8 @@ import type {
   ReconciliationWorkspace,
   UnknownClassification,
 } from './types.js';
+import { policyService } from '../policy-service/policy.service.js';
+import type { PolicyService } from '../policy-service/types.js';
 
 const RESOLVED_STATES = ['CONFIRMED', 'CORRECTED', 'REVERSED', 'CLASSIFIED', 'KEPT'] as const;
 
@@ -63,6 +66,10 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     private readonly balances: BalanceEngine = balanceEngine,
     private readonly events: EventPublisher = eventBus,
     private readonly reconciliationUow: ReconciliationUnitOfWork = reconciliationUnitOfWork,
+    /** FR-04 — the founder's own matching tolerance. Injected rather than
+     * read from a module-level constant, so a test can state the tolerance
+     * it is testing without writing to the database. */
+    private readonly policies: PolicyService = policyService,
   ) {}
 
   async importStatement(input: ImportStatementInput): Promise<ImportStatementResult> {
@@ -115,6 +122,12 @@ export class ReconciliationServiceImpl implements ReconciliationService {
       input.periodEnd,
     );
 
+    // FR-04: the founder's setting, not a constant in the engine. Read
+    // once per import rather than per line — the tolerance cannot change
+    // half way through a statement, and a per-line read would make one
+    // import's results depend on when each row happened to be classified.
+    const dateToleranceDays = await this.policies.getReconciliationDateToleranceDays();
+
     const decisions = runMatchingPass(
       createdLines.map((line): MatchCandidateStatementLine => ({
         id: line.id,
@@ -122,6 +135,7 @@ export class ReconciliationServiceImpl implements ReconciliationService {
         amount: line.amount,
       })),
       candidateJournalLines,
+      dateToleranceDays,
     );
 
     const counts = {
@@ -350,13 +364,19 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     this.assertType(match, ['DUPLICATE_CANDIDATE']);
     this.assertPending(match);
     if (!match.journalLineId) {
-      throw new ValidationError('Duplicate candidate row has no journal line to reverse');
+      throw new ValidationError(
+        'This possible duplicate is not linked to anything we recorded, so there is nothing ' +
+          'to undo. Mark it as kept instead, or add the missing record first.',
+      );
     }
 
     const journalEntryId = await this.requireJournalEntryIdForLine(match.journalLineId);
     const originalEntry = await this.journal.findById(journalEntryId);
     if (!originalEntry) {
-      throw new NotFoundError('The journal entry behind this duplicate candidate no longer exists');
+      throw new NotFoundError(
+        'The record behind this possible duplicate no longer exists. Refresh the bank matching ' +
+          'screen — it has changed since this page loaded.',
+      );
     }
 
     const { reversed, reversal } = await this.reconciliationUow.runSerializable(async (ctx) => {
@@ -410,7 +430,10 @@ export class ReconciliationServiceImpl implements ReconciliationService {
       );
     }
     if (!match.journalLineId) {
-      throw new ValidationError('Statement anomaly row has no journal line');
+      throw new ValidationError(
+        'This unexplained bank line is not linked to anything we recorded, so there is nothing ' +
+          'to look into yet. Record what the money was for first.',
+      );
     }
     const siblings = await this.matches.findByJournalLine(match.journalLineId);
     const toResolve = siblings.filter(
@@ -444,7 +467,10 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     this.assertType(match, ['WRONG_AMOUNT', 'WRONG_DATE']);
     this.assertPending(match);
     if (!match.journalLineId || !match.statementLineId) {
-      throw new ValidationError('A correction needs both a journal line and a statement line');
+      throw new ValidationError(
+        'A correction needs both sides: what we recorded and the matching line on the bank ' +
+          'statement. One of the two is missing, so there is nothing to compare.',
+      );
     }
 
     const statementLine = await this.statementLines.findById(match.statementLineId);
@@ -454,7 +480,10 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     const journalEntryId = await this.requireJournalEntryIdForLine(match.journalLineId);
     const original = await this.journal.findById(journalEntryId);
     if (!original) {
-      throw new NotFoundError('The original journal entry no longer exists');
+      throw new NotFoundError(
+        'The record this correction applies to no longer exists. Refresh the bank matching ' +
+          'screen — it has changed since this page loaded.',
+      );
     }
 
     const { corrected, reversal, replacement } = await this.reconciliationUow.runSerializable(
@@ -634,10 +663,16 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     const difference = statementImport.closingBalance.minus(adjustedBookBalance);
 
     if (!difference.equals(0)) {
+      // The direction goes in words, never in a minus sign on the figure —
+      // "-৳ 230" leaves the reader to work out which side is short.
+      const direction = difference.greaterThan(0) ? 'more than' : 'less than';
       throw new ValidationError(
-        `Balance mismatch: statement closing (${statementImport.closingBalance.toFixed(2)}) does not equal ` +
-          `adjusted book balance (${adjustedBookBalance.toFixed(2)}), difference ${difference.toFixed(2)}. ` +
-          'Every discrepancy must be explained or resolved before completing (Architecture §12.2).',
+        'The statement and your own figures do not agree yet, so this bank matching cannot be ' +
+          `finished. The statement ends at ${formatTaka(statementImport.closingBalance.toFixed(2))}, ` +
+          `and your own figure comes to ${formatTaka(adjustedBookBalance.toFixed(2))} once items ` +
+          `not yet through the bank are taken out — ${formatTaka(difference.toFixed(2))} ` +
+          `${direction} your own figure. Explain or resolve every remaining difference first.`,
+        { reference: 'Architecture §12.2' },
       );
     }
 
@@ -752,7 +787,10 @@ export class ReconciliationServiceImpl implements ReconciliationService {
     const lines = await this.journalLines.findManyWithEntryDate({ id: journalLineId });
     const line = lines[0];
     if (!line) {
-      throw new NotFoundError(`Journal line ${journalLineId} does not exist`);
+      throw new NotFoundError(
+        `We could not find what this bank line was matched to (${journalLineId}). Refresh the ` +
+          'bank matching screen and try again.',
+      );
     }
     return line.journalEntryId;
   }

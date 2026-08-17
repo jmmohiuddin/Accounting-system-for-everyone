@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureError, expectUserFacingError } from '../../helpers/assert-error-copy.js';
 import { Prisma } from '@prisma/client';
-import type { Account, Bill, BillLine, MoneyAccount, Payment, Vendor } from '@prisma/client';
+import type {
+  AccountRole,
+  BillLine,
+  MoneyAccount,
+  Payment,
+  PaymentAllocation,
+  Vendor,
+} from '@prisma/client';
 import { generateId } from '../../../src/lib/id.js';
 import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
 import type { EventPublisher } from '../../../src/events/event-bus.js';
@@ -11,7 +19,13 @@ import type { VendorRepository } from '../../../src/repositories/vendor-reposito
 import type {
   BillRepository,
   BillWithDetails,
+  PaymentWithAllocations,
 } from '../../../src/repositories/bill-repository/types.js';
+import type {
+  BillUnitOfWork,
+  BillWriteContext,
+} from '../../../src/repositories/bill-unit-of-work/types.js';
+import type { PaymentAllocationRepository } from '../../../src/repositories/payment-allocation-repository/types.js';
 import type { MoneyAccountRepository } from '../../../src/repositories/money-account-repository/types.js';
 import type {
   PaymentUnitOfWork,
@@ -22,6 +36,8 @@ import type {
   JournalLineInput,
   JournalPostingService,
 } from '../../../src/services/journal-posting/types.js';
+import type { AccountResolver } from '../../../src/services/account-resolver/types.js';
+import { makeAccount } from '../../helpers/account-fixture.js';
 
 /**
  * Service-level orchestration rules NOT already covered by
@@ -33,8 +49,13 @@ import type {
  * transaction, never as two separate calls. Mirrors
  * client-due-service/client-due.service.test.ts exactly, adapted for
  * Vendor Due's asymmetries: no VAT anywhere, dueDate is mandatory and
- * founder-supplied (never computed), and a payment is an EXPENSE-type
- * outflow rather than a REVENUE-type inflow.
+ * founder-supplied (never computed), and a payment is an outflow rather
+ * than an inflow.
+ *
+ * The accrual conversion (Phase 3) adds the posting-rule assertions with
+ * hand-computed debits and credits (R-06). The one that matters most is
+ * negative: paying a supplier posts NO expense line (AC-111) — the expense
+ * was recognized when the bill was recorded.
  */
 
 function d(value: string): Prisma.Decimal {
@@ -72,7 +93,7 @@ class FakeVendorRepo implements VendorRepository {
 }
 
 class FakeBillRepo implements BillRepository {
-  rows = new Map<string, Bill & { lines: BillLine[]; payments: Payment[] }>();
+  rows = new Map<string, BillWithDetails>();
   private seq = 0;
   async create(data: Parameters<BillRepository['create']>[0]): Promise<BillWithDetails> {
     this.seq += 1;
@@ -82,7 +103,7 @@ class FakeBillRepo implements BillRepository {
       description: l.description,
       amount: d(String(l.amount)),
     }));
-    const row = {
+    const row: BillWithDetails = {
       id: data.id,
       vendorId: data.vendorId,
       billNumber: `BILL-2026-${String(this.seq).padStart(6, '0')}`,
@@ -94,8 +115,10 @@ class FakeBillRepo implements BillRepository {
       createdByFounderId: data.createdByFounderId,
       archivedAt: null,
       createdAt: new Date(),
+      journalEntryId: data.journalEntryId ?? null,
       lines,
-      payments: [] as Payment[],
+      payments: [],
+      paymentAllocations: [],
     };
     this.rows.set(row.id, row);
     return row;
@@ -117,9 +140,13 @@ class FakeBillRepo implements BillRepository {
   /** Test-only helper: attach a payment directly to an in-memory bill,
    * bypassing recordPayment's own transaction (used to set up
    * already-partially-paid fixtures). */
-  attachPayment(billId: string, payment: Payment) {
-    const row = this.rows.get(billId)!;
-    row.payments.push(payment);
+  attachPayment(billId: string, payment: PaymentWithAllocations) {
+    this.rows.get(billId)!.payments.push(payment);
+  }
+  /** Test-only: the FR-82 case where a payment filed against one bill
+   * settles another — the allocation arrives at the TARGET bill. */
+  attachAllocation(billId: string, allocation: PaymentAllocation) {
+    this.rows.get(billId)!.paymentAllocations.push(allocation);
   }
 }
 
@@ -133,27 +160,53 @@ function fakeEvents(): EventPublisher & { events: NfosEvent[] } {
   };
 }
 
-const EXPENSE_ACCOUNT: Account = {
+// The expense account keeps a code — a founder picks a bill's category by
+// code. The money GL account is found by role instead, so its code is
+// deliberately not a seeded one.
+const EXPENSE_ACCOUNT = makeAccount({
   id: 'account-expense',
   code: '6400',
   name: 'Professional Fees',
   type: 'EXPENSE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
-const BANK_GL_ACCOUNT: Account = {
+const BANK_GL_ACCOUNT = makeAccount({
   id: 'account-bank-gl',
-  code: '1100',
+  code: '9401',
   name: 'Bank Account(s)',
   type: 'ASSET',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'BANK',
+});
+
+const PAYABLE_ACCOUNT = makeAccount({
+  id: 'account-payable',
+  code: '9402',
+  name: 'Accounts Payable',
+  type: 'LIABILITY',
+  systemRole: 'ACCOUNTS_PAYABLE',
+});
+
+/** One posted entry, reduced to what a posting-rule assertion cares
+ * about. Mirrors the Client Due suite's helper of the same name. */
+interface PostedEntry {
+  entryType: string;
+  sourceType?: string;
+  sourceId?: string;
+  lines: JournalLineInput[];
+}
+
+/** Every line's debit and credit as fixed 2dp strings, keyed by account —
+ * the shape a hand-computed expectation is written in. */
+function linesByAccount(posted: PostedEntry): Record<string, { debit: string; credit: string }> {
+  const result: Record<string, { debit: string; credit: string }> = {};
+  for (const line of posted.lines) {
+    result[line.accountId] = {
+      debit: new Prisma.Decimal(line.debit ?? 0).toFixed(2),
+      credit: new Prisma.Decimal(line.credit ?? 0).toFixed(2),
+    };
+  }
+  return result;
+}
 
 const MONEY_ACCOUNT: MoneyAccount = {
   id: 'money-1',
@@ -171,33 +224,50 @@ describe('VendorDueServiceImpl', () => {
   let vendors: FakeVendorRepo;
   let bills: FakeBillRepo;
   let accounts: AccountRepository;
+  let resolver: AccountResolver;
   let moneyAccounts: MoneyAccountRepository;
   let journalPosting: JournalPostingService;
   let paymentUow: PaymentUnitOfWork;
+  let billUow: BillUnitOfWork;
   let events: ReturnType<typeof fakeEvents>;
   let service: VendorDueServiceImpl;
-  let postedInputs: unknown[];
+  let postedInputs: PostedEntry[];
   let createdPayments: unknown[];
+  let createdAllocations: { paymentId: string; billId: string; amountApplied: string }[];
 
   beforeEach(() => {
     vendors = new FakeVendorRepo();
     bills = new FakeBillRepo();
     postedInputs = [];
     createdPayments = [];
+    createdAllocations = [];
 
     accounts = {
       findMany: vi.fn(),
-      findByCode: vi.fn(async (code: string) =>
-        code === '6400' ? EXPENSE_ACCOUNT : code === '1100' ? BANK_GL_ACCOUNT : null,
-      ),
+      findByCode: vi.fn(async (code: string) => (code === '6400' ? EXPENSE_ACCOUNT : null)),
       findById: vi.fn(),
       findFirstByFounderAndSubtype: vi.fn(),
-      getByCodeOrThrow: vi.fn(async (code: string) => {
-        if (code === '1100') return BANK_GL_ACCOUNT;
-        throw new NotFoundError(`Account ${code} does not exist`);
-      }),
+      findBySystemRole: vi.fn(),
+      findAllWithSystemRole: vi.fn(),
+      getByCodeOrThrow: vi.fn(),
       getByIdOrThrow: vi.fn(),
       getFirstByFounderAndSubtypeOrThrow: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      unarchive: vi.fn(),
+      findChildren: vi.fn(),
+    };
+
+    resolver = {
+      resolve: vi.fn(async (role: AccountRole) => {
+        if (role === 'BANK') return BANK_GL_ACCOUNT;
+        if (role === 'ACCOUNTS_PAYABLE') return PAYABLE_ACCOUNT;
+        throw new NotFoundError(`No account is bound to the role ${role}`);
+      }),
+      resolveForOwner: vi.fn(),
+      resolveMany: vi.fn(),
+      verifyRolesBound: vi.fn(),
     };
 
     moneyAccounts = {
@@ -223,6 +293,10 @@ describe('VendorDueServiceImpl', () => {
           reason: input.reason ?? null,
           reversalOfEntryId: null,
           sourceEntryId: null,
+          sourceType: null,
+          sourceId: null,
+          isAdjusting: false,
+          isClosing: false,
           lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
@@ -242,11 +316,41 @@ describe('VendorDueServiceImpl', () => {
           createdByFounderId: data.createdByFounderId,
           createdAt: new Date(),
         };
-        bills.attachPayment(data.billId, row);
+        // Attached with an empty `allocations` array — a payment with no
+        // allocation rows is exactly the case where its one-to-one
+        // `billId` stays authoritative for the whole amount.
+        bills.attachPayment(data.billId, { ...row, allocations: [] });
         return row;
       }),
       findByBill: vi.fn(async () => []),
       findById: vi.fn(async () => null),
+    };
+
+    const fakePaymentAllocationRepo: PaymentAllocationRepository = {
+      create: vi.fn(async (data) => {
+        const row: PaymentAllocation = {
+          id: data.id,
+          paymentId: data.paymentId,
+          billId: data.billId,
+          amountApplied: d(String(data.amountApplied)),
+          createdAt: new Date(),
+        };
+        createdAllocations.push({
+          paymentId: row.paymentId,
+          billId: row.billId,
+          amountApplied: row.amountApplied.toFixed(2),
+        });
+        // Mirrors what the real include would return on the next read.
+        bills.attachAllocation(row.billId, row);
+        for (const bill of bills.rows.values()) {
+          for (const payment of bill.payments) {
+            if (payment.id === row.paymentId) payment.allocations.push(row);
+          }
+        }
+        return row;
+      }),
+      findByPayment: vi.fn(async () => []),
+      findByBill: vi.fn(async () => []),
     };
 
     paymentUow = {
@@ -255,6 +359,16 @@ describe('VendorDueServiceImpl', () => {
           journalRepository: {} as never,
           journalLineRepository: {} as never,
           paymentRepository: fakePaymentRepo,
+          paymentAllocationRepository: fakePaymentAllocationRepo,
+        }),
+    };
+
+    billUow = {
+      runSerializable: async <T>(fn: (ctx: BillWriteContext) => Promise<T>) =>
+        fn({
+          journalRepository: {} as never,
+          journalLineRepository: {} as never,
+          billRepository: bills,
         }),
     };
 
@@ -264,10 +378,12 @@ describe('VendorDueServiceImpl', () => {
       vendors,
       bills,
       accounts,
+      resolver,
       moneyAccounts,
       journalPosting,
       paymentUow,
       events,
+      billUow,
     );
   });
 
@@ -382,6 +498,42 @@ describe('VendorDueServiceImpl', () => {
       expect(events.events.map((e) => e.eventType)).toContain('bill.created');
     });
 
+    // ── THE ACCRUAL POSTING RULE (R-06) ───────────────────────────────
+    it('posts Dr Professional Fees 1000.00 / Cr Accounts Payable 1000.00 when the bill is recorded', async () => {
+      const vendor = await makeVendor();
+      const bill = await service.createBill({
+        vendorId: vendor.id,
+        categoryAccountCode: '6400',
+        dueDate: inDays(30),
+        lines: [
+          { description: 'Hosting', amount: '600.00' },
+          { description: 'Domain', amount: '400.00' },
+        ],
+        createdByFounderId: 'founder-1',
+      });
+
+      // Hand-computed: 600.00 + 400.00 = 1000.00. No VAT step exists on
+      // the payables side, so the payable equals the subtotal exactly.
+      expect(postedInputs).toHaveLength(1);
+      const posted = postedInputs[0]!;
+      expect(posted.entryType).toBe('EXPENSE');
+      expect(posted.sourceType).toBe('BILL');
+      expect(posted.sourceId).toBe(bill.bill.id);
+
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[EXPENSE_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[PAYABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(posted.lines).toHaveLength(2);
+      // Nothing touches a money location — no cash has left yet, which is
+      // the entire point of recognizing the expense here.
+      expect(posted.lines.every((line) => line.moneyAccountId === undefined)).toBe(true);
+
+      // The bill is no longer a subledger record that never touched the
+      // ledger (AUD-03/C-05, payables half).
+      expect(bill.bill.journalEntryId).toBeTruthy();
+      expect(events.events.map((e) => e.eventType)).toContain('journal.posted');
+    });
+
     it('preserves the founder-supplied vendorReferenceNumber', async () => {
       const vendor = await makeVendor();
       const bill = await service.createBill({
@@ -456,7 +608,8 @@ describe('VendorDueServiceImpl', () => {
       ).rejects.toThrow(ValidationError);
     });
 
-    it('posts Dr Expense / Cr Money (two lines, no VAT) and creates a linked payment in one call', async () => {
+    // ── THE RULE THAT REVERSES PREVIOUS BEHAVIOUR ─────────────────────
+    it('posts Dr Accounts Payable 1000.00 / Cr Money 1000.00 — and NO expense at all', async () => {
       const bill = await makeBill();
       const payment = await service.recordPayment({
         billId: bill.bill.id,
@@ -465,10 +618,30 @@ describe('VendorDueServiceImpl', () => {
         createdByFounderId: 'founder-1',
       });
 
-      expect(postedInputs).toHaveLength(1);
-      const posted = postedInputs[0] as { entryType: string; lines: unknown[] };
-      expect(posted.entryType).toBe('EXPENSE');
-      expect(posted.lines).toHaveLength(2); // expense debit, money credit — never VAT
+      // Two entries exist now: the bill's recording at [0], this payment
+      // at [1]. The payment's entry is the one under test.
+      expect(postedInputs).toHaveLength(2);
+      const posted = postedInputs[1]!;
+      expect(posted.entryType).toBe('TRANSFER');
+      expect(posted.sourceType).toBe('PAYMENT');
+      expect(posted.sourceId).toBe(payment.id);
+
+      // Hand-computed: 1000.00 owed, 1000.00 paid. The payable falls
+      // 1000.00, cash falls 1000.00, and nothing else moves.
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[PAYABLE_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[BANK_GL_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(posted.lines).toHaveLength(2);
+
+      // AC-111, stated as an assertion: paying a supplier is not a new
+      // cost. Debiting the expense again here would report the same
+      // 1000.00 twice.
+      expect(byAccount[EXPENSE_ACCOUNT.id]).toBeUndefined();
+
+      // The money line still names the specific Money Location, which is
+      // what Trigger 3's BR-19 floor keys off — an outflow can still be
+      // rejected for insufficient funds, exactly as before.
+      expect(posted.lines[1]!.moneyAccountId).toBe(MONEY_ACCOUNT.id);
 
       expect(createdPayments).toHaveLength(1);
       const created = createdPayments[0] as { journalEntryId: string };
@@ -478,6 +651,91 @@ describe('VendorDueServiceImpl', () => {
       const eventTypes = events.events.map((e) => e.eventType);
       expect(eventTypes).toContain('journal.posted');
       expect(eventTypes).toContain('vendor.paymentRecorded');
+    });
+
+    it('writes no allocation rows for an ordinary single-bill payment', async () => {
+      const bill = await makeBill();
+      await service.recordPayment({
+        billId: bill.bill.id,
+        amount: '400.00',
+        moneyAccountId: MONEY_ACCOUNT.id,
+        createdByFounderId: 'founder-1',
+      });
+
+      // Nothing pre-existing needs migrating: with no allocation rows the
+      // one-to-one `Payment.billId` stays authoritative.
+      expect(createdAllocations).toHaveLength(0);
+      const after = await service.getBill(bill.bill.id);
+      expect(after.totalPaid.toFixed(2)).toBe('400.00');
+      expect(after.outstandingAmount.toFixed(2)).toBe('600.00');
+    });
+
+    it('settles two bills from one payment, debiting AP once for the whole amount (FR-82)', async () => {
+      const vendor = await service.createVendor({ name: 'Acme Supplies' });
+      const first = await service.createBill({
+        vendorId: vendor.id,
+        categoryAccountCode: '6400',
+        dueDate: inDays(30),
+        lines: [{ description: 'Hosting', amount: '400.00' }],
+        createdByFounderId: 'founder-1',
+      });
+      const second = await service.createBill({
+        vendorId: vendor.id,
+        categoryAccountCode: '6400',
+        dueDate: inDays(30),
+        lines: [{ description: 'Domain', amount: '600.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      await service.recordPayment({
+        billId: first.bill.id,
+        amount: '1000.00',
+        moneyAccountId: MONEY_ACCOUNT.id,
+        createdByFounderId: 'founder-1',
+        allocations: [
+          { billId: first.bill.id, amount: '400.00' },
+          { billId: second.bill.id, amount: '600.00' },
+        ],
+      });
+
+      // Hand-computed: 400.00 + 600.00 = 1000.00 paid. Accounts Payable is
+      // a single account, so the split lives in the allocation rows rather
+      // than in extra journal lines.
+      const posted = postedInputs[2]!;
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[PAYABLE_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[BANK_GL_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(posted.lines).toHaveLength(2);
+
+      expect(createdAllocations.map((a) => [a.billId, a.amountApplied])).toEqual([
+        [first.bill.id, '400.00'],
+        [second.bill.id, '600.00'],
+      ]);
+      expect((await service.getBill(first.bill.id)).outstandingAmount.toFixed(2)).toBe('0.00');
+      expect((await service.getBill(second.bill.id)).outstandingAmount.toFixed(2)).toBe('0.00');
+    });
+
+    it('rejects allocations that do not sum to the payment amount', async () => {
+      const bill = await makeBill();
+      const error = await captureError(
+        service.recordPayment({
+          billId: bill.bill.id,
+          amount: '1000.00',
+          moneyAccountId: MONEY_ACCOUNT.id,
+          createdByFounderId: 'founder-1',
+          allocations: [{ billId: bill.bill.id, amount: '900.00' }],
+        }),
+      );
+
+      // The three figures the user needs in order to fix it: what they
+      // shared out, what they actually paid, and the gap — the last stated
+      // as a positive amount with the direction in words, never "-৳ 100".
+      // Asserting the facts rather than the phrasing keeps this test from
+      // breaking on the next copy pass.
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 900', '৳ 1,000', '৳ 100'],
+      });
     });
 
     it('a second payment only needs the remaining outstanding balance', async () => {

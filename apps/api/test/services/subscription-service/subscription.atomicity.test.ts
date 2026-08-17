@@ -15,6 +15,7 @@ import type {
 import type { RecurringItemRenewalRepository } from '../../../src/repositories/recurring-item-renewal-repository/types.js';
 import { PrismaAccountRepository } from '../../../src/repositories/account-repository/account.repository.js';
 import { PrismaMoneyAccountRepository } from '../../../src/repositories/money-account-repository/money-account.repository.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { SubscriptionServiceImpl } from '../../../src/services/subscription-service/subscription.service.js';
 import {
@@ -72,12 +73,14 @@ function buildService(
 ) {
   const subscriptions = new PrismaRecurringItemRepository(tx);
   const accounts = new PrismaAccountRepository(tx);
+  const resolver = new AccountResolverImpl(accounts);
   const moneyAccounts = new PrismaMoneyAccountRepository(tx);
   const policies = new PrismaPolicyRepository(tx);
   const journalPosting = new JournalPostingServiceImpl(new PrismaJournalUnitOfWork(txAsClient(tx)));
   return new SubscriptionServiceImpl(
     subscriptions,
     accounts,
+    resolver,
     moneyAccounts,
     policies,
     journalPosting,
@@ -255,12 +258,18 @@ describe.skipIf(!dbAvailable)('SubscriptionServiceImpl — atomicity (live datab
       // journal line insert that trips this trigger happens BEFORE the
       // renewal history write in the same transaction, so the trigger
       // firing here means that write never even ran.
+      // Asserted on the structured rule, not on the sentence: user-facing
+      // copy no longer carries internal rule ids, so matching the message
+      // would pin wording that is meant to change freely. The `details.rule`
+      // field is what survives a rewrite, and it is also what tells this
+      // test that the MONEY FLOOR fired rather than some other failure —
+      // which a bare `.rejects.toThrow()` would not.
       await expect(
         service.markRenewed({
           recurringItemId: subscription.id,
           createdByFounderId: maruf.id,
         }),
-      ).rejects.toThrow(/BR-19/);
+      ).rejects.toMatchObject({ details: { rule: 'BR-19' } });
     });
   });
 

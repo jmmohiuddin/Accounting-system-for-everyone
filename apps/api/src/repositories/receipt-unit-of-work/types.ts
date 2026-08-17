@@ -1,4 +1,5 @@
 import type { JournalWriteContext } from '../journal-unit-of-work/types.js';
+import type { ReceiptAllocationRepository } from '../receipt-allocation-repository/types.js';
 import type { ReceiptRepository } from '../receipt-repository/types.js';
 
 /** Everything a Receipt recording needs, all scoped to the SAME open
@@ -8,6 +9,13 @@ import type { ReceiptRepository } from '../receipt-repository/types.js';
  * original + linked allocation reversal) works unmodified here too. */
 export interface ReceiptWriteContext extends JournalWriteContext {
   receiptRepository: ReceiptRepository;
+  /** Added with the accrual conversion (FR-73). A receipt that settles
+   * SEVERAL invoices writes one allocation row per invoice, and those rows
+   * are the ONLY record of how the entry's single "credit Accounts
+   * Receivable" line was apportioned -- so they belong in the same
+   * transaction as the receipt and the entry, never a follow-up write that
+   * could leave a posted receipt with no record of what it paid. */
+  receiptAllocationRepository: ReceiptAllocationRepository;
 }
 
 /**

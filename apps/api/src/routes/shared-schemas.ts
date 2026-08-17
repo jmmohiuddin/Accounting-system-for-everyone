@@ -10,6 +10,10 @@ import {
   ReconciliationResolution,
   ReconciliationStatus,
   RecurringCycle,
+  AccountRole,
+  LiquidityClass,
+  IncomeStatementClass,
+  CashFlowClass,
 } from '@prisma/client';
 import { z } from 'zod';
 
@@ -40,6 +44,31 @@ export const JournalLineDtoSchema = z.object({
   founderId: UuidString.nullable(),
 });
 
+/**
+ * ── This object is a WIRE FILTER, not documentation ─────────────────────
+ *
+ * The serializer ENFORCES it (see this file's header), so a field the DTO
+ * maps and this schema omits is silently REMOVED from the response. That is
+ * exactly what is wanted when the field is `passwordHash`. It is a
+ * data-loss bug when the field is one the product needs, and it fails in
+ * the nastiest available way: the mapper is correct, the column is
+ * populated, nothing throws, and the value disappears between the service
+ * and the wire.
+ *
+ * It has now happened here once. `sourceType`, `sourceId` and
+ * `reversedByEntryId` were added to `JournalEntryDto` and mapped by
+ * `toJournalEntryDto`, and were not added below — so `GET /journal/:id`
+ * returned every entry with its origin stripped. FR-46 ("every entry states
+ * its origin") rendered nothing, and FR-42's cross-link worked from the
+ * reversal's side only: an entry's own page could never show that it had
+ * been corrected.
+ *
+ * Anyone adding a field to `packages/shared/src/dto/journal.ts` edits this
+ * object in the same change. `test/api/journal-response-shape.test.ts` is
+ * what catches a miss — it asserts the response body's own `Object.keys`
+ * through the real route, because a test written against
+ * `toJournalEntryDto` only ever exercises the half that already works.
+ */
 export const JournalEntryDtoSchema = z.object({
   id: UuidString,
   referenceNumber: z.string(),
@@ -50,6 +79,15 @@ export const JournalEntryDtoSchema = z.object({
   reason: z.string().nullable(),
   reversalOfEntryId: UuidString.nullable(),
   sourceEntryId: UuidString.nullable(),
+  /** FR-46 provenance. `sourceType` is a free-form producer name
+   * ('RECEIPT', 'INVOICE', 'close-run' …) — deliberately not a uuid and not
+   * an enum; `sourceId` is that producer's row id, a uuid column. */
+  sourceType: z.string().nullable(),
+  sourceId: UuidString.nullable(),
+  /** FR-42. Null both when the entry was never corrected and when the
+   * caller's query did not load the relation — `toJournalEntryDto` is
+   * explicit that those two must not be told apart by the DTO. */
+  reversedByEntryId: UuidString.nullable(),
   lines: z.array(JournalLineDtoSchema),
 });
 
@@ -69,6 +107,17 @@ export const AccountSummaryDtoSchema = z.object({
   equitySubtype: z.nativeEnum(EquitySubtype).nullable(),
   founderId: UuidString.nullable(),
   archivedAt: IsoDateString.nullable(),
+  systemRole: z.nativeEnum(AccountRole).nullable(),
+  liquidityClass: z.nativeEnum(LiquidityClass).nullable(),
+  incomeStatementClass: z.nativeEnum(IncomeStatementClass).nullable(),
+  cashFlowClass: z.nativeEnum(CashFlowClass).nullable(),
+  parentAccountId: UuidString.nullable(),
+  isContra: z.boolean(),
+  contraOfAccountId: UuidString.nullable(),
+  isSystem: z.boolean(),
+  /// Derived from `type` by the API, never stored (AC-029) — sent so the
+  /// client can label a balance without re-deriving the convention (A6).
+  normalBalance: z.enum(['DEBIT', 'CREDIT']),
 });
 
 export const FounderSummaryDtoSchema = z.object({
@@ -96,20 +145,378 @@ export const TimelineEntryDtoSchema = z.object({
   reversalOfEntryId: UuidString.nullable(),
 });
 
+// ── The primary financial statements (M16, FR-150…FR-158) ───────────────
+
+/**
+ * Every money figure on a statement carries both its plain signed value and
+ * the way a financial statement prints it — negatives in parentheses
+ * (RS-11 / GAC-11). `display` is not a MoneyString and must not be
+ * validated as one: "(1234.50)" is exactly what it is supposed to look
+ * like.
+ */
+const StatementFigureDtoSchema = z.object({
+  value: MoneyString,
+  display: z.string(),
+  comparativeValue: MoneyString.nullable(),
+  comparativeDisplay: z.string().nullable(),
+  variance: MoneyString.nullable(),
+  varianceDisplay: z.string().nullable(),
+});
+
+const PresentedMoneyDtoSchema = z.object({ value: MoneyString, display: z.string() });
+
+const StatementHeaderDtoSchema = z.object({
+  statement: z.enum([
+    'TRIAL_BALANCE',
+    'BALANCE_SHEET',
+    'INCOME_STATEMENT',
+    'STATEMENT_OF_RETAINED_EARNINGS',
+  ]),
+  title: z.string(),
+  basis: z.enum(['ACCRUAL', 'CASH']),
+  basisNote: z.string(),
+  asOf: IsoDateString.nullable(),
+  comparativeAsOf: IsoDateString.nullable(),
+  periodStart: IsoDateString.nullable(),
+  periodEnd: IsoDateString.nullable(),
+  comparativePeriodStart: IsoDateString.nullable(),
+  comparativePeriodEnd: IsoDateString.nullable(),
+  generatedAt: IsoDateString,
+});
+
+const StatementTieOutDtoSchema = z.object({
+  label: z.string(),
+  left: PresentedMoneyDtoSchema,
+  leftLabel: z.string(),
+  right: PresentedMoneyDtoSchema,
+  rightLabel: z.string(),
+  difference: PresentedMoneyDtoSchema,
+  agrees: z.boolean(),
+  verdict: z.string(),
+});
+
 export const TrialBalanceDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
   asOf: IsoDateString,
+  scope: z.enum(['ADJUSTED', 'UNADJUSTED']),
   lines: z.array(
     z.object({
+      accountId: UuidString,
       accountCode: z.string(),
       accountName: z.string(),
       type: z.nativeEnum(AccountType),
       debitBalance: MoneyString,
       creditBalance: MoneyString,
+      isAbnormal: z.boolean(),
+      abnormalExplanation: z.string().nullable(),
     }),
   ),
   totalDebit: MoneyString,
   totalCredit: MoneyString,
   balanced: z.boolean(),
+  verdict: z.string(),
+  limitations: z.object({
+    summary: z.string(),
+    cannotCatch: z.array(z.object({ mistake: z.string(), whyItStillBalances: z.string() })),
+    whatCatchesThem: z.string(),
+  }),
+});
+
+// ── The ledger (FR-50…FR-53) ───────────────────────────────────────────
+//
+// A ledger has its own header rather than reusing `StatementHeaderDtoSchema`:
+// `StatementKindDto` enumerates the four primary statements and a ledger is
+// not one of them, and a ledger is always a PERIOD — an "as at" ledger has
+// no opening balance to reconcile against, so the statement header's date
+// fields would be permanent nulls claiming options that do not exist.
+
+const NormalBalanceSchema = z.enum(['DEBIT', 'CREDIT']);
+
+const LedgerHeaderDtoSchema = z.object({
+  statement: z.enum(['ACCOUNT_LEDGER', 'GENERAL_LEDGER']),
+  title: z.string(),
+  basis: z.enum(['ACCRUAL', 'CASH']),
+  basisNote: z.string(),
+  periodStart: IsoDateString,
+  periodEnd: IsoDateString,
+  generatedAt: IsoDateString,
+});
+
+const LedgerLineDtoSchema = z.object({
+  lineId: UuidString,
+  entryId: UuidString,
+  referenceNumber: z.string(),
+  entryDate: IsoDateString,
+  entryType: z.nativeEnum(JournalEntryType),
+  reason: z.string().nullable(),
+  sourceType: z.string().nullable(),
+  sourceId: UuidString.nullable(),
+  isAdjusting: z.boolean(),
+  isClosing: z.boolean(),
+  debit: MoneyString,
+  credit: MoneyString,
+  movement: MoneyString,
+  runningBalance: MoneyString,
+  counterAccounts: z.array(
+    z.object({ accountId: UuidString, accountCode: z.string(), accountName: z.string() }),
+  ),
+  isSplit: z.boolean(),
+  counterAccountSummary: z.string(),
+});
+
+const TAccountSideLineDtoSchema = z.object({
+  label: z.string(),
+  amount: MoneyString,
+  entryId: UuidString.nullable(),
+  entryDate: IsoDateString.nullable(),
+  referenceNumber: z.string().nullable(),
+});
+
+const TAccountDtoSchema = z.object({
+  accountId: UuidString,
+  accountCode: z.string(),
+  accountName: z.string(),
+  accountType: z.nativeEnum(AccountType),
+  normalBalance: NormalBalanceSchema,
+  debits: z.array(TAccountSideLineDtoSchema),
+  credits: z.array(TAccountSideLineDtoSchema),
+  debitTotal: MoneyString,
+  creditTotal: MoneyString,
+  balancingSide: NormalBalanceSchema.nullable(),
+  balancingAmount: MoneyString,
+  closingSide: NormalBalanceSchema.nullable(),
+  closingAmount: MoneyString,
+  verdict: z.string(),
+});
+
+export const AccountLedgerDtoSchema = z.object({
+  header: LedgerHeaderDtoSchema,
+  accountId: UuidString,
+  accountCode: z.string(),
+  accountName: z.string(),
+  accountType: z.nativeEnum(AccountType),
+  normalBalance: NormalBalanceSchema,
+  periodStart: IsoDateString,
+  periodEnd: IsoDateString,
+  openingBalance: MoneyString,
+  lines: z.array(LedgerLineDtoSchema),
+  totalDebits: MoneyString,
+  totalCredits: MoneyString,
+  netMovement: MoneyString,
+  closingBalance: MoneyString,
+  reconciliation: z.object({
+    openingBalance: MoneyString,
+    totalDebits: MoneyString,
+    totalCredits: MoneyString,
+    netMovement: MoneyString,
+    closingBalance: MoneyString,
+    independentClosingBalance: MoneyString,
+    difference: MoneyString,
+    reconciles: z.boolean(),
+    verdict: z.string(),
+  }),
+  tAccount: TAccountDtoSchema,
+});
+
+export const GeneralLedgerDtoSchema = z.object({
+  header: LedgerHeaderDtoSchema,
+  periodStart: IsoDateString,
+  periodEnd: IsoDateString,
+  accounts: z.array(
+    z.object({
+      accountId: UuidString,
+      accountCode: z.string(),
+      accountName: z.string(),
+      accountType: z.nativeEnum(AccountType),
+      normalBalance: NormalBalanceSchema,
+      openingBalance: MoneyString,
+      lines: z.array(LedgerLineDtoSchema),
+      totalDebits: MoneyString,
+      totalCredits: MoneyString,
+      netMovement: MoneyString,
+      closingBalance: MoneyString,
+      reconciles: z.boolean(),
+    }),
+  ),
+  totalDebits: MoneyString,
+  totalCredits: MoneyString,
+  crossFootDifference: MoneyString,
+  crossFootAgrees: z.boolean(),
+  crossFootVerdict: z.string(),
+  accountsWithActivity: z.number().int(),
+  allAccountsReconcile: z.boolean(),
+});
+
+const BalanceSheetLineDtoSchema = z.object({
+  accountId: UuidString.nullable(),
+  accountCode: z.string().nullable(),
+  accountName: z.string(),
+  figure: StatementFigureDtoSchema,
+  grossFigure: StatementFigureDtoSchema,
+  contraLines: z.array(
+    z.object({
+      accountId: UuidString,
+      accountCode: z.string(),
+      accountName: z.string(),
+      figure: StatementFigureDtoSchema,
+    }),
+  ),
+  placement: z.enum(['CLASSIFIED', 'DEFAULTED', 'LOAN_SPLIT', 'DERIVED']),
+  // FR-11 — the rollup travels beside the figure, never inside it.
+  depth: z.number().int().nonnegative(),
+  rolledUpFigure: StatementFigureDtoSchema,
+});
+
+const BalanceSheetSectionDtoSchema = z.object({
+  title: z.string(),
+  lines: z.array(BalanceSheetLineDtoSchema),
+  total: StatementFigureDtoSchema,
+});
+
+export const BalanceSheetDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
+  currentAssets: BalanceSheetSectionDtoSchema,
+  nonCurrentAssets: BalanceSheetSectionDtoSchema,
+  totalAssets: StatementFigureDtoSchema,
+  currentLiabilities: BalanceSheetSectionDtoSchema,
+  longTermLiabilities: BalanceSheetSectionDtoSchema,
+  totalLiabilities: StatementFigureDtoSchema,
+  loans: z.object({
+    available: z.boolean(),
+    currentPortion: StatementFigureDtoSchema,
+    longTermPortion: StatementFigureDtoSchema,
+    total: StatementFigureDtoSchema,
+    note: z.string(),
+  }),
+  equity: BalanceSheetSectionDtoSchema,
+  retainedEarningsBlock: StatementFigureDtoSchema,
+  totalEquity: StatementFigureDtoSchema,
+  totalLiabilitiesAndEquity: StatementFigureDtoSchema,
+  equation: StatementTieOutDtoSchema,
+  cashTieOut: StatementTieOutDtoSchema,
+});
+
+const IncomeStatementSectionDtoSchema = z.object({
+  title: z.string(),
+  lines: z.array(
+    z.object({
+      accountId: UuidString,
+      accountCode: z.string(),
+      accountName: z.string(),
+      figure: StatementFigureDtoSchema,
+      // FR-11 — see `BalanceSheetLineDtoSchema`.
+      depth: z.number().int().nonnegative(),
+      rolledUpFigure: StatementFigureDtoSchema,
+    }),
+  ),
+  total: StatementFigureDtoSchema,
+});
+
+/** FR-155. Every amount is a fixed-2dp money string — the response schema
+ * SERIALISES through itself, so a field missing here is a field stripped
+ * from every client, not merely a validation gap. */
+export const BasisAdjustmentSummaryDtoSchema = z.object({
+  revenueRemoved: MoneyString,
+  revenueAddedBack: MoneyString,
+  expenseRemoved: MoneyString,
+  expenseAddedBack: MoneyString,
+  nonCashExpenseExcluded: MoneyString,
+  notYetReTimed: MoneyString,
+  unattributed: MoneyString,
+});
+
+export const CashBasisExplanationDtoSchema = z.object({
+  adjustments: BasisAdjustmentSummaryDtoSchema,
+  notes: z.array(z.string()),
+});
+
+export const IncomeStatementDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
+  cashBasis: CashBasisExplanationDtoSchema.nullable(),
+  revenue: IncomeStatementSectionDtoSchema,
+  salesReturns: StatementFigureDtoSchema,
+  salesDiscounts: StatementFigureDtoSchema,
+  netSales: StatementFigureDtoSchema,
+  netSalesNote: z.string(),
+  costOfGoodsSold: IncomeStatementSectionDtoSchema,
+  cogsNote: z.string(),
+  grossProfit: StatementFigureDtoSchema,
+  grossProfitMarginPercent: z.string().nullable(),
+  operatingExpenses: IncomeStatementSectionDtoSchema,
+  operatingIncome: StatementFigureDtoSchema,
+  otherIncome: IncomeStatementSectionDtoSchema,
+  otherExpenses: IncomeStatementSectionDtoSchema,
+  incomeBeforeTax: StatementFigureDtoSchema,
+  incomeTaxExpense: StatementFigureDtoSchema,
+  incomeTaxNote: z.string(),
+  netIncome: StatementFigureDtoSchema,
+});
+
+export const StatementOfRetainedEarningsDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
+  beginningRetainedEarnings: StatementFigureDtoSchema,
+  netIncome: StatementFigureDtoSchema,
+  distributions: StatementFigureDtoSchema,
+  otherMovements: StatementFigureDtoSchema,
+  endingRetainedEarnings: StatementFigureDtoSchema,
+  formula: z.string(),
+  rollForwardTiesOut: z.boolean(),
+  owners: z.array(
+    z.object({
+      founderId: UuidString,
+      founderName: z.string(),
+      beginningBalance: StatementFigureDtoSchema,
+      earningsAllocated: StatementFigureDtoSchema,
+      distributions: StatementFigureDtoSchema,
+      otherMovements: StatementFigureDtoSchema,
+      endingBalance: StatementFigureDtoSchema,
+    }),
+  ),
+  bridge: z.object({
+    fromStatement: z.literal('INCOME_STATEMENT'),
+    fromPeriodStart: IsoDateString,
+    fromPeriodEnd: IsoDateString,
+    netIncomeConsumed: PresentedMoneyDtoSchema,
+    toStatement: z.literal('BALANCE_SHEET'),
+    toAsOf: IsoDateString,
+    retainedEarningsProduced: PresentedMoneyDtoSchema,
+    explanation: z.string(),
+  }),
+  notes: z.array(z.string()),
+});
+
+export const BasisComparisonLineDtoSchema = z.object({
+  label: z.string(),
+  accrual: MoneyString,
+  cash: MoneyString,
+  difference: MoneyString,
+  explanation: z.string(),
+});
+
+export const BasisComparisonDtoSchema = z.object({
+  header: StatementHeaderDtoSchema,
+  periodStart: z.string(),
+  periodEnd: z.string(),
+  accrualStatement: IncomeStatementDtoSchema,
+  cashStatement: IncomeStatementDtoSchema,
+  lines: z.array(BasisComparisonLineDtoSchema),
+  netIncomeDifference: MoneyString,
+  reconciliation: z.array(BasisComparisonLineDtoSchema),
+  adjustments: BasisAdjustmentSummaryDtoSchema,
+  notes: z.array(z.string()),
+});
+
+export const FinancialStatementsDtoSchema = z.object({
+  incomeStatement: IncomeStatementDtoSchema,
+  statementOfRetainedEarnings: StatementOfRetainedEarningsDtoSchema,
+  balanceSheet: BalanceSheetDtoSchema,
+  tieOuts: z.object({
+    netIncome: StatementTieOutDtoSchema,
+    equityMovement: StatementTieOutDtoSchema,
+    cash: StatementTieOutDtoSchema,
+    balanceSheet: StatementTieOutDtoSchema,
+    allAgree: z.boolean(),
+  }),
 });
 
 const FounderEquityStatementLineDtoSchema = z.object({
@@ -182,7 +589,10 @@ export const MoneySnapshotDtoSchema = z.object({
   ),
   totalLiquid: MoneyString,
   totalAssets: MoneyString,
+  totalLiabilities: MoneyString,
+  totalEquity: MoneyString,
   totalNetWorth: MoneyString,
+  positionTiesOut: z.boolean(),
 });
 
 export const RunwayDtoSchema = z.object({
@@ -583,6 +993,73 @@ export const ClientActivityItemDtoSchema = z.object({
   dealId: UuidString.optional(),
   invoiceId: UuidString.optional(),
   receiptId: UuidString.optional(),
+});
+
+// ── Exports: the Accountant Pack (FR-203) and the data export (FR-204) ──
+//
+// A pack document is `headers` + `rows`, not a serialized CSV string:
+// serialization belongs to whatever writes the file (a browser today, an
+// archive step later), and shipping the assembled table keeps exactly one
+// CSV-escaping implementation in the product.
+
+const PackDocumentDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  filename: z.string(),
+  coverage: z.string(),
+  headers: z.array(z.string()),
+  rows: z.array(z.array(z.string())),
+});
+
+const PackMemberDtoSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  // ABSENT is a decision about this build; UNAVAILABLE is a fault right
+  // now. Collapsing them would let a real outage read as a documented
+  // limitation, which is the one thing FR-203's clause is guarding against.
+  status: z.enum(['INCLUDED', 'ABSENT', 'UNAVAILABLE']),
+  filename: z.string().nullable(),
+  rowCount: z.number().int().nullable(),
+  coverage: z.string().nullable(),
+  reason: z.string().nullable(),
+  caveats: z.array(z.string()),
+});
+
+export const AccountantPackDtoSchema = z.object({
+  manifest: z.object({
+    packVersion: z.number().int(),
+    generatedAt: IsoDateString,
+    periodStart: IsoDateString,
+    periodEnd: IsoDateString,
+    basis: z.string(),
+    basisNote: z.string(),
+    members: z.array(PackMemberDtoSchema),
+    tieOuts: z.array(z.object({ label: z.string(), agrees: z.boolean(), verdict: z.string() })),
+    complete: z.boolean(),
+    completenessStatement: z.string(),
+  }),
+  documents: z.array(PackDocumentDtoSchema),
+});
+
+export const DataExportDtoSchema = z.object({
+  format: z.object({
+    name: z.string(),
+    version: z.number().int(),
+    description: z.string(),
+    valueEncoding: z.string(),
+    tableOrder: z.array(z.string()),
+    tableOrderNote: z.string(),
+    excludedTables: z.record(z.string()),
+    redactedColumns: z.record(z.string()),
+    redactionNote: z.string(),
+  }),
+  generatedAt: IsoDateString,
+  rowCounts: z.record(z.number().int()),
+  // Deliberately unconstrained: these are the stored rows of every table,
+  // and a schema that enumerated their columns would be a third copy of
+  // the Prisma schema, guaranteed to fall behind a migration and to strip
+  // the new column silently when it did.
+  tables: z.record(z.array(z.record(z.unknown()))),
 });
 
 /** Standard cursor-paginated envelope (api-contracts/common.ts). */

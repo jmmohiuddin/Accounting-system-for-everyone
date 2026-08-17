@@ -11,6 +11,7 @@ import { PrismaPolicyRepository } from '../../src/repositories/policy-repository
 import { PrismaReferenceNumberRepository } from '../../src/repositories/reference-number-repository/reference-number.repository.js';
 import { PrismaReportRepository } from '../../src/repositories/report-repository/report.repository.js';
 import { PrismaTagRepository } from '../../src/repositories/tag-repository/tag.repository.js';
+import { AccountResolverImpl } from '../../src/services/account-resolver/account-resolver.service.js';
 import { txAsClient } from './tx-as-client.js';
 
 /**
@@ -24,10 +25,18 @@ import { txAsClient } from './tx-as-client.js';
  * which only a top-level PrismaClient (or txAsClient's shim, which runs
  * the callback against this same tx instead of opening a real nested
  * transaction) exposes.
+ *
+ * `accountResolver` is not a repository but belongs here for the same
+ * reason: it is how every engine now finds a system account (TR-COA-01),
+ * and a resolver built on the global repository would read committed rows
+ * a test's own uncommitted chart edits are invisible to — see the
+ * archived-account case in account-resolver.service.test.ts.
  */
 export function txRepositories(tx: Prisma.TransactionClient) {
+  const accounts = new PrismaAccountRepository(tx);
   return {
-    accounts: new PrismaAccountRepository(tx),
+    accounts,
+    accountResolver: new AccountResolverImpl(accounts),
     founders: new PrismaFounderRepository(tx),
     moneyAccounts: new PrismaMoneyAccountRepository(tx),
     journal: new PrismaJournalRepository(tx),

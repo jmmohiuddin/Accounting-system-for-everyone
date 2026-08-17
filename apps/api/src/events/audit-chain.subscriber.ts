@@ -88,6 +88,14 @@ const CHAINED_EVENT_TYPES: ReadonlySet<EventType> = new Set<EventType>([
   'budget.archived',
   'document.uploaded',
   'document.archived',
+  // Period Close (M15). AT-01 audits founder-caused actions, and starting,
+  // posting, locking and reopening a close are each one in their own right —
+  // reopening especially: FR-144 and TR-CLO-02 require the actor AND the
+  // reason to be recorded, and this is the path that records them.
+  'close.started',
+  'close.entriesPosted',
+  'close.periodLocked',
+  'close.periodReopened',
 ]);
 
 interface ExtractedEntity {
@@ -325,6 +333,41 @@ function extractEntity(event: NfosEvent): ExtractedEntity {
     case 'document.archived': {
       const p = event.payload as EventPayloadMap['document.archived'];
       return { entityType: 'document', entityId: p.documentId, founderId: null };
+    }
+    // Every close event is ABOUT the fiscal period, not the run — a run is
+    // one attempt, and the thing an auditor asks the history of is the
+    // period. The run id stays in the payload for correlation.
+    case 'close.started': {
+      const p = event.payload as EventPayloadMap['close.started'];
+      return {
+        entityType: 'fiscal-period',
+        entityId: p.fiscalPeriodId,
+        founderId: p.startedByFounderId,
+      };
+    }
+    case 'close.entriesPosted': {
+      const p = event.payload as EventPayloadMap['close.entriesPosted'];
+      return {
+        entityType: 'fiscal-period',
+        entityId: p.fiscalPeriodId,
+        founderId: p.postedByFounderId,
+      };
+    }
+    case 'close.periodLocked': {
+      const p = event.payload as EventPayloadMap['close.periodLocked'];
+      return {
+        entityType: 'fiscal-period',
+        entityId: p.fiscalPeriodId,
+        founderId: p.lockedByFounderId,
+      };
+    }
+    case 'close.periodReopened': {
+      const p = event.payload as EventPayloadMap['close.periodReopened'];
+      return {
+        entityType: 'fiscal-period',
+        entityId: p.fiscalPeriodId,
+        founderId: p.reopenedByFounderId,
+      };
     }
     default:
       return { entityType: null, entityId: null, founderId: null };

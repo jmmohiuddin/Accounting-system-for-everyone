@@ -1,19 +1,15 @@
-import { Prisma } from '@prisma/client';
-import { NotFoundError, ValidationError } from '../../errors/AppError.js';
+import { NotFoundError } from '../../errors/AppError.js';
 import { accountRepository } from '../../repositories/account-repository/account.repository.js';
 import type { AccountRepository } from '../../repositories/account-repository/types.js';
-import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
-import type { FounderRepository } from '../../repositories/founder-repository/types.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
-import type { JournalEntryWithLines, JournalLineInput } from '../journal-posting/types.js';
+import type { JournalEntryWithLines } from '../journal-posting/types.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
-import { creditNormalLine, debitNormalLine } from '../shared/signed-amount-line.js';
-import { splitProfitOrLoss50_50 } from './rounding.js';
 import type {
-  AllocateProfitOrLossInput,
   ContributeCapitalInput,
   EquityEngine,
   ReturnCapitalInput,
@@ -21,11 +17,29 @@ import type {
 } from './types.js';
 
 /**
- * Capital, Profit Share, and the 50/50 Profit/Loss Allocation sweep
- * (Architecture §6, §7). The only code path allowed to construct journal
- * lines touching 31xx/32xx founder-equity accounts (Development
- * Specification §2.1). Never writes to journal_entries/journal_lines
- * directly — always posts through Journal Posting Service.
+ * The three owner-initiated movements of money into and out of equity —
+ * Capital Contribution, Capital Return, Profit Withdrawal (Architecture §6).
+ * The only code path allowed to construct journal lines touching 31xx/32xx
+ * founder-equity accounts (Development Specification §2.1). Never writes to
+ * journal_entries/journal_lines directly — always posts through Journal
+ * Posting Service.
+ *
+ * ── Profit does NOT reach equity through this service ───────────────────
+ *
+ * It used to. `allocateProfitOrLoss` swept Income Summary into the two
+ * founders' Profit Share accounts 50/50 (old SEC-01), and hard-failed
+ * unless the business had exactly two owners. PRD §11.6 supersedes that
+ * governance rule, and Close Service's four-step close (FR-142,
+ * close-service/closing-entries.ts) drains the SAME Income Summary into
+ * Retained Earnings. Two drains on one account is a double-allocation trap
+ * the moment both are reachable, so the 50/50 sweep is retired and the
+ * close is the single path by which a period's profit reaches equity.
+ *
+ * What this service still does is orthogonal to that: it moves money
+ * between a Money Location and a named owner's equity, at the owner's
+ * request, on a date they choose. Nothing here computes anyone's share of
+ * anything — which is exactly why per-owner ownership percentages (PRD
+ * §11.4) can be added later without unpicking any of it.
  *
  * Deliberately does NOT duplicate any DB-trigger-enforced rule in
  * application code:
@@ -42,8 +56,8 @@ import type {
 export class EquityEngineImpl implements EquityEngine {
   constructor(
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
-    private readonly founders: FounderRepository = founderRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
   ) {}
 
@@ -103,53 +117,6 @@ export class EquityEngineImpl implements EquityEngine {
     });
   }
 
-  async allocateProfitOrLoss(input: AllocateProfitOrLossInput): Promise<JournalEntryWithLines> {
-    const net = new Prisma.Decimal(input.netAmount);
-    if (net.equals(0)) {
-      throw new ValidationError('Nothing to allocate — net amount is zero');
-    }
-
-    const { eachFounderShare, retainedEarningsResidual } = splitProfitOrLoss50_50(net);
-
-    const founders = await this.founders.findAll();
-    if (founders.length !== 2) {
-      throw new ValidationError(
-        `Expected exactly 2 founders (Architecture SEC-01); found ${founders.length}`,
-      );
-    }
-
-    const plSummaryAccount = await this.accounts.getByCodeOrThrow('3900');
-    const retainedEarningsAccount = await this.accounts.getByCodeOrThrow('3300');
-
-    const lines: JournalLineInput[] = [debitNormalLine(plSummaryAccount.id, net)];
-
-    for (const founder of founders) {
-      const profitShareAccount = await this.accounts.getFirstByFounderAndSubtypeOrThrow(
-        founder.id,
-        'PROFIT_SHARE',
-      );
-      lines.push(
-        creditNormalLine(profitShareAccount.id, eachFounderShare, { founderId: founder.id }),
-      );
-    }
-
-    if (!retainedEarningsResidual.equals(0)) {
-      lines.push(creditNormalLine(retainedEarningsAccount.id, retainedEarningsResidual));
-    }
-
-    return this.journalPosting.post({
-      // AR-09 / §7.1: PROFIT_ALLOCATION and LOSS_ALLOCATION are structurally
-      // symmetric here, but the entry type matters to Trigger 3 — only
-      // LOSS_ALLOCATION is exempt from the Profit Share floor, since a loss
-      // must be able to take Profit Share negative.
-      entryType: net.isPositive() ? 'PROFIT_ALLOCATION' : 'LOSS_ALLOCATION',
-      entryDate: input.entryDate,
-      createdByFounderId: input.createdByFounderId,
-      sourceEntryId: input.sourceEntryId,
-      lines,
-    });
-  }
-
   private async resolveMoneyAndEquity(
     moneyAccountId: string,
     founderId: string,
@@ -157,14 +124,12 @@ export class EquityEngineImpl implements EquityEngine {
   ) {
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       moneyAccountId,
     );
-    // founderId is caller-supplied (the API's request body, eventually) —
-    // an unknown one is an ordinary failure mode, not a broken-seed
-    // situation (unlike allocateProfitOrLoss's per-founder lookup above,
-    // which only ever iterates seeded founders). Found during the same
-    // hardening pass as resolveMoneyLocation's identical fix.
+    // founderId is caller-supplied (the API's request body) — an unknown one
+    // is an ordinary failure mode, not a broken-seed situation. Found during
+    // the same hardening pass as resolveMoneyLocation's identical fix.
     const equityAccount = await this.accounts.findFirstByFounderAndSubtype(
       founderId,
       equitySubtype,

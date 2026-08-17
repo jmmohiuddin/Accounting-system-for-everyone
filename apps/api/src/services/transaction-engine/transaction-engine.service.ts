@@ -6,6 +6,8 @@ import { journalPostingService } from '../journal-posting/journal-posting.servic
 import type { JournalEntryWithLines, JournalPostingService } from '../journal-posting/types.js';
 import { equityEngine } from '../equity-engine/equity-engine.service.js';
 import type { EquityEngine } from '../equity-engine/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import {
@@ -42,6 +44,7 @@ import type { TransactionEngine } from './types.js';
 export class TransactionEngineImpl implements TransactionEngine {
   constructor(
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly equity: EquityEngine = equityEngine,
@@ -51,7 +54,7 @@ export class TransactionEngineImpl implements TransactionEngine {
     const parsed = RecordExpenseSchema.parse(input);
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       parsed.moneyAccountId,
     );
     const expenseAccount = await resolveAccountByCode(
@@ -80,7 +83,7 @@ export class TransactionEngineImpl implements TransactionEngine {
     const parsed = RecordIncomeSchema.parse(input);
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       parsed.moneyAccountId,
     );
     const revenueAccount = await resolveAccountByCode(
@@ -104,8 +107,8 @@ export class TransactionEngineImpl implements TransactionEngine {
   async recordTransfer(input: RecordTransferInput): Promise<JournalEntryWithLines> {
     const parsed = RecordTransferSchema.parse(input);
     const [from, to] = await Promise.all([
-      resolveMoneyLocation(this.moneyAccounts, this.accounts, parsed.fromMoneyAccountId),
-      resolveMoneyLocation(this.moneyAccounts, this.accounts, parsed.toMoneyAccountId),
+      resolveMoneyLocation(this.moneyAccounts, this.resolver, parsed.fromMoneyAccountId),
+      resolveMoneyLocation(this.moneyAccounts, this.resolver, parsed.toMoneyAccountId),
     ]);
 
     // Example E: an internal transfer never touches equity — Trigger 2

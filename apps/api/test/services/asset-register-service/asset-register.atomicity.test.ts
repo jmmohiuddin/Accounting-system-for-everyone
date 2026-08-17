@@ -12,6 +12,7 @@ import type {
   AssetWriteContext,
 } from '../../../src/repositories/asset-unit-of-work/types.js';
 import type { AssetRepository } from '../../../src/repositories/asset-repository/types.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { AssetRegisterServiceImpl } from '../../../src/services/asset-register-service/asset-register.service.js';
 import {
@@ -94,6 +95,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const assets = new PrismaAssetRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -102,7 +104,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const service = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         assetUow,
@@ -171,6 +173,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const assets = new PrismaAssetRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -179,7 +182,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const service = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingAssetUow,
@@ -233,6 +236,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const assets = new PrismaAssetRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -241,7 +245,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const service = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         assetUow,
@@ -300,6 +304,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const assets = new PrismaAssetRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -308,7 +313,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const service = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         assetUow,
@@ -338,7 +343,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
       const failingAssetUow = new FailingAssetUnitOfWork(txAsClient(tx), 'markDisposed');
       const failingService = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingAssetUow,
@@ -367,6 +372,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const assets = new PrismaAssetRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -375,7 +381,7 @@ describe.skipIf(!dbAvailable)('AssetRegisterServiceImpl — atomicity (live data
 
       const service = new AssetRegisterServiceImpl(
         assets,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         assetUow,

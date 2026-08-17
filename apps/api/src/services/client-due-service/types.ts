@@ -1,4 +1,12 @@
-import type { Client, Invoice, InvoiceLine, Prisma, Receipt } from '@prisma/client';
+import type {
+  Client,
+  CreditNote,
+  CreditNoteKind,
+  Invoice,
+  InvoiceLine,
+  Prisma,
+  Receipt,
+} from '@prisma/client';
 import type { AgingBucket, DueStatus } from '../due-tracking/types.js';
 
 export interface CreateClientInput {
@@ -31,6 +39,12 @@ export interface CreateInvoiceLineInput {
   quantity?: string;
   unitPrice?: string;
   amount: string;
+  /** Per-line revenue category (Phase 3.4). Omitted means "use the
+   * invoice's own `revenueAccountCode`" — one revenue account per invoice
+   * was the V1 shape and stays the default. Setting it on some lines is
+   * what lets a single invoice's issuing entry credit several revenue
+   * categories, each for its own share of the subtotal. */
+  revenueAccountCode?: string;
 }
 
 export interface CreateInvoiceInput {
@@ -50,7 +64,17 @@ export interface CreateInvoiceInput {
   lines: CreateInvoiceLineInput[];
 }
 
+/** One invoice a receipt settles, and by how much (FR-73). */
+export interface ReceiptAllocationInput {
+  invoiceId: string;
+  amount: string;
+}
+
 export interface RecordReceiptInput {
+  /** The receipt's anchor invoice — `Receipt.invoiceId` is NOT NULL and is
+   * KEPT as the authoritative link whenever no allocation rows exist
+   * (schema.prisma's allocation-section comment), so it is still required
+   * even for a receipt spread across several invoices. */
   invoiceId: string;
   amount: string;
   moneyAccountId: string;
@@ -61,6 +85,28 @@ export interface RecordReceiptInput {
    * model. */
   method?: string;
   note?: string;
+  /** FR-73: one receipt may settle SEVERAL invoices. Omitted means the
+   * pre-existing behaviour, unchanged — the whole amount settles
+   * `invoiceId` and no allocation rows are written. When supplied, the
+   * amounts must sum to exactly the receipt amount and none may exceed its
+   * invoice's outstanding balance, because the entry credits Accounts
+   * Receivable for the full amount and every cent of that credit has to
+   * belong to a named invoice. */
+  allocations?: ReceiptAllocationInput[];
+}
+
+/** Bad debt write-off, sales return, or sales discount (FR-74, FR-77,
+ * AC-105a, AC-109) — the customer owes less, and no cash moves. */
+export interface RecordCreditNoteInput {
+  invoiceId: string;
+  amount: string;
+  kind: CreditNoteKind;
+  /** Mandatory — a write-off with no stated reason is the entry an auditor
+   * asks about first (same convention as BR-15's vatExemptReason). */
+  reason: string;
+  createdByFounderId: string;
+  /** Defaults to today. */
+  noteDate?: Date;
 }
 
 /** Live-computed, never stored (same DU-02 discipline as InvoiceDue itself
@@ -153,15 +199,30 @@ export interface ClientDueService {
    * store. */
   getClientActivity(clientId: string): Promise<ClientActivityItem[]>;
 
+  /** Atomic, and no longer a subledger-only write (C-05, AC-085, AC-104):
+   * creates the invoice AND posts its issuing entry — debit Accounts
+   * Receivable, credit revenue per line, credit TAX_PAYABLE for the VAT —
+   * in one database transaction. This is the moment revenue is recognized;
+   * it is no longer recognized when cash arrives. */
   createInvoice(input: CreateInvoiceInput): Promise<InvoiceWithDue>;
   listInvoices(filter?: InvoiceListFilter): Promise<InvoiceDue[]>;
   /** Throws NotFoundError when no such Invoice exists. */
   getInvoice(id: string): Promise<InvoiceWithDue>;
   archiveInvoice(id: string): Promise<void>;
 
-  /** Atomic: creates the receipt AND posts its journal entry in one
-   * database transaction (founder decision 2026-07-23). */
+  /** Atomic: creates the receipt, its allocation rows, AND posts its
+   * journal entry in one database transaction (founder decision
+   * 2026-07-23).
+   *
+   * The entry is now debit money location / credit Accounts Receivable —
+   * NOT revenue (AC-106). A customer payment is not a sale; the sale was
+   * recognized when the invoice was issued. */
   recordReceipt(input: RecordReceiptInput): Promise<Receipt>;
+
+  /** Atomic: creates the credit note AND posts it — debit Bad Debt
+   * Expense / Sales Returns / Sales Discounts, credit Accounts Receivable
+   * (FR-74, FR-77, AC-105a, AC-109). */
+  recordCreditNote(input: RecordCreditNoteInput): Promise<CreditNote>;
 
   getClientDueReport(): Promise<ClientDueReport>;
 }

@@ -7,7 +7,13 @@ import type { JournalEntry, JournalEntryType, JournalLine } from '@prisma/client
  * existing Service Layer import site -- Services depending on a
  * Repository Layer type is the expected direction; a repository
  * depending on a Service Layer type would be backwards. */
-export type JournalEntryWithLines = JournalEntry & { lines: JournalLine[] };
+export type JournalEntryWithLines = JournalEntry & {
+  lines: JournalLine[];
+  /** The reversing entry, when one exists. A back-relation — the foreign key
+   * lives on the OTHER row — so it is only present because the repository
+   * includes it. Null on an entry that has never been corrected. */
+  reversedByEntry?: { id: string } | null;
+};
 
 export interface JournalEntryCreateData {
   id: string;
@@ -17,6 +23,21 @@ export interface JournalEntryCreateData {
   reason?: string;
   reversalOfEntryId?: string;
   sourceEntryId?: string;
+  /** An ADJUSTING entry (AC-186, TR-ADJ-02) -- a prepaid release,
+   * deferred-revenue recognition, or an accrual. Omitted means the column
+   * default (false), so no existing caller's behaviour changes. Trigger 10
+   * reads this column: it is what lets an adjusting entry land in a
+   * CLOSING period, where ordinary postings are already shut out. */
+  isAdjusting?: boolean;
+  /** One of the four CLOSING entries (AC-184, FR-142). Same shape and same
+   * reason as isAdjusting above: Trigger 10 reads it, and it is what lets a
+   * closing entry land in a CLOSING period. */
+  isClosing?: boolean;
+  /** FR-46, "every entry states its origin" -- the producing register and
+   * the row inside it (e.g. `'adjustment-schedule'` plus the
+   * AdjustmentSchedule row that fired). */
+  sourceType?: string;
+  sourceId?: string;
 }
 
 export interface JournalQueryFilters {
@@ -56,6 +77,14 @@ export interface JournalRepository {
    * (Architecture §7.3) -- at most one row, enforced by sourceEntryId's
    * unique constraint. */
   findFirstBySourceEntryId(sourceEntryId: string): Promise<JournalEntryWithLines | null>;
+  /** Every entry one action produced, by the shared provenance key
+   * (FR-46, TR-TXN-04) -- oldest first, so a caller replaying or reversing
+   * a multi-entry action sees it in the order it was posted. Period Close
+   * is the first user: reopening a period has to find the four closing
+   * entries of one close run and reverse them as a linked set (TR-CLO-02),
+   * and `sourceEntryId` cannot express that -- it is one-to-one and already
+   * means "the Profit/Loss Allocation sweep this entry caused". */
+  findManyBySource(sourceType: string, sourceId: string): Promise<JournalEntryWithLines[]>;
   findMany(
     filters?: JournalQueryFilters,
     pagination?: JournalPaginationOptions,

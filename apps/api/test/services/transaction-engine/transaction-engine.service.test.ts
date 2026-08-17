@@ -22,12 +22,18 @@ describe.skipIf(!dbAvailable)('TransactionEngineImpl (live database)', () => {
     const posting = new JournalPostingServiceImpl(repos.unitOfWork);
     const equity = new EquityEngineImpl(
       repos.accounts,
+      repos.accountResolver,
       repos.moneyAccounts,
-      repos.founders,
       posting,
     );
     return {
-      engine: new TransactionEngineImpl(repos.accounts, repos.moneyAccounts, posting, equity),
+      engine: new TransactionEngineImpl(
+        repos.accounts,
+        repos.accountResolver,
+        repos.moneyAccounts,
+        posting,
+        equity,
+      ),
       balances: new BalanceEngineImpl(
         repos.accounts,
         repos.moneyAccounts,

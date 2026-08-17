@@ -7,12 +7,15 @@ import { PrismaJournalRepository } from '../../../src/repositories/journal-repos
 import { PrismaJournalLineRepository } from '../../../src/repositories/journal-line-repository/journal-line.repository.js';
 import { PrismaJournalUnitOfWork } from '../../../src/repositories/journal-unit-of-work/journal-unit-of-work.js';
 import { PrismaMoneyAccountRepository } from '../../../src/repositories/money-account-repository/money-account.repository.js';
+import { PrismaPaymentAllocationRepository } from '../../../src/repositories/payment-allocation-repository/payment-allocation.repository.js';
 import { PrismaPaymentUnitOfWork } from '../../../src/repositories/payment-unit-of-work/payment-unit-of-work.js';
+import { PrismaBillUnitOfWork } from '../../../src/repositories/bill-unit-of-work/bill-unit-of-work.js';
 import type {
   PaymentUnitOfWork,
   PaymentWriteContext,
 } from '../../../src/repositories/payment-unit-of-work/types.js';
 import type { PaymentRepository } from '../../../src/repositories/payment-repository/types.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { VendorDueServiceImpl } from '../../../src/services/vendor-due-service/vendor-due.service.js';
 import {
@@ -63,6 +66,10 @@ class FailingPaymentUnitOfWork implements PaymentUnitOfWork {
               return null;
             },
           } satisfies PaymentRepository,
+          // Real, transaction-scoped — the failure being simulated is the
+          // PAYMENT write, and the allocation repository only ever runs
+          // after it succeeds.
+          paymentAllocationRepository: new PrismaPaymentAllocationRepository(tx),
         }),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
@@ -79,6 +86,7 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
       const vendors = new PrismaVendorRepository(tx);
       const bills = new PrismaBillRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -89,9 +97,12 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
         vendors,
         bills,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         paymentUow,
+        undefined,
+        new PrismaBillUnitOfWork(txAsClient(tx)),
       );
 
       // Fund the money account first so the payment doesn't trip BR-19 —
@@ -128,7 +139,11 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
         include: { lines: true },
       });
       expect(entry).not.toBeNull();
-      expect(entry!.lines).toHaveLength(2); // expense debit, money credit — never VAT
+      // Still two lines, but they are now Accounts Payable debit / money
+      // credit. The expense was recognized when the BILL was recorded;
+      // debiting it again here would report the same cost twice (AC-111).
+      expect(entry!.lines).toHaveLength(2);
+      expect(entry!.entryType).toBe('TRANSFER');
 
       const persistedPayment = await tx.payment.findUnique({ where: { id: payment.id } });
       expect(persistedPayment).not.toBeNull();
@@ -145,6 +160,7 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
       const vendors = new PrismaVendorRepository(tx);
       const bills = new PrismaBillRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -155,9 +171,12 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
         vendors,
         bills,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingPaymentUow,
+        undefined,
+        new PrismaBillUnitOfWork(txAsClient(tx)),
       );
 
       const bankGL = await getSeededAccount(tx, '1100');
@@ -216,6 +235,7 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
       const vendors = new PrismaVendorRepository(tx);
       const bills = new PrismaBillRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -226,9 +246,12 @@ describe.skipIf(!dbAvailable)('VendorDueServiceImpl — Payment atomicity (live 
         vendors,
         bills,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         paymentUow,
+        undefined,
+        new PrismaBillUnitOfWork(txAsClient(tx)),
       );
 
       const vendor = await service.createVendor({ name: 'Overdraft Test Vendor' });

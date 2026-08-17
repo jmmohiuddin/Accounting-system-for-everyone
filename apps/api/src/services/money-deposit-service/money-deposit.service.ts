@@ -16,6 +16,8 @@ import {
   rethrowKnownOrMapDatabaseError,
 } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import type {
   CreateMoneyDepositInput,
@@ -23,17 +25,11 @@ import type {
   MoneyDepositService,
 } from './types.js';
 
-/** Fixed GL accounts for the reasons that don't name a founder — a
- * founder never picks an account directly (schema.prisma's MoneyDeposit
- * comment has the full mapping/reasoning). */
-const CLIENT_PAYMENT_ACCOUNT_CODE = '4100'; // Project Revenue
-const OTHER_INCOME_ACCOUNT_CODE = '7200'; // Other Income
-const FOUNDER_LOAN_ACCOUNT_CODE = '2500'; // Loans from Founders
-
 export class MoneyDepositServiceImpl implements MoneyDepositService {
   constructor(
     private readonly moneyDeposits: MoneyDepositRepository = moneyDepositRepository,
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly moneyDepositUow: MoneyDepositUnitOfWork = moneyDepositUnitOfWork,
@@ -56,10 +52,10 @@ export class MoneyDepositServiceImpl implements MoneyDepositService {
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId,
     );
-    const { entryType, creditAccount } = await this.resolvePosting(input);
+    const { entryType, creditAccount, creditLineFounderId } = await this.resolvePosting(input);
     const date = input.date ?? new Date();
 
     let postedReferenceNumber = '';
@@ -73,7 +69,13 @@ export class MoneyDepositServiceImpl implements MoneyDepositService {
           reason: input.note || `Money added: ${input.reason}`,
           lines: [
             { accountId: moneyGLAccount.id, debit: amount, moneyAccountId: moneyAccount.id },
-            { accountId: creditAccount.id, credit: amount },
+            {
+              accountId: creditAccount.id,
+              credit: amount,
+              // Null for the three business-wide reasons; set only where the
+              // credited account belongs to an owner. See `resolvePosting`.
+              ...(creditLineFounderId ? { founderId: creditLineFounderId } : {}),
+            },
           ],
         });
         postedReferenceNumber = entry.referenceNumber;
@@ -102,32 +104,62 @@ export class MoneyDepositServiceImpl implements MoneyDepositService {
 
   /** The one piece of "accounting knowledge" this whole feature exists to
    * hide from the founder — see schema.prisma's MoneyDeposit comment for
-   * the full reasoning behind each mapping. */
-  private async resolvePosting(
-    input: CreateMoneyDepositInput,
-  ): Promise<{
+   * the full reasoning behind each mapping.
+   *
+   * Each reason that doesn't name a founder maps to a fixed GL account the
+   * founder never picks; each is asked for by its semantic role, so the
+   * mapping survives a business renaming or renumbering its chart (R-11,
+   * TR-COA-01). OWNER_CAPITAL is the odd one out — it's per-founder, so it
+   * still resolves through the founder's own CAPITAL equity account. */
+  private async resolvePosting(input: CreateMoneyDepositInput): Promise<{
     entryType: 'CAPITAL_CONTRIBUTION' | 'REVENUE' | 'FOUNDER_LOAN';
     creditAccount: Account;
+    /**
+     * The owner the credited account belongs to, or null where it belongs to
+     * the business. Returned so the caller can TAG THE LINE with it.
+     *
+     * This is not decoration. An owner-scoped account (`accounts.founderId`
+     * set) reached by a line that names no owner is money the trial balance
+     * counts and every owner-scoped read leaves out — so the books balance
+     * while that owner's capital is quietly understated. OWNER_CAPITAL
+     * credited exactly such an account and tagged nothing, which is the bug
+     * `owner-attribution-consistent` exists to catch.
+     *
+     * The three business-wide reasons return null deliberately: tagging a
+     * revenue or payable line with an owner would make an account-scoped
+     * read and an owner-scoped read of the same posting disagree, which is
+     * the same defect facing the other way.
+     */
+    creditLineFounderId: string | null;
   }> {
     switch (input.reason) {
       case 'OWNER_CAPITAL': {
+        const founderId = input.relatedFounderId as string;
         const creditAccount = await this.accounts.getFirstByFounderAndSubtypeOrThrow(
-          input.relatedFounderId as string,
+          founderId,
           'CAPITAL',
         );
-        return { entryType: 'CAPITAL_CONTRIBUTION', creditAccount };
+        return {
+          entryType: 'CAPITAL_CONTRIBUTION',
+          creditAccount,
+          creditLineFounderId: founderId,
+        };
       }
       case 'CLIENT_PAYMENT': {
-        const creditAccount = await this.accounts.getByCodeOrThrow(CLIENT_PAYMENT_ACCOUNT_CODE);
-        return { entryType: 'REVENUE', creditAccount };
+        const creditAccount = await this.resolver.resolve('SALES_REVENUE');
+        return { entryType: 'REVENUE', creditAccount, creditLineFounderId: null };
       }
       case 'OTHER_INCOME': {
-        const creditAccount = await this.accounts.getByCodeOrThrow(OTHER_INCOME_ACCOUNT_CODE);
-        return { entryType: 'REVENUE', creditAccount };
+        const creditAccount = await this.resolver.resolve('OTHER_INCOME');
+        return { entryType: 'REVENUE', creditAccount, creditLineFounderId: null };
       }
       case 'FOUNDER_LOAN': {
-        const creditAccount = await this.accounts.getByCodeOrThrow(FOUNDER_LOAN_ACCOUNT_CODE);
-        return { entryType: 'FOUNDER_LOAN', creditAccount };
+        // The founder LENT this money; it is a liability of the business,
+        // not a movement in their equity. `relatedFounderId` records who
+        // lent it on the deposit row — the LINE stays untagged, because
+        // 2500 Loans from Founders belongs to the business.
+        const creditAccount = await this.resolver.resolve('NOTES_PAYABLE');
+        return { entryType: 'FOUNDER_LOAN', creditAccount, creditLineFounderId: null };
       }
     }
   }

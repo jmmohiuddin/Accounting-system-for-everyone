@@ -70,6 +70,14 @@ const CreateInvoiceBody = z.object({
         quantity: DecimalString.optional(),
         unitPrice: DecimalString.optional(),
         amount: DecimalString,
+        /// Per-line revenue account (Phase 3.4). Omit and the line falls
+        /// back to the invoice-level `revenueAccountCode` above, which is
+        /// what every pre-existing caller does and what keeps one revenue
+        /// account per invoice working unchanged. Set it to split ONE
+        /// invoice across several revenue categories — the invoice's AR
+        /// debit stays a single gross figure either way; only the credit
+        /// side splits.
+        revenueAccountCode: z.string().min(1).optional(),
       }),
     )
     .min(1),

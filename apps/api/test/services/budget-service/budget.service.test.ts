@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import type { Account, Budget } from '@prisma/client';
+import type { Budget } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
 import type { EventPublisher } from '../../../src/events/event-bus.js';
 import type { NfosEvent } from '../../../src/events/catalog.js';
@@ -8,6 +8,8 @@ import { BudgetServiceImpl } from '../../../src/services/budget-service/budget.s
 import type { AccountRepository } from '../../../src/repositories/account-repository/types.js';
 import type { BudgetRepository } from '../../../src/repositories/budget-repository/types.js';
 import type { BalanceEngine } from '../../../src/services/balance-engine/types.js';
+import { makeAccount } from '../../helpers/account-fixture.js';
+import { fakeAccountWrites } from '../../helpers/account-repository-fake.js';
 
 /**
  * Budget (Architecture §16, founder decision 2026-08-10). A Budget never
@@ -32,27 +34,21 @@ function fakeEvents(): EventPublisher & { events: NfosEvent[] } {
   };
 }
 
-const OFFICE_SUPPLIES: Account = {
+// Budgets are set against a founder-chosen CATEGORY, which genuinely is
+// picked by code — neither of these carries an engine role.
+const OFFICE_SUPPLIES = makeAccount({
   id: 'account-office-supplies',
   code: '6100',
   name: 'Office Supplies',
   type: 'EXPENSE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
-const REVENUE_ACCOUNT: Account = {
+const REVENUE_ACCOUNT = makeAccount({
   id: 'account-revenue',
   code: '4000',
   name: 'Service Revenue',
   type: 'REVENUE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
 class FakeBudgetRepo implements BudgetRepository {
   rows = new Map<string, Budget>();
@@ -101,7 +97,10 @@ function fakeAccounts(): AccountRepository {
       return null;
     }),
     findById: vi.fn(async (id: string) => (id === OFFICE_SUPPLIES.id ? OFFICE_SUPPLIES : null)),
+    ...fakeAccountWrites(),
     findFirstByFounderAndSubtype: vi.fn(),
+    findBySystemRole: vi.fn(),
+    findAllWithSystemRole: vi.fn(),
     getByCodeOrThrow: vi.fn(),
     getByIdOrThrow: vi.fn(async (id: string) => {
       if (id === OFFICE_SUPPLIES.id) return OFFICE_SUPPLIES;

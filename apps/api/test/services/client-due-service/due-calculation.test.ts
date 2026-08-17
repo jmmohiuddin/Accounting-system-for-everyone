@@ -6,11 +6,12 @@ import {
   buildAgingBuckets,
   computeDueDate,
   computeSubtotal,
+  computeTaxAmount,
   computeVatAmount,
   splitReceiptAmount,
-  VAT_RATE,
 } from '../../../src/services/client-due-service/due-calculation.js';
 import { computeInvoiceDue } from '../../../src/services/client-due-service/due-calculation.js';
+import { salesTaxRate } from '../../../src/config/tax-policy.js';
 
 function d(value: string): Prisma.Decimal {
   return new Prisma.Decimal(value);
@@ -22,6 +23,7 @@ function invoice(overrides: Partial<Invoice> = {}): Invoice {
     clientId: 'client-1',
     dealId: 'deal-1',
     invoiceNumber: 'INV-2026-000001',
+    journalEntryId: null,
     issueDate: new Date('2026-01-01T00:00:00.000Z'),
     dueDate: new Date('2026-01-16T00:00:00.000Z'),
     revenueAccountId: 'revenue-1',
@@ -66,15 +68,50 @@ describe('computeSubtotal', () => {
   });
 });
 
-describe('computeVatAmount (BR-15/RV-08, flat 5%)', () => {
-  it('is zero when exempt, regardless of subtotal', () => {
-    expect(computeVatAmount(d('1000.00'), true).toFixed(2)).toBe('0.00');
+describe('computeTaxAmount (FR-210 — this module knows no rate)', () => {
+  it('applies whatever rate it is given, rounded to 2dp', () => {
+    // The point of the refactor: this FUNCTION is jurisdiction-neutral. The
+    // accounting core as a whole is not yet — the rate still originates in
+    // it, one layer up. See src/config/tax-policy.ts for what remains.
+    // Hand-computed:
+    //   1000.00 x 0.05  = 50.00
+    //   1000.00 x 0.15  = 150.00   (a different jurisdiction entirely)
+    //   1000.00 x 0.075 = 75.00
+    //    333.33 x 0.05  = 16.6665 -> 16.67 (2dp, half-up)
+    expect(computeTaxAmount(d('1000.00'), d('0.05')).toFixed(2)).toBe('50.00');
+    expect(computeTaxAmount(d('1000.00'), d('0.15')).toFixed(2)).toBe('150.00');
+    expect(computeTaxAmount(d('1000.00'), d('0.075')).toFixed(2)).toBe('75.00');
+    expect(computeTaxAmount(d('333.33'), d('0.05')).toFixed(2)).toBe('16.67');
   });
 
-  it('is exactly 5% of subtotal, rounded to 2dp, when not exempt', () => {
-    expect(VAT_RATE.toFixed(2)).toBe('0.05');
-    expect(computeVatAmount(d('1000.00'), false).toFixed(2)).toBe('50.00');
-    expect(computeVatAmount(d('999.99'), false).toFixed(2)).toBe('50.00');
+  it('a zero rate produces zero tax — a jurisdiction that levies none is not a special case', () => {
+    expect(computeTaxAmount(d('1000.00'), d('0')).toFixed(2)).toBe('0.00');
+  });
+});
+
+describe('computeVatAmount (BR-15/RV-08)', () => {
+  it('is zero when exempt, regardless of subtotal OR rate', () => {
+    expect(computeVatAmount(d('1000.00'), true, salesTaxRate()).toFixed(2)).toBe('0.00');
+    expect(computeVatAmount(d('1000.00'), true, d('0.15')).toFixed(2)).toBe('0.00');
+  });
+
+  it('is subtotal x the SUPPLIED rate, rounded to 2dp, when not exempt', () => {
+    // Hand-computed at the configured rate (0.05): 1000.00 -> 50.00, and
+    // 999.99 x 0.05 = 49.9995 -> 50.00 at 2dp.
+    expect(computeVatAmount(d('1000.00'), false, salesTaxRate()).toFixed(2)).toBe('50.00');
+    expect(computeVatAmount(d('999.99'), false, salesTaxRate()).toFixed(2)).toBe('50.00');
+    // And a rate this module has never heard of works identically — the
+    // part of FR-210 that is genuinely closed, in one assertion.
+    expect(computeVatAmount(d('1000.00'), false, d('0.20')).toFixed(2)).toBe('200.00');
+  });
+});
+
+describe('the configured rate (moved to deployment config, value unchanged)', () => {
+  it('is still exactly 5%, so nothing this system has ever posted changes', () => {
+    // The rate did not change; only where it is stated did. This is the
+    // regression guard on the value itself — the byte-identical proof for
+    // the POSTED LINES is tax-rate-boundary.test.ts.
+    expect(salesTaxRate().toFixed(4)).toBe('0.0500');
   });
 });
 

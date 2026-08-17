@@ -8,6 +8,18 @@ import type {
   InvoiceWithReceipts,
 } from './types.js';
 
+/** Everything the live settlement calculation needs, in one round trip —
+ * see InvoiceWithReceipts' own comment for why each of the three is
+ * load-bearing rather than convenience. Declared once so `findMany` and
+ * `findById` can never drift apart, which would make the same invoice
+ * report two different outstanding balances depending on which read
+ * produced it. */
+const SETTLEMENT_INCLUDE = {
+  receipts: { include: { allocations: true } },
+  receiptAllocations: true,
+  creditNotes: true,
+} as const;
+
 export class PrismaInvoiceRepository implements InvoiceRepository {
   constructor(private readonly db: QueryClient = defaultPrisma) {}
 
@@ -25,9 +37,10 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
         vatExempt: data.vatExempt,
         vatExemptReason: data.vatExemptReason,
         vatAmount: data.vatAmount,
+        journalEntryId: data.journalEntryId,
         lines: { create: data.lines },
       },
-      include: { lines: true, receipts: true },
+      include: { lines: true, ...SETTLEMENT_INCLUDE },
     });
   }
 
@@ -38,7 +51,7 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
         ...(filter.clientId ? { clientId: filter.clientId } : {}),
         ...(filter.dealId ? { dealId: filter.dealId } : {}),
       },
-      include: { receipts: true },
+      include: SETTLEMENT_INCLUDE,
       orderBy: { issueDate: 'desc' },
     });
   }
@@ -46,7 +59,7 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
   async findById(id: string): Promise<InvoiceWithDetails | null> {
     return this.db.invoice.findUnique({
       where: { id },
-      include: { lines: true, receipts: true },
+      include: { lines: true, ...SETTLEMENT_INCLUDE },
     });
   }
 

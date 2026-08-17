@@ -21,7 +21,7 @@ describe('toTimelineEntryDto', () => {
     const dto = toTimelineEntryDto({
       id: 'e1',
       referenceNumber: 'JE-2026-000002',
-      entryType: 'PROFIT_ALLOCATION',
+      entryType: 'FORMAL_EQUITY_ADJUSTMENT',
       date: new Date('2026-01-10'),
       description: 'Profit share allocated',
       amount: null,

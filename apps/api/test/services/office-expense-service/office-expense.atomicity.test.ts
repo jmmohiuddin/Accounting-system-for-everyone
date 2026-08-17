@@ -12,6 +12,7 @@ import type {
   OfficeExpenseWriteContext,
 } from '../../../src/repositories/office-expense-unit-of-work/types.js';
 import type { OfficeExpenseRepository } from '../../../src/repositories/office-expense-repository/types.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { OfficeExpenseServiceImpl } from '../../../src/services/office-expense-service/office-expense.service.js';
 import {
@@ -76,6 +77,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const officeExpenses = new PrismaOfficeExpenseRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -84,7 +86,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const service = new OfficeExpenseServiceImpl(
         officeExpenses,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         officeExpenseUow,
@@ -138,6 +140,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const officeExpenses = new PrismaOfficeExpenseRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -146,7 +149,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const service = new OfficeExpenseServiceImpl(
         officeExpenses,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingUow,
@@ -203,6 +206,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const officeExpenses = new PrismaOfficeExpenseRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -211,7 +215,7 @@ describe.skipIf(!dbAvailable)('OfficeExpenseServiceImpl — atomicity (live data
 
       const service = new OfficeExpenseServiceImpl(
         officeExpenses,
-        accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         officeExpenseUow,

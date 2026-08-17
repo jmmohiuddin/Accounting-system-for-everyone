@@ -4,6 +4,7 @@ import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { toJournalEntryDto, toReversalResultDto } from '../api-contracts/journal.js';
 import { journalPostingService } from '../services/journal-posting/journal-posting.service.js';
+import { manualJournalEntryService } from '../services/journal-posting/manual-entry.service.js';
 import { journalQueryService } from '../services/journal-query-service/journal-query.service.js';
 import { transactionEngine } from '../services/transaction-engine/transaction-engine.service.js';
 import {
@@ -31,8 +32,14 @@ import {
  * (defense in depth); this route-level schema exists for the OpenAPI
  * document and early 400s.
  *
+ * The one exception to "the engine's own schema" is `manual-entry` (FR-40),
+ * which has no fixed-shape engine input to mirror because its lines are
+ * whatever the caller wrote — its body is declared below and Manual Journal
+ * Entry Service owns everything about it that is a rule rather than a shape.
+ *
  * No accounting logic here: every action delegates to Transaction Engine /
- * Journal Posting Service, which remain the only paths to the ledger.
+ * Manual Journal Entry Service / Journal Posting Service, which remain the
+ * only paths to the ledger.
  */
 
 const omitActor = { createdByFounderId: true } as const;
@@ -55,6 +62,62 @@ const TransferBody = z
 const EquityActionBody = InvestCapitalSchema.omit(omitActor);
 const VendorBody = RecordVendorPaymentSchema.omit(omitActor);
 const ClientBody = RecordClientPaymentSchema.omit(omitActor);
+
+/**
+ * FR-40 — the manual, multi-line entry. The one body on this route whose
+ * lines the caller writes; see `services/journal-posting/manual-entry.service.ts`
+ * for what is checked and why.
+ *
+ * ── What is deliberately NOT checked here ──────────────────────────────
+ *
+ * The obvious things to add to this schema are `lines.min(2)` and a refine
+ * that a line carries exactly one side. Both are left out on purpose. A zod
+ * failure reaches the client as `"Request validation failed"` with the
+ * detail buried in an issue list (plugins/error-handler.ts) — so expressing
+ * a rule here REPLACES a sentence the user can act on ("Line 2: put the
+ * amount on one side only, not on both") with one they cannot. Those rules
+ * live one layer down, where `ValidationError` carries its own copy:
+ * minimum lines in Manual Journal Entry Service (V-01), and side/sign/zero
+ * in `validateLines`, which every posting path already goes through.
+ *
+ * What is left is SHAPE — the things that are not a rule anyone can be
+ * advised about, and that would otherwise fail somewhere much worse:
+ *
+ *  - the amount is a fixed-precision decimal STRING, never a JavaScript
+ *    number, because a float cannot hold `0.10` and a ledger built on one
+ *    is wrong in the third decimal from the first entry;
+ *  - at most two decimal places. This one is load-bearing rather than
+ *    cosmetic: `journal_lines.debit` is NUMERIC(18,2), so a sub-paisa
+ *    amount is rounded by PostgreSQL AFTER the service has summed it at
+ *    full precision — an entry that balances in application code and does
+ *    not balance in the database. Trigger 1 catches it (proved in
+ *    manual-entry.service.test.ts), and the request has no business
+ *    getting that far.
+ */
+const ManualAmount = z
+  .string()
+  .regex(/^-?\d+(\.\d{1,2})?$/, 'Enter an amount with at most 2 decimal places');
+
+const ManualLineBody = z.object({
+  accountId: UuidString,
+  debit: ManualAmount.optional(),
+  credit: ManualAmount.optional(),
+  moneyAccountId: UuidString.optional(),
+  founderId: UuidString.optional(),
+});
+
+const ManualEntryBody = z.object({
+  entryDate: z.coerce.date().optional(),
+  // Mandatory (Architecture EQ-01), because this entry posts as
+  // FORMAL_EQUITY_ADJUSTMENT and has no other field that records what it
+  // was for. See the service's header for why that type.
+  reason: z.string().trim().min(1).max(1000),
+  // An upper bound so a malformed or hostile request cannot ask the server
+  // to insert an unbounded number of rows inside one SERIALIZABLE
+  // transaction. Far above any real compound entry; the LOWER bound (V-01,
+  // at least two) is the service's, for the reason above.
+  lines: z.array(ManualLineBody).max(200),
+});
 
 export default async function journalRoutes(app: FastifyInstance) {
   const r = app.withTypeProvider<ZodTypeProvider>();
@@ -179,6 +242,12 @@ export default async function journalRoutes(app: FastifyInstance) {
   );
   post('client-payment', 'Record a client payment', ClientBody, (i) =>
     transactionEngine.recordClientPayment(i),
+  );
+  post(
+    'manual-entry',
+    'Post a manual multi-line entry (FR-40) — arbitrary lines, any accounts',
+    ManualEntryBody,
+    (i) => manualJournalEntryService.post(i),
   );
 
   // ── Reversal ─────────────────────────────────────────────────────────

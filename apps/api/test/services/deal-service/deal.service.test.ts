@@ -40,6 +40,12 @@ const CLIENT: Client = {
   logoUrl: null,
   notes: null,
   notesUpdatedAt: null,
+  // FR-70 (20260817160000). 15 is the column's own default — the value
+  // every pre-existing client received — so this fixture goes on standing
+  // for "a client nobody has configured", which is what these tests need it
+  // to be. `null` is a credit limit deliberately not agreed, never zero.
+  paymentTermDays: 15,
+  creditLimit: null,
   archivedAt: null,
   createdAt: new Date(),
 };

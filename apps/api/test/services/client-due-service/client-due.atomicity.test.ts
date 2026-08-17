@@ -9,12 +9,15 @@ import { PrismaJournalRepository } from '../../../src/repositories/journal-repos
 import { PrismaJournalLineRepository } from '../../../src/repositories/journal-line-repository/journal-line.repository.js';
 import { PrismaJournalUnitOfWork } from '../../../src/repositories/journal-unit-of-work/journal-unit-of-work.js';
 import { PrismaMoneyAccountRepository } from '../../../src/repositories/money-account-repository/money-account.repository.js';
+import { PrismaReceiptAllocationRepository } from '../../../src/repositories/receipt-allocation-repository/receipt-allocation.repository.js';
 import { PrismaReceiptUnitOfWork } from '../../../src/repositories/receipt-unit-of-work/receipt-unit-of-work.js';
+import { PrismaInvoiceUnitOfWork } from '../../../src/repositories/invoice-unit-of-work/invoice-unit-of-work.js';
 import type {
   ReceiptUnitOfWork,
   ReceiptWriteContext,
 } from '../../../src/repositories/receipt-unit-of-work/types.js';
 import type { ReceiptRepository } from '../../../src/repositories/receipt-repository/types.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { ClientDueServiceImpl } from '../../../src/services/client-due-service/client-due.service.js';
 import {
@@ -64,6 +67,10 @@ class FailingReceiptUnitOfWork implements ReceiptUnitOfWork {
               return null;
             },
           } satisfies ReceiptRepository,
+          // Real, transaction-scoped — the failure being simulated is the
+          // RECEIPT write, and the allocation repository only ever runs
+          // after it succeeds.
+          receiptAllocationRepository: new PrismaReceiptAllocationRepository(tx),
         }),
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
     );
@@ -81,6 +88,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
       const deals = new PrismaDealRepository(tx);
       const invoices = new PrismaInvoiceRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -91,11 +99,13 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         clients,
         invoices,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         receiptUow,
         undefined,
         deals,
+        new PrismaInvoiceUnitOfWork(txAsClient(tx)),
       );
 
       const client = await service.createClient({ name: 'Atomicity Test Client' });
@@ -128,7 +138,12 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         include: { lines: true },
       });
       expect(entry).not.toBeNull();
-      expect(entry!.lines).toHaveLength(3); // money debit, revenue credit, VAT credit
+      // Two lines, not three: under accrual a receipt is debit money /
+      // credit Accounts Receivable. The revenue and VAT credits happened
+      // when the invoice was ISSUED, and re-posting them here would count
+      // the same sale twice (AC-106).
+      expect(entry!.lines).toHaveLength(2);
+      expect(entry!.entryType).toBe('TRANSFER');
 
       const persistedReceipt = await tx.receipt.findUnique({ where: { id: receipt.id } });
       expect(persistedReceipt).not.toBeNull();
@@ -146,6 +161,7 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
       const deals = new PrismaDealRepository(tx);
       const invoices = new PrismaInvoiceRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -156,11 +172,13 @@ describe.skipIf(!dbAvailable)('ClientDueServiceImpl — Receipt atomicity (live 
         clients,
         invoices,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingReceiptUow,
         undefined,
         deals,
+        new PrismaInvoiceUnitOfWork(txAsClient(tx)),
       );
 
       const client = await service.createClient({ name: 'Atomicity Failure Client' });

@@ -1,9 +1,10 @@
 /* eslint-disable no-console -- this is a CLI report; console output is its actual UI */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { PrismaClient } from '@prisma/client';
 import { generateId } from '../lib/id.js';
+import { splitSqlStatements } from '../lib/sql-statements.js';
 
 /**
  * Resolved once at import time: the local Prisma CLI entry point, invoked
@@ -47,22 +48,55 @@ if (!existsSync(PRISMA_CLI_ENTRY)) {
 
 const SCRATCH_DB_NAME = 'nfos_rollback_verification';
 
-const MIGRATIONS_NEWEST_FIRST = [
-  '20260812065340_add_money_deposit',
-  '20260810141419_documents_vault',
-  '20260809190816_budgets',
-  '20260809164951_client_management_business_ops',
-  '20260730024130_subscriptions_register',
-  '20260727174242_asset_register',
-  '20260723042248_vendor_due_engine',
-  '20260723020303_client_due_engine',
-  '20260721120000_bank_reconciliation_engine',
-  '20260720124815_audit_trail_hash_chain',
-  '20260720043317_mfa_totp',
-  '20260719225149_phase2_tags',
-  '20260717234517_phase_1c_founder_auth',
-  '20260717200419_phase_1a_core_ledger',
-] as const;
+/**
+ * Every migration on disk, newest first — DISCOVERED, not hand-maintained.
+ *
+ * This was a hardcoded array, and it silently under-verified twice in one
+ * day. `20260817051354_add_journal_performance_indexes` was omitted and the
+ * drill skipped it in complete silence, still printing "every migration
+ * applies, rolls back, and re-applies cleanly" — because that migration
+ * creates only indexes, and the drill's schema snapshot compares tables,
+ * triggers, functions and columns, none of which an index shows up in. A
+ * verification tool reporting success while verifying less than it claims is
+ * worse than no tool. The second omission
+ * (`20260817060000_fiscal_period_lock_enforcement`) only failed loudly
+ * because it happens to add a trigger.
+ *
+ * Reading the directory removes the failure mode rather than fixing its
+ * latest instance: nothing can be omitted, and a migration missing its
+ * `rollback.sql` now fails immediately, by name, instead of being skipped.
+ *
+ * Directory names are `<timestamp>_<name>`, so a plain reverse lexicographic
+ * sort is exactly reverse chronological.
+ */
+function discoverMigrationsNewestFirst(): string[] {
+  const dir = 'prisma/migrations';
+  const names = readdirSync(dir)
+    .filter((entry) => statSync(`${dir}/${entry}`).isDirectory())
+    .filter((entry) => existsSync(`${dir}/${entry}/migration.sql`))
+    .sort()
+    .reverse();
+
+  if (names.length === 0) {
+    throw new Error(`No migrations found under ${dir} — refusing to report a vacuous PASS.`);
+  }
+
+  // The Rollback Test Requirement says EVERY non-additive migration has
+  // hand-written rollback SQL. Asserting it here turns "quietly not covered"
+  // into a build failure naming the file.
+  const missing = names.filter((n) => !existsSync(`${dir}/${n}/rollback.sql`));
+  if (missing.length > 0) {
+    throw new Error(
+      `${missing.length} migration(s) have no rollback.sql, so the rollback drill cannot ` +
+        `cover them:\n  ${missing.join('\n  ')}\n` +
+        'Every migration needs hand-written rollback SQL (Rollback Test Requirement).',
+    );
+  }
+
+  return names;
+}
+
+const MIGRATIONS_NEWEST_FIRST = discoverMigrationsNewestFirst();
 
 interface SchemaSnapshot {
   tables: string[];
@@ -86,21 +120,9 @@ function runPrismaCli(args: string[], databaseUrl: string): string {
   });
 }
 
-/** Splits a rollback.sql file into individual statements and runs each in
- * order. A naive `;`-split is safe here specifically because every
- * rollback script in this project is DROP/ALTER-only — no function bodies,
- * no string literals containing semicolons. */
+/** Runs every statement in a `.sql` file, in order. */
 async function runSqlFile(client: PrismaClient, filePath: string): Promise<void> {
-  const sql = readFileSync(filePath, 'utf-8');
-  const statements = sql
-    .split('\n')
-    .filter((line) => !line.trim().startsWith('--'))
-    .join('\n')
-    .split(';')
-    .map((s) => s.trim())
-    .filter((s) => s.length > 0);
-
-  for (const statement of statements) {
+  for (const statement of splitSqlStatements(readFileSync(filePath, 'utf-8'))) {
     await client.$executeRawUnsafe(statement);
   }
 }

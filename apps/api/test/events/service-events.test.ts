@@ -142,7 +142,7 @@ describe.skipIf(!dbAvailable)('Service event publishing (live database)', () => 
         ],
       });
       const allocation = await service.post({
-        entryType: 'PROFIT_ALLOCATION',
+        entryType: 'FORMAL_EQUITY_ADJUSTMENT',
         createdByFounderId: maruf.id,
         sourceEntryId: revenueEntry.id,
         lines: [

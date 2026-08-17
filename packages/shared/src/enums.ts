@@ -13,9 +13,71 @@
  * here) — see NIMIKH-FOS-ARCHITECTURE.md §2.4 / §7 for what each value means.
  */
 
-export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE' | 'OTHER';
+/** Five, and there is no sixth. A previous `'OTHER'` member held gains,
+ * other income and the P&L clearing account; it was removed by migration
+ * 20260817110000 (TRD §4.3) because it also decided whether the period
+ * close swept an account, and the Income Statement and the close answered
+ * that question differently. Gains and other income are `'REVENUE'`; the
+ * clearing account is `'EQUITY'`. */
+export type AccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'REVENUE' | 'EXPENSE';
 
 export type EquitySubtype = 'CAPITAL' | 'PROFIT_SHARE';
+
+/** Balance Sheet section (AC-150/AC-151). */
+export type LiquidityClass = 'CURRENT' | 'NON_CURRENT';
+
+/** Income Statement section (AC-159/AC-161). Named for the statement rather
+ * than for expenses, because it classifies revenue accounts too. */
+export type IncomeStatementClass = 'OPERATING' | 'NON_OPERATING';
+
+/** Cash Flow Statement section (AC-167d–f). */
+export type CashFlowClass = 'OPERATING' | 'INVESTING' | 'FINANCING';
+
+/** Semantic account role (AC-039). The engine addresses accounts by ROLE,
+ * never by code, which is what lets a business renumber its whole chart. */
+export type AccountRole =
+  | 'CASH'
+  | 'BANK'
+  | 'MOBILE_WALLET'
+  | 'ACCOUNTS_RECEIVABLE'
+  | 'INVENTORY'
+  | 'PREPAID_EXPENSE'
+  | 'ACCRUED_REVENUE'
+  | 'FIXED_ASSET'
+  | 'ACCUMULATED_DEPRECIATION'
+  | 'INTANGIBLE_ASSET'
+  | 'ACCUMULATED_AMORTIZATION'
+  | 'TAX_RECEIVABLE'
+  | 'ACCOUNTS_PAYABLE'
+  | 'ACCRUED_LIABILITY'
+  | 'UNEARNED_REVENUE'
+  | 'NOTES_PAYABLE'
+  | 'INTEREST_PAYABLE'
+  | 'TAX_PAYABLE'
+  | 'OWNER_CAPITAL'
+  | 'OWNER_DRAWINGS'
+  | 'RETAINED_EARNINGS'
+  | 'INCOME_SUMMARY'
+  | 'OPENING_BALANCE_SUSPENSE'
+  | 'SALES_REVENUE'
+  | 'SALES_RETURNS'
+  | 'SALES_DISCOUNTS'
+  | 'OTHER_INCOME'
+  | 'INTEREST_INCOME'
+  | 'GAIN_ON_DISPOSAL'
+  | 'COST_OF_GOODS_SOLD'
+  | 'PURCHASES'
+  | 'PURCHASE_RETURNS'
+  | 'PURCHASE_DISCOUNTS'
+  | 'FREIGHT_IN'
+  | 'INVENTORY_SHRINKAGE'
+  | 'DEPRECIATION_EXPENSE'
+  | 'AMORTIZATION_EXPENSE'
+  | 'BAD_DEBT_EXPENSE'
+  | 'INTEREST_EXPENSE'
+  | 'LOSS_ON_DISPOSAL'
+  | 'OFFICE_EXPENSE'
+  | 'DUE_FROM_OWNERS';
 
 export type MoneyAccountType = 'BANK' | 'WALLET' | 'CASH';
 
@@ -24,8 +86,6 @@ export type JournalEntryType =
   | 'EXPENSE'
   | 'CAPITAL_CONTRIBUTION'
   | 'CAPITAL_RETURN'
-  | 'PROFIT_ALLOCATION'
-  | 'LOSS_ALLOCATION'
   | 'PROFIT_WITHDRAWAL'
   | 'FORMAL_EQUITY_ADJUSTMENT'
   | 'TRANSFER'
@@ -34,7 +94,10 @@ export type JournalEntryType =
   | 'FOUNDER_LOAN'
   | 'FOUNDER_LOAN_REPAYMENT'
   | 'OPENING_BALANCE'
-  | 'REVERSAL';
+  | 'REVERSAL'
+  /** The hand-written multi-line entry (FR-40) — the one posting path whose
+   * lines the caller chooses rather than a fixed shape the engine controls. */
+  | 'MANUAL_JOURNAL';
 
 export type ReconciliationStatus = 'IN_PROGRESS' | 'COMPLETED';
 

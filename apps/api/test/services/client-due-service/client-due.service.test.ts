@@ -1,19 +1,41 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { captureError, expectUserFacingError } from '../../helpers/assert-error-copy.js';
 import { Prisma } from '@prisma/client';
-import type { Account, Client, Invoice, InvoiceLine, MoneyAccount, Receipt } from '@prisma/client';
+import type {
+  AccountRole,
+  Client,
+  CreditNote,
+  InvoiceLine,
+  MoneyAccount,
+  Receipt,
+  ReceiptAllocation,
+} from '@prisma/client';
 import { generateId } from '../../../src/lib/id.js';
 import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
 import type { EventPublisher } from '../../../src/events/event-bus.js';
 import type { NfosEvent } from '../../../src/events/catalog.js';
 import { ClientDueServiceImpl } from '../../../src/services/client-due-service/client-due.service.js';
+import { assertBalanced } from '../../helpers/balanced-posting.js';
 import type { AccountRepository } from '../../../src/repositories/account-repository/types.js';
 import type { ClientRepository } from '../../../src/repositories/client-repository/types.js';
 import type { Deal } from '@prisma/client';
 import type { DealRepository } from '../../../src/repositories/deal-repository/types.js';
 import type {
   InvoiceRepository,
+  InvoiceWithDetails,
   InvoiceWithReceipts,
+  ReceiptWithAllocations,
 } from '../../../src/repositories/invoice-repository/types.js';
+import type {
+  InvoiceUnitOfWork,
+  InvoiceWriteContext,
+} from '../../../src/repositories/invoice-unit-of-work/types.js';
+import type {
+  CreditNoteUnitOfWork,
+  CreditNoteWriteContext,
+} from '../../../src/repositories/credit-note-unit-of-work/types.js';
+import type { CreditNoteRepository } from '../../../src/repositories/credit-note-repository/types.js';
+import type { ReceiptAllocationRepository } from '../../../src/repositories/receipt-allocation-repository/types.js';
 import type { MoneyAccountRepository } from '../../../src/repositories/money-account-repository/types.js';
 import type {
   ReceiptUnitOfWork,
@@ -24,6 +46,8 @@ import type {
   JournalLineInput,
   JournalPostingService,
 } from '../../../src/services/journal-posting/types.js';
+import type { AccountResolver } from '../../../src/services/account-resolver/types.js';
+import { makeAccount } from '../../helpers/account-fixture.js';
 
 /**
  * Service-level orchestration rules NOT already covered by
@@ -35,6 +59,12 @@ import type {
  * calls. Every ledger-writing dependency is a hand-written fake here —
  * this suite proves the SERVICE calls them correctly, never that the
  * ledger itself is correct.
+ *
+ * The accrual conversion (Phase 3) adds the posting-rule assertions:
+ * exactly which account each line debits and credits, against hand-computed
+ * figures (R-06). The two that matter most are negative assertions — a
+ * receipt posts NO revenue line at all (AC-106), and the invoice's issuing
+ * entry is where revenue is now recognized instead.
  */
 
 function d(value: string): Prisma.Decimal {
@@ -138,7 +168,7 @@ class FakeDealRepo implements DealRepository {
 }
 
 class FakeInvoiceRepo implements InvoiceRepository {
-  rows = new Map<string, Invoice & { lines: InvoiceLine[]; receipts: Receipt[] }>();
+  rows = new Map<string, InvoiceWithDetails>();
   private seq = 0;
   async create(data: Parameters<InvoiceRepository['create']>[0]) {
     this.seq += 1;
@@ -149,8 +179,12 @@ class FakeInvoiceRepo implements InvoiceRepository {
       quantity: l.quantity ? d(String(l.quantity)) : null,
       unitPrice: l.unitPrice ? d(String(l.unitPrice)) : null,
       amount: d(String(l.amount)),
+      // Per-line revenue account (Phase 3.4) — null means "fall back to the
+      // invoice-level account", which is what the service resolves before
+      // proposing the issuing entry's credit lines.
+      revenueAccountId: l.revenueAccountId ?? null,
     }));
-    const row = {
+    const row: InvoiceWithDetails = {
       id: data.id,
       clientId: data.clientId,
       dealId: data.dealId ?? null,
@@ -165,8 +199,11 @@ class FakeInvoiceRepo implements InvoiceRepository {
       createdByFounderId: data.createdByFounderId,
       archivedAt: null,
       createdAt: new Date(),
+      journalEntryId: data.journalEntryId ?? null,
       lines,
-      receipts: [] as Receipt[],
+      receipts: [],
+      receiptAllocations: [],
+      creditNotes: [],
     };
     this.rows.set(row.id, row);
     return row;
@@ -190,9 +227,16 @@ class FakeInvoiceRepo implements InvoiceRepository {
   /** Test-only helper: attach a receipt directly to an in-memory invoice,
    * bypassing recordReceipt's own transaction (used to set up
    * already-partially-paid fixtures). */
-  attachReceipt(invoiceId: string, receipt: Receipt) {
-    const row = this.rows.get(invoiceId)!;
-    row.receipts.push(receipt);
+  attachReceipt(invoiceId: string, receipt: ReceiptWithAllocations) {
+    this.rows.get(invoiceId)!.receipts.push(receipt);
+  }
+  /** Test-only: the FR-73 case where a receipt filed against one invoice
+   * settles another — the allocation arrives at the TARGET invoice. */
+  attachAllocation(invoiceId: string, allocation: ReceiptAllocation) {
+    this.rows.get(invoiceId)!.receiptAllocations.push(allocation);
+  }
+  attachCreditNote(invoiceId: string, creditNote: CreditNote) {
+    this.rows.get(invoiceId)!.creditNotes.push(creditNote);
   }
 }
 
@@ -206,38 +250,97 @@ function fakeEvents(): EventPublisher & { events: NfosEvent[] } {
   };
 }
 
-const REVENUE_ACCOUNT: Account = {
+// The revenue account keeps a code because a founder genuinely picks one
+// by code when raising an invoice (`categoryAccountCode` / a Chart of
+// Accounts pick-list). The two the ENGINE finds for itself carry roles
+// instead, and deliberately non-seed codes to prove no code lookup remains.
+const REVENUE_ACCOUNT = makeAccount({
   id: 'account-revenue',
   code: '4100',
   name: 'Project Revenue',
   type: 'REVENUE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
-const VAT_PAYABLE_ACCOUNT: Account = {
+const VAT_PAYABLE_ACCOUNT = makeAccount({
   id: 'account-vat-payable',
-  code: '2300',
+  code: '9201',
   name: 'VAT Payable',
   type: 'LIABILITY',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'TAX_PAYABLE',
+});
 
-const BANK_GL_ACCOUNT: Account = {
+const BANK_GL_ACCOUNT = makeAccount({
   id: 'account-bank-gl',
-  code: '1100',
+  code: '9202',
   name: 'Bank Account(s)',
   type: 'ASSET',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'BANK',
+});
+
+/** A SECOND revenue category, so an invoice can be proved to split its
+ * issuing credit across two of them (Phase 3.4, per-line revenue). */
+const CONSULTING_REVENUE_ACCOUNT = makeAccount({
+  id: 'account-revenue-consulting',
+  code: '4200',
+  name: 'Consulting Revenue',
+  type: 'REVENUE',
+});
+
+const RECEIVABLE_ACCOUNT = makeAccount({
+  id: 'account-receivable',
+  code: '9203',
+  name: 'Accounts Receivable',
+  type: 'ASSET',
+  systemRole: 'ACCOUNTS_RECEIVABLE',
+});
+
+const BAD_DEBT_ACCOUNT = makeAccount({
+  id: 'account-bad-debt',
+  code: '9204',
+  name: 'Bad Debt Expense',
+  type: 'EXPENSE',
+  systemRole: 'BAD_DEBT_EXPENSE',
+});
+
+/** Contra-revenue: seeded as REVENUE-type, so DEBITING it reduces revenue
+ * rather than raising an expense. */
+const SALES_RETURNS_ACCOUNT = makeAccount({
+  id: 'account-sales-returns',
+  code: '9205',
+  name: 'Sales Returns',
+  type: 'REVENUE',
+  systemRole: 'SALES_RETURNS',
+});
+
+const SALES_DISCOUNTS_ACCOUNT = makeAccount({
+  id: 'account-sales-discounts',
+  code: '9206',
+  name: 'Sales Discounts',
+  type: 'REVENUE',
+  systemRole: 'SALES_DISCOUNTS',
+});
+
+/** One posted entry, reduced to what a posting-rule assertion actually
+ * cares about: which account, how much, on which side. */
+interface PostedEntry {
+  entryType: string;
+  sourceType?: string;
+  sourceId?: string;
+  lines: JournalLineInput[];
+}
+
+/** Every line's debit and credit as fixed 2dp strings, keyed by account —
+ * the shape a hand-computed expectation is written in. */
+function linesByAccount(posted: PostedEntry): Record<string, { debit: string; credit: string }> {
+  const result: Record<string, { debit: string; credit: string }> = {};
+  for (const line of posted.lines) {
+    result[line.accountId] = {
+      debit: new Prisma.Decimal(line.debit ?? 0).toFixed(2),
+      credit: new Prisma.Decimal(line.credit ?? 0).toFixed(2),
+    };
+  }
+  return result;
+}
 
 const MONEY_ACCOUNT: MoneyAccount = {
   id: 'money-1',
@@ -252,13 +355,17 @@ describe('ClientDueServiceImpl', () => {
   let deals: FakeDealRepo;
   let invoices: FakeInvoiceRepo;
   let accounts: AccountRepository;
+  let resolver: AccountResolver;
   let moneyAccounts: MoneyAccountRepository;
   let journalPosting: JournalPostingService;
   let receiptUow: ReceiptUnitOfWork;
+  let invoiceUow: InvoiceUnitOfWork;
+  let creditNoteUow: CreditNoteUnitOfWork;
   let events: ReturnType<typeof fakeEvents>;
   let service: ClientDueServiceImpl;
-  let postedInputs: unknown[];
+  let postedInputs: PostedEntry[];
   let createdReceipts: unknown[];
+  let createdAllocations: { receiptId: string; invoiceId: string; amountApplied: string }[];
 
   beforeEach(() => {
     clients = new FakeClientRepo();
@@ -266,21 +373,47 @@ describe('ClientDueServiceImpl', () => {
     invoices = new FakeInvoiceRepo();
     postedInputs = [];
     createdReceipts = [];
+    createdAllocations = [];
 
+    // Only the by-code lookups a FOUNDER drives survive on the repository —
+    // picking a revenue account when raising an invoice.
+    const BY_CODE: Record<string, typeof REVENUE_ACCOUNT> = {
+      '4100': REVENUE_ACCOUNT,
+      '4200': CONSULTING_REVENUE_ACCOUNT,
+    };
     accounts = {
       findMany: vi.fn(),
-      findByCode: vi.fn(async (code: string) =>
-        code === '4100' ? REVENUE_ACCOUNT : code === '1100' ? BANK_GL_ACCOUNT : null,
-      ),
+      findByCode: vi.fn(async (code: string) => BY_CODE[code] ?? null),
       findById: vi.fn(),
       findFirstByFounderAndSubtype: vi.fn(),
-      getByCodeOrThrow: vi.fn(async (code: string) => {
-        if (code === '2300') return VAT_PAYABLE_ACCOUNT;
-        if (code === '1100') return BANK_GL_ACCOUNT;
-        throw new NotFoundError(`Account ${code} does not exist`);
-      }),
+      findBySystemRole: vi.fn(),
+      findAllWithSystemRole: vi.fn(),
+      getByCodeOrThrow: vi.fn(),
       getByIdOrThrow: vi.fn(),
       getFirstByFounderAndSubtypeOrThrow: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+      unarchive: vi.fn(),
+      findChildren: vi.fn(),
+    };
+
+    // Everything the ENGINE finds for itself comes through the resolver —
+    // and after the accrual conversion that is most of them: no account
+    // code appears anywhere in the posting path (R-11/TR-COA-01).
+    resolver = {
+      resolve: vi.fn(async (role: AccountRole) => {
+        if (role === 'TAX_PAYABLE') return VAT_PAYABLE_ACCOUNT;
+        if (role === 'BANK') return BANK_GL_ACCOUNT;
+        if (role === 'ACCOUNTS_RECEIVABLE') return RECEIVABLE_ACCOUNT;
+        if (role === 'BAD_DEBT_EXPENSE') return BAD_DEBT_ACCOUNT;
+        if (role === 'SALES_RETURNS') return SALES_RETURNS_ACCOUNT;
+        if (role === 'SALES_DISCOUNTS') return SALES_DISCOUNTS_ACCOUNT;
+        throw new NotFoundError(`No account is bound to the role ${role}`);
+      }),
+      resolveForOwner: vi.fn(),
+      resolveMany: vi.fn(),
+      verifyRolesBound: vi.fn(),
     };
 
     moneyAccounts = {
@@ -295,6 +428,12 @@ describe('ClientDueServiceImpl', () => {
       post: vi.fn(),
       reverse: vi.fn(),
       postWithinTransaction: vi.fn(async (_ctx, input) => {
+        // R-06 gap closed: the real JournalPostingService (and Trigger 1
+        // behind it) rejects an unbalanced entry, but this fake used to
+        // accept anything — so an unbalanced posting rule was invisible in
+        // this whole suite. Now EVERY entry posted here is checked, not
+        // only the ones an individual test happens to inspect.
+        assertBalanced(input.lines);
         postedInputs.push(input);
         return {
           id: generateId(),
@@ -306,6 +445,10 @@ describe('ClientDueServiceImpl', () => {
           reason: input.reason ?? null,
           reversalOfEntryId: null,
           sourceEntryId: null,
+          sourceType: null,
+          sourceId: null,
+          isAdjusting: false,
+          isClosing: false,
           lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
@@ -327,7 +470,60 @@ describe('ClientDueServiceImpl', () => {
           createdByFounderId: data.createdByFounderId,
           createdAt: new Date(),
         };
-        invoices.attachReceipt(data.invoiceId, row);
+        // Attached with an empty `allocations` array — a receipt with no
+        // allocation rows is exactly the case where its one-to-one
+        // `invoiceId` stays authoritative for the whole amount.
+        invoices.attachReceipt(data.invoiceId, { ...row, allocations: [] });
+        return row;
+      }),
+      findByInvoice: vi.fn(async () => []),
+      findById: vi.fn(async () => null),
+    };
+
+    const fakeReceiptAllocationRepo: ReceiptAllocationRepository = {
+      create: vi.fn(async (data) => {
+        const row: ReceiptAllocation = {
+          id: data.id,
+          receiptId: data.receiptId,
+          invoiceId: data.invoiceId,
+          amountApplied: d(String(data.amountApplied)),
+          createdAt: new Date(),
+        };
+        createdAllocations.push({
+          receiptId: row.receiptId,
+          invoiceId: row.invoiceId,
+          amountApplied: row.amountApplied.toFixed(2),
+        });
+        // Mirrors what the real include would return on the next read: the
+        // allocation reaches the TARGET invoice, and the anchor receipt
+        // stops counting for its full amount because it now HAS
+        // allocations.
+        invoices.attachAllocation(row.invoiceId, row);
+        for (const invoice of invoices.rows.values()) {
+          for (const receipt of invoice.receipts) {
+            if (receipt.id === row.receiptId) receipt.allocations.push(row);
+          }
+        }
+        return row;
+      }),
+      findByReceipt: vi.fn(async () => []),
+      findByInvoice: vi.fn(async () => []),
+    };
+
+    const fakeCreditNoteRepo: CreditNoteRepository = {
+      create: vi.fn(async (data) => {
+        const row: CreditNote = {
+          id: data.id,
+          invoiceId: data.invoiceId,
+          noteDate: data.noteDate,
+          amount: d(String(data.amount)),
+          kind: data.kind,
+          reason: data.reason,
+          journalEntryId: data.journalEntryId,
+          createdByFounderId: data.createdByFounderId,
+          createdAt: new Date(),
+        };
+        invoices.attachCreditNote(row.invoiceId, row);
         return row;
       }),
       findByInvoice: vi.fn(async () => []),
@@ -340,6 +536,25 @@ describe('ClientDueServiceImpl', () => {
           journalRepository: {} as never,
           journalLineRepository: {} as never,
           receiptRepository: fakeReceiptRepo,
+          receiptAllocationRepository: fakeReceiptAllocationRepo,
+        }),
+    };
+
+    invoiceUow = {
+      runSerializable: async <T>(fn: (ctx: InvoiceWriteContext) => Promise<T>) =>
+        fn({
+          journalRepository: {} as never,
+          journalLineRepository: {} as never,
+          invoiceRepository: invoices,
+        }),
+    };
+
+    creditNoteUow = {
+      runSerializable: async <T>(fn: (ctx: CreditNoteWriteContext) => Promise<T>) =>
+        fn({
+          journalRepository: {} as never,
+          journalLineRepository: {} as never,
+          creditNoteRepository: fakeCreditNoteRepo,
         }),
     };
 
@@ -349,11 +564,14 @@ describe('ClientDueServiceImpl', () => {
       clients,
       invoices,
       accounts,
+      resolver,
       moneyAccounts,
       journalPosting,
       receiptUow,
       events,
       deals,
+      invoiceUow,
+      creditNoteUow,
     );
   });
 
@@ -543,6 +761,113 @@ describe('ClientDueServiceImpl', () => {
       expect(invoice.invoice.vatAmount.toFixed(2)).toBe('0.00');
       expect(invoice.totalAmount.toFixed(2)).toBe('500.00');
     });
+
+    // ── THE ACCRUAL POSTING RULE (R-06: exact debit and credit against a
+    //    hand-computed expectation) ──────────────────────────────────────
+    it('posts Dr Accounts Receivable 1050.00 / Cr Revenue 1000.00 / Cr VAT Payable 50.00', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: false,
+        lines: [
+          { description: 'Design', amount: '600.00' },
+          { description: 'Development', amount: '400.00' },
+        ],
+        createdByFounderId: 'founder-1',
+      });
+
+      // Hand-computed: subtotal 600.00 + 400.00 = 1000.00; VAT at the flat
+      // 5% = 50.00; gross owed = 1050.00. AR carries the gross because that
+      // is what the client owes, including the tax collected on the
+      // government's behalf.
+      expect(postedInputs).toHaveLength(1);
+      const posted = postedInputs[0]!;
+      expect(posted.entryType).toBe('REVENUE');
+      expect(posted.sourceType).toBe('INVOICE');
+      expect(posted.sourceId).toBe(invoice.invoice.id);
+
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '1050.00', credit: '0.00' });
+      expect(byAccount[REVENUE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(byAccount[VAT_PAYABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '50.00' });
+      // Three lines and no more — nothing touches a money location at
+      // issue, because no cash has moved.
+      expect(posted.lines).toHaveLength(3);
+      expect(posted.lines.every((line) => line.moneyAccountId === undefined)).toBe(true);
+    });
+
+    it('omits the VAT Payable line entirely for a VAT-exempt invoice', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [{ description: 'Work', amount: '500.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      const byAccount = linesByAccount(postedInputs[0]!);
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '500.00', credit: '0.00' });
+      expect(byAccount[REVENUE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '500.00' });
+      expect(byAccount[VAT_PAYABLE_ACCOUNT.id]).toBeUndefined();
+      expect(postedInputs[0]!.lines).toHaveLength(2);
+      // A business that charges no VAT never even asks for the role.
+      expect(resolver.resolve).not.toHaveBeenCalledWith('TAX_PAYABLE');
+    });
+
+    it('splits the revenue credit across per-line revenue categories (Phase 3.4)', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [
+          // No code of its own — falls back to the invoice's 4100.
+          { description: 'Design', amount: '600.00' },
+          { description: 'Advisory', amount: '250.00', revenueAccountCode: '4200' },
+          // Same category as the line above: the two merge into ONE credit
+          // line of 400.00, not two lines against the same account.
+          { description: 'Workshop', amount: '150.00', revenueAccountCode: '4200' },
+        ],
+        createdByFounderId: 'founder-1',
+      });
+
+      // Hand-computed: 600.00 to Project Revenue, 250.00 + 150.00 = 400.00
+      // to Consulting Revenue, AR debited 1000.00. VAT-exempt, so gross
+      // equals subtotal and the two credits sum to the debit exactly.
+      const posted = postedInputs[0]!;
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[REVENUE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '600.00' });
+      expect(byAccount[CONSULTING_REVENUE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '400.00' });
+      expect(posted.lines).toHaveLength(3);
+    });
+
+    it('links the invoice to the entry that issued it, and posts before the row exists', async () => {
+      const { client, deal } = await makeClientAndDeal();
+      const invoice = await service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [{ description: 'Work', amount: '100.00' }],
+        createdByFounderId: 'founder-1',
+      });
+
+      // The whole point of AUD-03/C-05: an invoice is no longer a
+      // subledger record that never touched the ledger.
+      expect(invoice.invoice.journalEntryId).toBeTruthy();
+      const eventTypes = events.events.map((e) => e.eventType);
+      expect(eventTypes).toContain('journal.posted');
+      expect(eventTypes).toContain('invoice.created');
+    });
   });
 
   describe('recordReceipt', () => {
@@ -615,7 +940,8 @@ describe('ClientDueServiceImpl', () => {
       ).rejects.toThrow(ValidationError);
     });
 
-    it('posts Dr Money / Cr Revenue / Cr VAT Payable and creates a linked receipt in one call', async () => {
+    // ── THE RULE THAT REVERSES PREVIOUS BEHAVIOUR ─────────────────────
+    it('posts Dr Money 1050.00 / Cr Accounts Receivable 1050.00 — and NO revenue at all', async () => {
       const invoice = await makeInvoice();
       const receipt = await service.recordReceipt({
         invoiceId: invoice.invoice.id,
@@ -624,10 +950,31 @@ describe('ClientDueServiceImpl', () => {
         createdByFounderId: 'founder-1',
       });
 
-      expect(postedInputs).toHaveLength(1);
-      const posted = postedInputs[0] as { entryType: string; lines: unknown[] };
-      expect(posted.entryType).toBe('REVENUE');
-      expect(posted.lines).toHaveLength(3); // money debit, revenue credit, VAT credit
+      // Two entries exist now: the invoice's issue at [0], this receipt at
+      // [1]. The receipt's entry is the one under test.
+      expect(postedInputs).toHaveLength(2);
+      const posted = postedInputs[1]!;
+      expect(posted.entryType).toBe('TRANSFER');
+      expect(posted.sourceType).toBe('RECEIPT');
+      expect(posted.sourceId).toBe(receipt.id);
+
+      // Hand-computed: the client owed 1050.00 gross; they paid all of it.
+      // Cash rises 1050.00, the receivable falls 1050.00, and NOTHING
+      // else moves.
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[BANK_GL_ACCOUNT.id]).toEqual({ debit: '1050.00', credit: '0.00' });
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1050.00' });
+      expect(posted.lines).toHaveLength(2);
+
+      // AC-106, stated as an assertion: a customer payment is not a sale.
+      // The revenue was recognized at issue; crediting it again here would
+      // report the same 1000.00 twice.
+      expect(byAccount[REVENUE_ACCOUNT.id]).toBeUndefined();
+      expect(byAccount[VAT_PAYABLE_ACCOUNT.id]).toBeUndefined();
+
+      // The money line names the specific Money Location, which is what
+      // Trigger 3's BR-19 floor and reconciliation both key off.
+      expect(posted.lines[0]!.moneyAccountId).toBe(MONEY_ACCOUNT.id);
 
       expect(createdReceipts).toHaveLength(1);
       const created = createdReceipts[0] as { journalEntryId: string };
@@ -639,7 +986,7 @@ describe('ClientDueServiceImpl', () => {
       expect(eventTypes).toContain('client.receiptRecorded');
     });
 
-    it('posts only two lines (no VAT Payable line) for a VAT-exempt invoice', async () => {
+    it('posts the same two lines for a VAT-exempt invoice — the split happened at issue', async () => {
       const invoice = await makeInvoice(true);
       await service.recordReceipt({
         invoiceId: invoice.invoice.id,
@@ -648,8 +995,32 @@ describe('ClientDueServiceImpl', () => {
         createdByFounderId: 'founder-1',
       });
 
-      const posted = postedInputs[0] as { lines: unknown[] };
-      expect(posted.lines).toHaveLength(2);
+      // A settlement never splits anything: whether the invoice carried VAT
+      // or not, cash in equals receivable out. The VAT/revenue split is a
+      // property of the INVOICE, and it was made when the invoice was
+      // issued.
+      const byAccount = linesByAccount(postedInputs[1]!);
+      expect(byAccount[BANK_GL_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(postedInputs[1]!.lines).toHaveLength(2);
+    });
+
+    it('writes no allocation rows for an ordinary single-invoice receipt', async () => {
+      const invoice = await makeInvoice(true);
+      await service.recordReceipt({
+        invoiceId: invoice.invoice.id,
+        amount: '400.00',
+        moneyAccountId: MONEY_ACCOUNT.id,
+        createdByFounderId: 'founder-1',
+      });
+
+      // Nothing pre-existing needs migrating: with no allocation rows, the
+      // one-to-one `Receipt.invoiceId` stays authoritative, exactly as it
+      // was before FR-73 existed.
+      expect(createdAllocations).toHaveLength(0);
+      const after = await service.getInvoice(invoice.invoice.id);
+      expect(after.totalReceived.toFixed(2)).toBe('400.00');
+      expect(after.outstandingAmount.toFixed(2)).toBe('600.00');
     });
 
     it('a second receipt only needs the remaining outstanding balance', async () => {
@@ -675,6 +1046,315 @@ describe('ClientDueServiceImpl', () => {
       const afterSecond = await service.getInvoice(invoice.invoice.id);
       expect(afterSecond.status).toBe('PAID');
       expect(afterSecond.outstandingAmount.toFixed(2)).toBe('0.00');
+    });
+  });
+
+  describe('recordReceipt — allocations across several invoices (FR-73)', () => {
+    async function makeInvoiceFor(clientId: string, dealId: string, amount: string) {
+      return service.createInvoice({
+        clientId,
+        dealId,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [{ description: 'Work', amount }],
+        createdByFounderId: 'founder-1',
+      });
+    }
+
+    async function twoInvoices() {
+      const client = await service.createClient({ name: 'Acme Corp' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
+      const first = await makeInvoiceFor(client.id, deal.id, '400.00');
+      const second = await makeInvoiceFor(client.id, deal.id, '600.00');
+      return { first: first.invoice, second: second.invoice };
+    }
+
+    it('settles two invoices from one receipt, crediting AR once for the whole amount', async () => {
+      const { first, second } = await twoInvoices();
+      await service.recordReceipt({
+        invoiceId: first.id,
+        amount: '1000.00',
+        moneyAccountId: MONEY_ACCOUNT.id,
+        createdByFounderId: 'founder-1',
+        allocations: [
+          { invoiceId: first.id, amount: '400.00' },
+          { invoiceId: second.id, amount: '600.00' },
+        ],
+      });
+
+      // Hand-computed: 400.00 + 600.00 = 1000.00 received. The ledger sees
+      // ONE settlement — Accounts Receivable is a single account, so the
+      // split lives in the allocation rows, not in extra journal lines.
+      const posted = postedInputs[2]!; // [0] and [1] are the two issues
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[BANK_GL_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(posted.lines).toHaveLength(2);
+
+      expect(createdAllocations.map((a) => [a.invoiceId, a.amountApplied])).toEqual([
+        [first.id, '400.00'],
+        [second.id, '600.00'],
+      ]);
+
+      // Both invoices are now fully settled, and the one the receipt was
+      // NOT filed against knows it — which the one-to-one column alone
+      // could never express.
+      expect((await service.getInvoice(first.id)).outstandingAmount.toFixed(2)).toBe('0.00');
+      expect((await service.getInvoice(second.id)).outstandingAmount.toFixed(2)).toBe('0.00');
+    });
+
+    it('rejects allocations that total more than the receipt', async () => {
+      const { first, second } = await twoInvoices();
+      const error = await captureError(
+        service.recordReceipt({
+          invoiceId: first.id,
+          amount: '500.00',
+          moneyAccountId: MONEY_ACCOUNT.id,
+          createdByFounderId: 'founder-1',
+          allocations: [
+            { invoiceId: first.id, amount: '400.00' },
+            { invoiceId: second.id, amount: '600.00' },
+          ],
+        }),
+      );
+
+      // Asserted on the FACTS the user needs, not on the sentence carrying
+      // them: what they shared out (1,000), what actually came in (500),
+      // and by how much they are over (500). A regex on the phrasing breaks
+      // on the next rewording and never checked a single figure.
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 1,000', '৳ 500'],
+      });
+    });
+
+    it('rejects an allocation larger than that invoice owes', async () => {
+      const { first, second } = await twoInvoices();
+      const error = await captureError(
+        service.recordReceipt({
+          invoiceId: first.id,
+          amount: '1000.00',
+          moneyAccountId: MONEY_ACCOUNT.id,
+          createdByFounderId: 'founder-1',
+          // The first invoice is only for 400.00.
+          allocations: [
+            { invoiceId: first.id, amount: '500.00' },
+            { invoiceId: second.id, amount: '500.00' },
+          ],
+        }),
+      );
+
+      // Names the invoice and both figures — what was put against it and
+      // what is actually left on it — because the user's next action is to
+      // lower one of the two.
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 500', '৳ 400', first.invoiceNumber],
+      });
+    });
+
+    it('rejects a receipt whose allocations leave part of it unassigned', async () => {
+      const { first, second } = await twoInvoices();
+      const error = await captureError(
+        service.recordReceipt({
+          invoiceId: first.id,
+          amount: '1000.00',
+          moneyAccountId: MONEY_ACCOUNT.id,
+          createdByFounderId: 'founder-1',
+          allocations: [
+            { invoiceId: first.id, amount: '400.00' },
+            { invoiceId: second.id, amount: '500.00' },
+          ],
+        }),
+      );
+
+      // The unassigned remainder is stated as a positive figure with the
+      // direction in words — never "-৳ 100" — so it reads as an amount to
+      // place rather than a number to interpret.
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 900', '৳ 1,000', '৳ 100'],
+      });
+    });
+
+    it('rejects the same invoice appearing twice', async () => {
+      const { first } = await twoInvoices();
+      await expect(
+        service.recordReceipt({
+          invoiceId: first.id,
+          amount: '400.00',
+          moneyAccountId: MONEY_ACCOUNT.id,
+          createdByFounderId: 'founder-1',
+          allocations: [
+            { invoiceId: first.id, amount: '200.00' },
+            { invoiceId: first.id, amount: '200.00' },
+          ],
+        }),
+      ).rejects.toThrow(/appears twice/);
+    });
+  });
+
+  describe('recordCreditNote', () => {
+    async function makeInvoice() {
+      const client = await service.createClient({ name: 'Acme Corp' });
+      const deal = await deals.create({
+        id: generateId(),
+        clientId: client.id,
+        title: 'Website Rebuild',
+        totalValue: d('1000.00'),
+        startDate: new Date(),
+        createdByFounderId: 'founder-1',
+      });
+      return service.createInvoice({
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountCode: '4100',
+        vatExempt: true,
+        vatExemptReason: 'Export of services',
+        lines: [{ description: 'Work', amount: '1000.00' }],
+        createdByFounderId: 'founder-1',
+      });
+    }
+
+    it('writes off a bad debt: Dr Bad Debt Expense 1000.00 / Cr Accounts Receivable 1000.00', async () => {
+      const invoice = await makeInvoice();
+      const creditNote = await service.recordCreditNote({
+        invoiceId: invoice.invoice.id,
+        amount: '1000.00',
+        kind: 'BAD_DEBT_WRITE_OFF',
+        reason: 'Client entered liquidation',
+        createdByFounderId: 'founder-1',
+      });
+
+      const posted = postedInputs[1]!;
+      expect(posted.entryType).toBe('EXPENSE');
+      expect(posted.sourceType).toBe('CREDIT_NOTE');
+      expect(posted.sourceId).toBe(creditNote.id);
+
+      const byAccount = linesByAccount(posted);
+      expect(byAccount[BAD_DEBT_ACCOUNT.id]).toEqual({ debit: '1000.00', credit: '0.00' });
+      expect(byAccount[RECEIVABLE_ACCOUNT.id]).toEqual({ debit: '0.00', credit: '1000.00' });
+      expect(posted.lines).toHaveLength(2);
+      // No cash moved.
+      expect(posted.lines.every((line) => line.moneyAccountId === undefined)).toBe(true);
+
+      // The receivable is gone, and so is the amount the client owes.
+      const after = await service.getInvoice(invoice.invoice.id);
+      expect(after.totalAmount.toFixed(2)).toBe('0.00');
+      expect(after.outstandingAmount.toFixed(2)).toBe('0.00');
+      // Never counted as cash collected — a written-off invoice was not
+      // received, it stopped being owed.
+      expect(after.totalReceived.toFixed(2)).toBe('0.00');
+    });
+
+    it('debits Sales Returns for a return, and Sales Discounts for a discount', async () => {
+      const returned = await makeInvoice();
+      await service.recordCreditNote({
+        invoiceId: returned.invoice.id,
+        amount: '250.00',
+        kind: 'SALES_RETURN',
+        reason: 'Two workshops cancelled',
+        createdByFounderId: 'founder-1',
+      });
+      const returnEntry = postedInputs[1]!;
+      expect(returnEntry.entryType).toBe('REVENUE');
+      expect(linesByAccount(returnEntry)[SALES_RETURNS_ACCOUNT.id]).toEqual({
+        debit: '250.00',
+        credit: '0.00',
+      });
+      expect(linesByAccount(returnEntry)[RECEIVABLE_ACCOUNT.id]).toEqual({
+        debit: '0.00',
+        credit: '250.00',
+      });
+
+      const discounted = await makeInvoice();
+      await service.recordCreditNote({
+        invoiceId: discounted.invoice.id,
+        amount: '100.00',
+        kind: 'SALES_DISCOUNT',
+        reason: 'Goodwill discount for the delay',
+        createdByFounderId: 'founder-1',
+      });
+      const discountEntry = postedInputs[3]!;
+      expect(linesByAccount(discountEntry)[SALES_DISCOUNTS_ACCOUNT.id]).toEqual({
+        debit: '100.00',
+        credit: '0.00',
+      });
+      expect(linesByAccount(discountEntry)[RECEIVABLE_ACCOUNT.id]).toEqual({
+        debit: '0.00',
+        credit: '100.00',
+      });
+    });
+
+    it('leaves the remaining balance receivable after a partial credit', async () => {
+      const invoice = await makeInvoice();
+      await service.recordCreditNote({
+        invoiceId: invoice.invoice.id,
+        amount: '250.00',
+        kind: 'SALES_RETURN',
+        reason: 'Two workshops cancelled',
+        createdByFounderId: 'founder-1',
+      });
+
+      // Hand-computed: 1000.00 invoiced, 250.00 credited, 750.00 still owed.
+      const after = await service.getInvoice(invoice.invoice.id);
+      expect(after.totalAmount.toFixed(2)).toBe('750.00');
+      expect(after.outstandingAmount.toFixed(2)).toBe('750.00');
+
+      // And a receipt may now only settle what is genuinely left.
+      const error = await captureError(
+        service.recordCreditNote({
+          invoiceId: invoice.invoice.id,
+          amount: '800.00',
+          kind: 'BAD_DEBT_WRITE_OFF',
+          reason: 'Client vanished',
+          createdByFounderId: 'founder-1',
+        }),
+      );
+
+      expectUserFacingError(error, {
+        code: 'VALIDATION_ERROR',
+        mentions: ['৳ 800', '৳ 750', invoice.invoice.invoiceNumber],
+      });
+    });
+
+    it('rejects a blank reason, a non-positive amount, and an unknown invoice', async () => {
+      const invoice = await makeInvoice();
+      await expect(
+        service.recordCreditNote({
+          invoiceId: invoice.invoice.id,
+          amount: '100.00',
+          kind: 'BAD_DEBT_WRITE_OFF',
+          reason: '   ',
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(ValidationError);
+      await expect(
+        service.recordCreditNote({
+          invoiceId: invoice.invoice.id,
+          amount: '0.00',
+          kind: 'SALES_RETURN',
+          reason: 'Nothing returned',
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(ValidationError);
+      await expect(
+        service.recordCreditNote({
+          invoiceId: 'missing',
+          amount: '100.00',
+          kind: 'SALES_RETURN',
+          reason: 'Returned',
+          createdByFounderId: 'founder-1',
+        }),
+      ).rejects.toThrow(NotFoundError);
     });
   });
 

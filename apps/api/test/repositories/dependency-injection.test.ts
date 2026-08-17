@@ -1,11 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import type { Account, Founder } from '@prisma/client';
+import type { Account, AccountRole, Founder } from '@prisma/client';
 import type { FounderRepository } from '../../src/repositories/founder-repository/types.js';
 import type { AccountRepository } from '../../src/repositories/account-repository/types.js';
 import { FounderServiceImpl } from '../../src/services/founder-service/founder.service.js';
 import { ChartOfAccountsServiceImpl } from '../../src/services/chart-of-accounts-service/chart-of-accounts.service.js';
 import type { BalanceEngine } from '../../src/services/balance-engine/types.js';
 import { NotFoundError } from '../../src/errors/AppError.js';
+import { makeAccount } from '../helpers/account-fixture.js';
 
 /**
  * Proves the Phase 1B primary goal directly, not by inspection: a Service
@@ -30,16 +31,14 @@ function fakeFounder(id: string, name: string): Founder {
   };
 }
 
+/** Delegates to the shared fixture so a new Account column gets its test
+ * default in exactly one place. Only the fixed createdAt is local — this
+ * suite predates the shared helper and its assertions read better with a
+ * stable date. */
 function fakeAccount(
   overrides: Partial<Account> & Pick<Account, 'id' | 'code' | 'name' | 'type'>,
 ): Account {
-  return {
-    equitySubtype: null,
-    founderId: null,
-    archivedAt: null,
-    createdAt: new Date('2026-01-01'),
-    ...overrides,
-  };
+  return makeAccount({ createdAt: new Date('2026-01-01'), ...overrides });
 }
 
 class InMemoryFounderRepository implements FounderRepository {
@@ -90,6 +89,56 @@ class InMemoryFounderRepository implements FounderRepository {
 class InMemoryAccountRepository implements AccountRepository {
   constructor(private readonly accounts: Account[]) {}
 
+  // Chart-of-Accounts writes (FR-10, FR-12). This fake exists to prove the
+  // service layer depends on the INTERFACE and never on Prisma, so the
+  // writes have to be here too — an interface method missing from the fake
+  // would mean the service could not actually be constructed without a
+  // database, which is the whole property under test.
+  async create(data: Parameters<AccountRepository['create']>[0]): Promise<Account> {
+    const row: Account = {
+      equitySubtype: null,
+      systemRole: null,
+      liquidityClass: null,
+      incomeStatementClass: null,
+      cashFlowClass: null,
+      parentAccountId: null,
+      isContra: false,
+      contraOfAccountId: null,
+      isSystem: false,
+      founderId: null,
+      archivedAt: null,
+      createdAt: new Date(),
+      ...data,
+    } as Account;
+    this.accounts.push(row);
+    return row;
+  }
+
+  async update(id: string, data: Parameters<AccountRepository['update']>[1]): Promise<Account> {
+    const row = this.accounts.find((a) => a.id === id);
+    if (!row) throw new Error(`no account ${id}`);
+    Object.assign(row, data);
+    return row;
+  }
+
+  async archive(id: string): Promise<Account> {
+    return this.update(id, {} as never).then((row) => {
+      row.archivedAt = new Date();
+      return row;
+    });
+  }
+
+  async unarchive(id: string): Promise<Account> {
+    return this.update(id, {} as never).then((row) => {
+      row.archivedAt = null;
+      return row;
+    });
+  }
+
+  async findChildren(parentAccountId: string): Promise<Account[]> {
+    return this.accounts.filter((a) => a.parentAccountId === parentAccountId);
+  }
+
   async findMany(
     filter: { type?: Account['type']; includeArchived?: boolean } = {},
   ): Promise<Account[]> {
@@ -110,6 +159,21 @@ class InMemoryAccountRepository implements AccountRepository {
 
   async findFirstByFounderAndSubtype(): Promise<Account | null> {
     return null;
+  }
+
+  async findBySystemRole(role: AccountRole, founderId?: string): Promise<Account | null> {
+    return (
+      this.accounts.find(
+        (a) =>
+          a.systemRole === role &&
+          a.archivedAt === null &&
+          (founderId === undefined ? a.founderId === null : a.founderId === founderId),
+      ) ?? null
+    );
+  }
+
+  async findAllWithSystemRole(): Promise<Account[]> {
+    return this.accounts.filter((a) => a.systemRole !== null);
   }
 
   async getByCodeOrThrow(code: string): Promise<Account> {

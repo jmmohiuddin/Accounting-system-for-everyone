@@ -24,3 +24,35 @@ process.env.JWT_REFRESH_SECRET ??= 'test_refresh_secret_at_least_16_chars';
 process.env.MFA_ENCRYPTION_KEY ??= '0'.repeat(64);
 process.env.BACKUP_ENCRYPTION_KEY ??= '1'.repeat(64);
 process.env.LOG_LEVEL = 'fatal';
+
+/**
+ * Point this worker at ITS OWN database (roadmap item 0.7).
+ * `test/global-setup.ts` has already built `nfos_test_w<poolId>` for every
+ * worker, each cloned from a freshly migrated and seeded template — see that
+ * file for why per-worker isolation and not merely sequential execution.
+ *
+ * This must happen HERE and nowhere else: `src/lib/prisma.ts` constructs its
+ * PrismaClient at module-evaluation time from `process.env.DATABASE_URL`, and
+ * Vitest evaluates setupFiles before any test file's imports. This is the
+ * last moment the value can still be changed, and the only one where
+ * changing it affects every suite uniformly.
+ *
+ * Only the path is rewritten, so the host, credentials and query string a
+ * developer configured in `.env` are preserved exactly as they set them.
+ *
+ * If global setup found no reachable database it never created these, the URL
+ * below simply fails to connect, and `isLiveDatabaseAvailable()` treats that
+ * as "skip the DB-gated suites" — the pre-existing behaviour on a machine
+ * with no PostgreSQL.
+ */
+{
+  const poolId = process.env.VITEST_POOL_ID;
+  if (poolId) {
+    const url = new URL(process.env.DATABASE_URL);
+    // Must match test/global-setup.ts's workerDbName exactly, including the
+    // NFOS_TEST_DB_PREFIX override — a mismatch points the worker at a
+    // database that does not exist, and the suite SKIPS rather than fails.
+    url.pathname = `/${process.env.NFOS_TEST_DB_PREFIX ?? 'nfos_test'}_w${poolId}`;
+    process.env.DATABASE_URL = url.toString();
+  }
+}

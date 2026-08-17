@@ -24,13 +24,36 @@ export interface PostJournalEntryInput {
   entryDate?: Date;
   createdByFounderId: string;
   /** Mandatory in practice for FORMAL_EQUITY_ADJUSTMENT (Architecture
-   * EQ-01) — not enforced as a TypeScript-required field here because the
-   * Equity Engine, not this generic gateway, owns that entry-type-specific
-   * rule (Development Specification "never duplicate financial logic" —
-   * one place decides when a reason is mandatory). */
+   * EQ-01), and for MANUAL_JOURNAL by its own service's request schema —
+   * not enforced as a TypeScript-required field here because the Equity
+   * Engine and Manual Journal Entry Service, not this generic gateway, own
+   * those entry-type-specific rules (Development Specification "never
+   * duplicate financial logic" — one place decides when a reason is
+   * mandatory). */
   reason?: string;
   reversalOfEntryId?: string;
   sourceEntryId?: string;
+  /** Provenance (FR-46) — the action that produced this entry, e.g.
+   * `sourceType: 'INVOICE'`, `sourceId: invoice.id`. Every accrual
+   * posting sets both; older callers that predate the columns leave them
+   * undefined and store NULL, exactly as they already did. */
+  sourceType?: string;
+  sourceId?: string;
+  /** Marks this as an ADJUSTING entry (AC-186, TR-ADJ-02) — a prepaid
+   * release, deferred-revenue recognition, or an accrual. Set by the
+   * Adjustment Engine; this gateway itself has no opinion about which
+   * entries are adjusting, exactly as it has none about which entry types
+   * require a `reason`. Trigger 10 is the consumer: the flag is what lets
+   * an adjusting entry land in a CLOSING period. */
+  isAdjusting?: boolean;
+  /** Marks this as one of the four CLOSING entries (AC-184, FR-142) — the
+   * steps that zero the temporary accounts into equity through Income
+   * Summary. Set by the Close Engine, and by nothing else; this gateway
+   * has no opinion about which entries are closing, exactly as it has none
+   * about `isAdjusting`. Trigger 10 is the consumer: the flag is what lets
+   * a closing entry land in a CLOSING period, where ordinary business
+   * postings are already shut out. */
+  isClosing?: boolean;
   lines: JournalLineInput[];
 }
 
@@ -39,6 +62,19 @@ export interface ReverseJournalEntryInput {
   createdByFounderId: string;
   reason?: string;
   entryDate?: Date;
+  /** Provenance for the reversal itself (FR-46, TR-TXN-04). Period Close's
+   * `reopenPeriod` is the first caller: reversing a close means posting
+   * several reversals that must be recognisable afterwards as ONE linked
+   * set belonging to one close run (TR-CLO-02), which a shared
+   * sourceType/sourceId gives and a per-entry `reason` string does not.
+   *
+   * `isAdjusting`/`isClosing` are deliberately NOT settable here — a
+   * reversal INHERITS them from the entry it reverses (see
+   * `reverseWithinTransaction`), because the reversal of a closing entry
+   * is itself a closing entry and no caller should be able to say
+   * otherwise. */
+  sourceType?: string;
+  sourceId?: string;
 }
 
 export interface ReversalResult {

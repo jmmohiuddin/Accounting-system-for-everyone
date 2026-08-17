@@ -27,6 +27,22 @@ function isDebitNormal(accountType: string): boolean {
 }
 
 /**
+ * The one place the point-in-time filter is expressed (TR §5.2). Declared
+ * once so every balance method restricts by the SAME rule — an `asOf` that
+ * meant `<=` in one method and `<` in another would produce reports that
+ * disagree with each other by one day's postings, which is exactly the kind
+ * of discrepancy nobody finds until an accountant does.
+ *
+ * Filters `entryDate`, the business-effective date, never `serverCreatedAt`:
+ * a June report must include a June entry recorded in July, and must exclude
+ * a July entry recorded in June. Inclusive of the date itself — "as of 30
+ * June" means the position at the END of 30 June.
+ */
+function asOfFilter(asOf?: Date): { journalEntry?: { entryDate: { lte: Date } } } {
+  return asOf ? { journalEntry: { entryDate: { lte: asOf } } } : {};
+}
+
+/**
  * Single production source for every balance (Architecture §31: no stored
  * balance column anywhere — every balance is always SUM(debit)-SUM(credit),
  * or the equity-side inverse, computed live from journal_lines). Every
@@ -53,24 +69,27 @@ export class BalanceEngineImpl implements BalanceEngine {
     private readonly journalLines: JournalLineRepository = journalLineRepository,
   ) {}
 
-  async getMoneyAccountBalance(moneyAccountId: string): Promise<Prisma.Decimal> {
-    const { debit, credit } = await this.journalLines.aggregateDebitCredit({ moneyAccountId });
+  async getMoneyAccountBalance(moneyAccountId: string, asOf?: Date): Promise<Prisma.Decimal> {
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({
+      moneyAccountId,
+      ...asOfFilter(asOf),
+    });
     // Asset normal balance: debit increases, credit decreases.
     return debit.minus(credit);
   }
 
+  /** Retained as a named method because the Bank Reconciliation Engine reads
+   * far better calling it than passing a second positional argument, and
+   * because it already had callers. It is not a second implementation —
+   * it delegates. */
   async getMoneyAccountBalanceAsOf(
     moneyAccountId: string,
     asOfDate: Date,
   ): Promise<Prisma.Decimal> {
-    const { debit, credit } = await this.journalLines.aggregateDebitCredit({
-      moneyAccountId,
-      journalEntry: { entryDate: { lte: asOfDate } },
-    });
-    return debit.minus(credit);
+    return this.getMoneyAccountBalance(moneyAccountId, asOfDate);
   }
 
-  async getAllMoneyAccountBalances(): Promise<MoneyAccountBalance[]> {
+  async getAllMoneyAccountBalances(asOf?: Date): Promise<MoneyAccountBalance[]> {
     const moneyAccounts = await this.moneyAccounts.findMany();
     // Performance review (2026-07-16): N+1 by nature (one balance query per
     // account), but each result maps to its account by explicit key
@@ -89,14 +108,14 @@ export class BalanceEngineImpl implements BalanceEngine {
         moneyAccountId: account.id,
         name: account.name,
         type: account.type,
-        balance: await this.getMoneyAccountBalance(account.id),
+        balance: await this.getMoneyAccountBalance(account.id, asOf),
       })),
     );
     return balances;
   }
 
-  async getTotalLiquidBalance(): Promise<Prisma.Decimal> {
-    const balances = await this.getAllMoneyAccountBalances();
+  async getTotalLiquidBalance(asOf?: Date): Promise<Prisma.Decimal> {
+    const balances = await this.getAllMoneyAccountBalances(asOf);
     return balances.reduce((sum, b) => sum.plus(b.balance), new Prisma.Decimal(0));
   }
 
@@ -105,9 +124,12 @@ export class BalanceEngineImpl implements BalanceEngine {
    * whichever that is for its type. Debit-normal (ASSET, EXPENSE): debit -
    * credit. Credit-normal (LIABILITY, EQUITY, REVENUE, OTHER): credit -
    * debit. */
-  async getAccountBalance(accountId: string): Promise<Prisma.Decimal> {
+  async getAccountBalance(accountId: string, asOf?: Date): Promise<Prisma.Decimal> {
     const account = await this.accounts.getByIdOrThrow(accountId);
-    const { debit, credit } = await this.journalLines.aggregateDebitCredit({ accountId });
+    const { debit, credit } = await this.journalLines.aggregateDebitCredit({
+      accountId,
+      ...asOfFilter(asOf),
+    });
     return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
   }
 
@@ -124,7 +146,7 @@ export class BalanceEngineImpl implements BalanceEngine {
     return isDebitNormal(account.type) ? debit.minus(credit) : credit.minus(debit);
   }
 
-  async getFounderEquity(founderId: string): Promise<FounderEquityBalance> {
+  async getFounderEquity(founderId: string, asOf?: Date): Promise<FounderEquityBalance> {
     const founder = await this.founders.findById(founderId);
     if (!founder) {
       throw new NotFoundError(`Founder ${founderId} does not exist`);
@@ -142,8 +164,8 @@ export class BalanceEngineImpl implements BalanceEngine {
       );
     }
 
-    const capitalBalance = await this.getAccountBalance(capitalAccount.id);
-    const profitShareBalance = await this.getAccountBalance(profitShareAccount.id);
+    const capitalBalance = await this.getAccountBalance(capitalAccount.id, asOf);
+    const profitShareBalance = await this.getAccountBalance(profitShareAccount.id, asOf);
 
     return {
       founderId,
@@ -154,18 +176,20 @@ export class BalanceEngineImpl implements BalanceEngine {
     };
   }
 
-  async getAllFounderEquity(): Promise<FounderEquityBalance[]> {
+  async getAllFounderEquity(asOf?: Date): Promise<FounderEquityBalance[]> {
     const founders = await this.founders.findAll();
     // Same reasoning as getAllMoneyAccountBalances above — safe to run
     // concurrently (exactly 2 founders, ever, per SEC-01, so this is
     // negligible either way, but the pattern should stay consistent).
-    const results = await Promise.all(founders.map((founder) => this.getFounderEquity(founder.id)));
+    const results = await Promise.all(
+      founders.map((founder) => this.getFounderEquity(founder.id, asOf)),
+    );
     return results;
   }
 
-  async getTrialBalanceTotals(): Promise<TrialBalanceTotals> {
+  async getTrialBalanceTotals(asOf?: Date): Promise<TrialBalanceTotals> {
     const { debit: totalDebit, credit: totalCredit } = await this.journalLines.aggregateDebitCredit(
-      {},
+      asOfFilter(asOf),
     );
     return { totalDebit, totalCredit, balanced: totalDebit.equals(totalCredit) };
   }

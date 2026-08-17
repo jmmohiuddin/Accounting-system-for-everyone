@@ -4,6 +4,7 @@ import {
   withRollback,
   checkDeferredConstraintsNow,
   getSeededFounders,
+  getSeededAccount,
   createTestMoneyAccount,
   insertJournalEntry,
   insertJournalLine,
@@ -20,8 +21,8 @@ const dbAvailable = await isLiveDatabaseAvailable();
 function buildEquity(repos: ReturnType<typeof txRepositories>): EquityEngineImpl {
   return new EquityEngineImpl(
     repos.accounts,
+    repos.accountResolver,
     repos.moneyAccounts,
-    repos.founders,
     new JournalPostingServiceImpl(repos.unitOfWork),
   );
 }
@@ -33,6 +34,41 @@ function buildBalances(repos: ReturnType<typeof txRepositories>): BalanceEngineI
     repos.founders,
     repos.journalLines,
   );
+}
+
+/**
+ * Seeds an owner's Profit Share (drawings) balance directly, the way the
+ * September close fixture does.
+ *
+ * This is the only remaining way a Profit Share account acquires a positive
+ * balance now that the 50/50 sweep is retired: a deliberate equity movement
+ * posted by a human, not an automatic per-founder allocation. Trigger 3's
+ * WD-02 floor still refuses a PROFIT_WITHDRAWAL that would take the account
+ * below zero, so a withdrawal test has to establish the balance first.
+ */
+async function seedProfitShare(
+  tx: Parameters<typeof insertJournalEntry>[0],
+  founderId: string,
+  profitShareAccountId: string,
+  amount: string,
+): Promise<void> {
+  const retainedEarnings = await getSeededAccount(tx, '3300');
+  const entry = await insertJournalEntry(tx, {
+    entryType: 'FORMAL_EQUITY_ADJUSTMENT',
+    createdByFounderId: founderId,
+    reason: 'Test setup: allocate earnings to an owner',
+  });
+  await insertJournalLine(tx, {
+    journalEntryId: entry.id,
+    accountId: retainedEarnings.id,
+    debit: amount,
+  });
+  await insertJournalLine(tx, {
+    journalEntryId: entry.id,
+    accountId: profitShareAccountId,
+    credit: amount,
+    founderId,
+  });
 }
 
 describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
@@ -76,14 +112,15 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
 
   it('reproduces the Architecture §10.1 worked example: Capital 500,000 with Profit Share -600,000 caps Available Capital Return at 0', async () => {
     await withRollback(async (tx) => {
-      const { maruf, mohiuddin } = await getSeededFounders(tx);
+      const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
       const equity = buildEquity(txRepositories(tx));
 
-      // Set up Maruf's exact worked-example position: Capital 500,000,
-      // Profit Share -600,000 -- via low-level inserts (test-only setup,
-      // an asymmetric loss allocation the real Equity Engine's symmetric
-      // 50/50 method would never itself produce for one founder alone).
+      // Maruf's exact worked-example position: Capital 500,000, Profit
+      // Share -600,000. The negative Profit Share is set up by low-level
+      // insert (test-only setup) because no service method drives an
+      // owner's share negative — the 50/50 loss allocation that once did is
+      // retired, and Trigger 3 refuses to let a withdrawal do it.
       await equity.contributeCapital({
         founderId: maruf.id,
         amount: '500000.00',
@@ -92,16 +129,14 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
       });
       await checkDeferredConstraintsNow(tx);
 
-      const plSummary = await tx.account.findUniqueOrThrow({ where: { code: '3900' } });
+      const retainedEarnings = await getSeededAccount(tx, '3300');
       const marufProfitShare = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'PROFIT_SHARE' },
       });
-      const mohiuddinProfitShare = await tx.account.findFirstOrThrow({
-        where: { founderId: mohiuddin.id, equitySubtype: 'PROFIT_SHARE' },
-      });
       const lossEntry = await insertJournalEntry(tx, {
-        entryType: 'LOSS_ALLOCATION',
+        entryType: 'FORMAL_EQUITY_ADJUSTMENT',
         createdByFounderId: maruf.id,
+        reason: 'Test setup: accumulated losses charged to an owner',
       });
       await insertJournalLine(tx, {
         journalEntryId: lossEntry.id,
@@ -111,14 +146,8 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
       });
       await insertJournalLine(tx, {
         journalEntryId: lossEntry.id,
-        accountId: mohiuddinProfitShare.id,
-        debit: '600000.00',
-        founderId: mohiuddin.id,
-      });
-      await insertJournalLine(tx, {
-        journalEntryId: lossEntry.id,
-        accountId: plSummary.id,
-        credit: '1200000.00',
+        accountId: retainedEarnings.id,
+        credit: '600000.00',
       });
       await checkDeferredConstraintsNow(tx);
 
@@ -142,7 +171,7 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
       const equity = buildEquity(repos);
       const balances = buildBalances(repos);
 
-      // Fund the bank and give Maruf a Profit Share balance to withdraw from.
+      // Fund the bank, then give Maruf a Profit Share balance to draw on.
       await equity.contributeCapital({
         founderId: maruf.id,
         amount: '200000.00',
@@ -150,13 +179,11 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
         createdByFounderId: maruf.id,
       });
       await checkDeferredConstraintsNow(tx);
-      await equity.allocateProfitOrLoss({
-        netAmount: '800000.00',
-        sourceEntryId: (
-          await insertJournalEntry(tx, { entryType: 'REVENUE', createdByFounderId: maruf.id })
-        ).id,
-        createdByFounderId: maruf.id,
+
+      const marufProfitShare = await tx.account.findFirstOrThrow({
+        where: { founderId: maruf.id, equitySubtype: 'PROFIT_SHARE' },
       });
+      await seedProfitShare(tx, maruf.id, marufProfitShare.id, '400000.00');
       await checkDeferredConstraintsNow(tx);
 
       await equity.withdrawProfit({
@@ -169,33 +196,27 @@ describe.skipIf(!dbAvailable)('EquityEngineImpl (live database)', () => {
 
       const founderEquity = await balances.getFounderEquity(maruf.id);
       expect(founderEquity.profitShareBalance.toFixed(2)).toBe('300000.00'); // 400,000 - 100,000
+      // Capital is untouched by a profit withdrawal.
+      expect(founderEquity.capitalBalance.toFixed(2)).toBe('200000.00');
     });
   });
+});
 
-  it('allocateProfitOrLoss reproduces Architecture §7.1 Example C exactly: 1,000,000 revenue / 200,000 expense -> 400,000/400,000', async () => {
-    await withRollback(async (tx) => {
-      const { maruf, mohiuddin } = await getSeededFounders(tx);
-      const repos = txRepositories(tx);
-      const equity = buildEquity(repos);
-      const balances = buildBalances(repos);
-
-      const sourceEntry = await insertJournalEntry(tx, {
-        entryType: 'REVENUE',
-        createdByFounderId: maruf.id,
-      });
-
-      await equity.allocateProfitOrLoss({
-        netAmount: '800000.00', // 1,000,000 - 200,000
-        sourceEntryId: sourceEntry.id,
-        createdByFounderId: maruf.id,
-      });
-      await checkDeferredConstraintsNow(tx);
-
-      const marufEquity = await balances.getFounderEquity(maruf.id);
-      const mohiuddinEquity = await balances.getFounderEquity(mohiuddin.id);
-      expect(marufEquity.profitShareBalance.toFixed(2)).toBe('400000.00');
-      expect(mohiuddinEquity.profitShareBalance.toFixed(2)).toBe('400000.00');
-      expect(marufEquity.capitalBalance.toFixed(2)).toBe('0.00'); // neither Capital Balance moves
-    });
+/**
+ * Not gated on a live database: the point is the SHAPE of the service, and
+ * the shape is what stops profit reaching equity twice. Equity Engine moves
+ * money in and out of a named owner's equity on request; it computes nobody's
+ * share of a period's profit. That job belongs to Close Service alone
+ * (FR-142) — see single-path-to-equity.test.ts for the posting proof.
+ */
+describe('EquityEngineImpl surface', () => {
+  it('exposes no profit-allocation method — profit reaches equity only through the close', () => {
+    expect(Object.getOwnPropertyNames(EquityEngineImpl.prototype).sort()).toEqual([
+      'constructor',
+      'contributeCapital',
+      'resolveMoneyAndEquity',
+      'returnCapital',
+      'withdrawProfit',
+    ]);
   });
 });

@@ -3,8 +3,6 @@ import { generateId } from '../../lib/id.js';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
 import { createEvent } from '../../events/event-factory.js';
-import { accountRepository } from '../../repositories/account-repository/account.repository.js';
-import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { officeExpenseRepository } from '../../repositories/office-expense-repository/office-expense.repository.js';
@@ -16,6 +14,8 @@ import {
   rethrowKnownOrMapDatabaseError,
 } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
 import type {
   CreateOfficeExpenseInput,
@@ -23,16 +23,10 @@ import type {
   OfficeExpenseService,
 } from './types.js';
 
-/** Every Office Expense posts here, regardless of its free-text category —
- * the same "one fixed account" precedent Subscriptions already established
- * with 6200 Tooling & Subscriptions (founder decision 2026-08-09; see
- * schema.prisma's OfficeExpense comment and seed.ts). */
-const OFFICE_EXPENSES_ACCOUNT_CODE = '6900';
-
 export class OfficeExpenseServiceImpl implements OfficeExpenseService {
   constructor(
     private readonly officeExpenses: OfficeExpenseRepository = officeExpenseRepository,
-    private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly officeExpenseUow: OfficeExpenseUnitOfWork = officeExpenseUnitOfWork,
@@ -53,10 +47,16 @@ export class OfficeExpenseServiceImpl implements OfficeExpenseService {
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId,
     );
-    const expenseAccount = await this.accounts.getByCodeOrThrow(OFFICE_EXPENSES_ACCOUNT_CODE);
+    // Every Office Expense posts to the one OFFICE_EXPENSE account,
+    // regardless of its free-text category — the same "one fixed account"
+    // precedent Subscriptions already established with Tooling &
+    // Subscriptions (founder decision 2026-08-09; see schema.prisma's
+    // OfficeExpense comment and seed.ts). Asked for by role, never by code,
+    // so renumbering or renaming that account leaves this untouched (R-11).
+    const expenseAccount = await this.resolver.resolve('OFFICE_EXPENSE');
     const date = input.date ?? new Date();
 
     let postedReferenceNumber = '';

@@ -1,126 +1,219 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type AccountRole } from '@prisma/client';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
 import { createEvent } from '../../events/event-factory.js';
 import { accountRepository } from '../../repositories/account-repository/account.repository.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { founderRepository } from '../../repositories/founder-repository/founder.repository.js';
 import type { FounderRepository } from '../../repositories/founder-repository/types.js';
 import { reportRepository } from '../../repositories/report-repository/report.repository.js';
 import type { ReportRepository } from '../../repositories/report-repository/types.js';
+import { journalLineRepository } from '../../repositories/journal-line-repository/journal-line.repository.js';
+import type { JournalLineRepository } from '../../repositories/journal-line-repository/types.js';
 import { balanceEngine } from '../balance-engine/balance-engine.service.js';
 import type { BalanceEngine } from '../balance-engine/types.js';
+import { buildBalanceSheet } from './balance-sheet.js';
+import { buildBasisComparison } from './basis/basis-comparison.js';
+import { cashBasisRepository as defaultCashBasisRepository } from './basis/cash-basis-reader.js';
+import type { CashBasisRepository } from './basis/types.js';
+import { buildFinancialStatements } from './financial-statements.js';
+import { buildIncomeStatement } from './income-statement.js';
+import { buildStatementOfRetainedEarnings } from './retained-earnings.js';
+import type { StatementDataDeps } from './statement-data.js';
+import { refuseCashBasis } from './statement-support.js';
+import { loanRegisterSplitProvider } from './loan-split-provider.js';
+import { buildTrialBalance } from './trial-balance.js';
 import type {
+  BalanceSheetInput,
+  BalanceSheetReport,
+  BasisComparisonReport,
+  FinancialStatementsInput,
+  FinancialStatementsReport,
   FounderEquityStatement,
   FounderEquityStatementLine,
+  IncomeStatementReport,
+  LoanSplitProvider,
+  PeriodStatementInput,
   ProfitAndLossLine,
   ProfitAndLossReport,
   ReportService,
-  TrialBalanceLine,
+  StatementOfRetainedEarningsReport,
+  TrialBalanceOptions,
   TrialBalanceReport,
   VatSummaryReport,
 } from './types.js';
 
 /** The Profit/Loss Allocation sweep's own clearing leg (Architecture §7.3)
  * — never a real Revenue/Expense/Other figure. Founder decision
- * (2026-07-27): the P&L Report must never include this account, under
- * any section, regardless of its balance. */
-const PL_CLEARING_ACCOUNT_CODE = '3900';
-
-/** Same fixed, seed-guaranteed account Client Due posts a Receipt's VAT
- * portion to (`client-due.service.ts`'s own local constant of the same
- * value) — duplicated here rather than imported, matching this
- * codebase's existing pattern of small per-module account-code constants
- * (e.g. `PL_CLEARING_ACCOUNT_CODE` above, Office Expense's own `6900`). */
-const VAT_PAYABLE_ACCOUNT_CODE = '2300';
+ * (2026-07-27): the P&L Report must never include this account, under any
+ * section, regardless of its balance.
+ *
+ * This was the account CODE `'3900'` until rule R-11 / TR-COA-01 removed
+ * every code literal from the services. Note it is expressed as a ROLE
+ * COMPARISON on rows already fetched, not as a `resolve()` call: the P&L
+ * needs to OMIT this account, and resolving it would mean the whole report
+ * failing whenever the role happened to be unbound — failing to produce a
+ * Profit & Loss because of an account it is trying to leave out. Comparing
+ * the property that is already on the row cannot fail, and an unbound role
+ * simply means there is nothing to exclude, which is exactly right. */
+const PL_CLEARING_ROLE: AccountRole = 'INCOME_SUMMARY';
 
 export class ReportServiceImpl implements ReportService {
   constructor(
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly founders: FounderRepository = founderRepository,
     private readonly reports: ReportRepository = reportRepository,
     private readonly balances: BalanceEngine = balanceEngine,
     private readonly events: EventPublisher = eventBus,
+    private readonly journalLines: JournalLineRepository = journalLineRepository,
+    /**
+     * FR-151's loan current-vs-long-term split, injected as the narrowest
+     * interface the Balance Sheet can be built against (`LoanSplitProvider`).
+     *
+     * Now wired to the real Loan Register (`LoanRegisterSplitProvider`),
+     * which sums each open loan's schedule at the reporting date. The
+     * register supplies only the SPLIT; the loan TOTAL still comes from the
+     * ledger, so a register bug can misclassify but can never invent money.
+     *
+     * `unavailableLoanSplitProvider` (in statement-support.ts) remains the
+     * fallback contract and is
+     * still what a test injects to exercise the unavailable path. It answers
+     * "I cannot tell you" every time, and the Balance Sheet then presents
+     * the whole loan balance as long-term AND says so on the statement. It
+     * is deliberately not a provider returning a zero current portion, which
+     * would be indistinguishable from a loan with nothing due within twelve
+     * months — presenting an unsplit loan as if it had been split is the
+     * exact misstatement FR-151 exists to prevent.
+     */
+    private readonly loanSplit: LoanSplitProvider = loanRegisterSplitProvider,
+    /**
+     * FR-155/FR-156's cash-basis lens, injected as its own narrow interface
+     * for the same reason `LoanSplitProvider` is: the Income Statement
+     * depends on the one question it asks — "what settled in this period,
+     * and against which accounts" — not on a repository that could answer
+     * many.
+     *
+     * A test scoping this service to a transaction must scope this too, or
+     * the cash column would read committed data while the accrual column
+     * read the transaction's.
+     */
+    private readonly cashBasis: CashBasisRepository = defaultCashBasisRepository,
   ) {}
 
-  async getTrialBalance(): Promise<TrialBalanceReport> {
-    const accounts = await this.accounts.findMany();
-
-    // Performance review (2026-07-16): was a sequential await-per-account
-    // loop (N+1). Fetch every balance concurrently first — Promise.all
-    // preserves input order in its results array regardless of resolution
-    // order, so `balances[i]` still lines up with `accounts[i]` — then do
-    // the classification pass (synchronous, no I/O) separately below,
-    // keeping the trial balance's line order stable (by account code, per
-    // the `accounts` query's own ordering).
-    const balances = await Promise.all(
-      accounts.map((account) => this.balances.getAccountBalance(account.id)),
-    );
-
-    const lines: TrialBalanceLine[] = [];
-    let totalDebit = new Prisma.Decimal(0);
-    let totalCredit = new Prisma.Decimal(0);
-
-    for (const [index, account] of accounts.entries()) {
-      // getAccountBalance returns each account's balance in its OWN
-      // normal-balance direction (positive when in its expected position,
-      // regardless of type). A debit-normal account (ASSET, EXPENSE) sits
-      // in the Debit column while positive; a credit-normal account
-      // (LIABILITY, EQUITY, REVENUE, OTHER) sits in the Credit column while
-      // positive. Either sitting in the opposite column while negative is
-      // an abnormal-but-valid position (e.g. an overdrawn contra-account),
-      // still handled correctly here.
-      const balance = balances[index]!;
-      if (balance.isZero()) {
-        continue;
-      }
-
-      const debitNormal = account.type === 'ASSET' || account.type === 'EXPENSE';
-      const isDebitSide = debitNormal ? balance.isPositive() : balance.isNegative();
-
-      if (isDebitSide) {
-        const debitAmount = balance.abs();
-        lines.push({
-          accountCode: account.code,
-          accountName: account.name,
-          type: account.type,
-          debitBalance: debitAmount,
-          creditBalance: new Prisma.Decimal(0),
-        });
-        totalDebit = totalDebit.plus(debitAmount);
-      } else {
-        const creditAmount = balance.abs();
-        lines.push({
-          accountCode: account.code,
-          accountName: account.name,
-          type: account.type,
-          debitBalance: new Prisma.Decimal(0),
-          creditBalance: creditAmount,
-        });
-        totalCredit = totalCredit.plus(creditAmount);
-      }
-    }
-
-    this.events.publish(createEvent('report.generated', { reportType: 'trial-balance' }));
+  /** The dependency bundle the statement builders read through. Assembled
+   * from the same injected repositories every other method here uses, so a
+   * test that scopes this service to a transaction scopes the statements
+   * with it. */
+  private get statementDeps(): StatementDataDeps {
     return {
-      asOf: new Date(),
-      lines,
-      totalDebit,
-      totalCredit,
-      balanced: totalDebit.equals(totalCredit),
+      accounts: this.accounts,
+      founders: this.founders,
+      balances: this.balances,
+      journalLines: this.journalLines,
     };
+  }
+
+  async getTrialBalance(options?: TrialBalanceOptions): Promise<TrialBalanceReport> {
+    const report = await buildTrialBalance(this.statementDeps, options, new Date());
+    this.events.publish(createEvent('report.generated', { reportType: 'trial-balance' }));
+    return report;
+  }
+
+  async getBalanceSheet(input: BalanceSheetInput): Promise<BalanceSheetReport> {
+    const report = await buildBalanceSheet(this.statementDeps, this.loanSplit, input, new Date());
+    this.events.publish(createEvent('report.generated', { reportType: 'balance-sheet' }));
+    return report;
+  }
+
+  async getIncomeStatement(input: PeriodStatementInput): Promise<IncomeStatementReport> {
+    const report = await buildIncomeStatement(
+      this.statementDeps,
+      input,
+      new Date(),
+      this.cashBasis,
+    );
+    this.events.publish(createEvent('report.generated', { reportType: 'income-statement' }));
+    return report;
+  }
+
+  /**
+   * FR-156 — the same period on both bases, with the differences itemized.
+   *
+   * Published as `basis-comparison` rather than as `income-statement`: it is
+   * a distinct report a founder chose to run, and an audit trail that
+   * recorded it as an ordinary Income Statement would lose the fact that
+   * somebody went looking for the difference.
+   */
+  async getBasisComparison(input: PeriodStatementInput): Promise<BasisComparisonReport> {
+    const report = await buildBasisComparison(
+      this.statementDeps,
+      this.cashBasis,
+      input,
+      new Date(),
+    );
+    this.events.publish(createEvent('report.generated', { reportType: 'basis-comparison' }));
+    return report;
+  }
+
+  async getStatementOfRetainedEarnings(
+    input: PeriodStatementInput,
+  ): Promise<StatementOfRetainedEarningsReport> {
+    // Refused HERE and not only in the builder, because the builder runs
+    // second: this method produces an Income Statement first (the bridge
+    // consumes its net income), and a CASH request would otherwise surface
+    // as the Income Statement's own error about a missing reader — a true
+    // sentence about the wrong report. The builder keeps its guard as
+    // defence in depth for any other caller.
+    if (input.basis === 'CASH') refuseCashBasis('Statement of Retained Earnings');
+
+    const generatedAt = new Date();
+    // Net income comes from the Income Statement object itself, never from
+    // a second derivation — see retained-earnings.ts on why the bridge
+    // would otherwise be able to break silently.
+    const incomeStatement = await buildIncomeStatement(this.statementDeps, input, generatedAt);
+    const report = await buildStatementOfRetainedEarnings(
+      this.statementDeps,
+      input,
+      incomeStatement,
+      generatedAt,
+    );
+    this.events.publish(
+      createEvent('report.generated', { reportType: 'statement-of-retained-earnings' }),
+    );
+    return report;
+  }
+
+  async getFinancialStatements(
+    input: FinancialStatementsInput,
+  ): Promise<FinancialStatementsReport> {
+    const report = await buildFinancialStatements(
+      this.statementDeps,
+      this.loanSplit,
+      input,
+      new Date(),
+    );
+    this.events.publish(createEvent('report.generated', { reportType: 'financial-statements' }));
+    return report;
   }
 
   async getProfitAndLoss(startDate: Date, endDate: Date): Promise<ProfitAndLossReport> {
     if (startDate > endDate) {
-      throw new ValidationError('startDate must not be after endDate');
+      throw new ValidationError('The start date comes after the end date. Swap the two.');
     }
 
+    // The two temporary types, which is exactly the set the period close
+    // sweeps into equity and exactly the set `isReported` reports on the
+    // Income Statement. All three must name ONE set: a profit this report
+    // shows that the close does not move into retained earnings is a
+    // profit the owners never receive, and it compounds.
     const accounts = await this.accounts.findMany();
     const relevant = accounts.filter(
       (account) =>
-        (account.type === 'REVENUE' || account.type === 'EXPENSE' || account.type === 'OTHER') &&
-        account.code !== PL_CLEARING_ACCOUNT_CODE,
+        (account.type === 'REVENUE' || account.type === 'EXPENSE') &&
+        account.systemRole !== PL_CLEARING_ROLE,
     );
     const movements = await Promise.all(
       relevant.map((account) =>
@@ -142,23 +235,37 @@ export class ReportServiceImpl implements ReportService {
       if (movement.isZero()) continue;
       const line = { accountCode: account.code, accountName: account.name };
 
+      // Operating vs. non-operating is `incomeStatementClass`, not the
+      // account type — the same discriminator `buildIncomeStatement` uses,
+      // so the two reports cannot disagree about which section a gain or a
+      // financing cost belongs in.
+      //
+      // This replaces a sign test on the account's period movement, which
+      // was how the retired `OTHER` type had to be bucketed: with no class
+      // to consult, an account in a debit position for the period was
+      // reported as an Other Expense at its magnitude. Reading the class
+      // instead means an account stays in one section from period to
+      // period, and an unusual movement shows up as a negative figure in
+      // the section it belongs to rather than migrating to the other side
+      // of the statement — which is the honest presentation, and the one
+      // the Income Statement already gives. Net profit is arithmetically
+      // identical under both.
+      const nonOperating = account.incomeStatementClass === 'NON_OPERATING';
+
       if (account.type === 'REVENUE') {
-        revenueLines.push({ ...line, amount: movement });
-        totalRevenue = totalRevenue.plus(movement);
-      } else if (account.type === 'EXPENSE') {
+        if (nonOperating) {
+          otherIncomeLines.push({ ...line, amount: movement });
+          totalOtherIncome = totalOtherIncome.plus(movement);
+        } else {
+          revenueLines.push({ ...line, amount: movement });
+          totalRevenue = totalRevenue.plus(movement);
+        }
+      } else if (nonOperating) {
+        otherExpenseLines.push({ ...line, amount: movement });
+        totalOtherExpense = totalOtherExpense.plus(movement);
+      } else {
         expenseLines.push({ ...line, amount: movement });
         totalExpense = totalExpense.plus(movement);
-      } else if (movement.isPositive()) {
-        // OTHER, in its own normal (credit) position for this period —
-        // an ordinary gain/non-operating income.
-        otherIncomeLines.push({ ...line, amount: movement });
-        totalOtherIncome = totalOtherIncome.plus(movement);
-      } else {
-        // OTHER, in an abnormal (debit) position for this period —
-        // treated as an other-expense-shaped line, magnitude only.
-        const magnitude = movement.abs();
-        otherExpenseLines.push({ ...line, amount: magnitude });
-        totalOtherExpense = totalOtherExpense.plus(magnitude);
       }
     }
 
@@ -220,10 +327,14 @@ export class ReportServiceImpl implements ReportService {
 
   async getVatSummary(startDate: Date, endDate: Date): Promise<VatSummaryReport> {
     if (startDate > endDate) {
-      throw new ValidationError('startDate must not be after endDate');
+      throw new ValidationError('The start date comes after the end date. Swap the two.');
     }
 
-    const vatPayableAccount = await this.accounts.getByCodeOrThrow(VAT_PAYABLE_ACCOUNT_CODE);
+    // `TAX_PAYABLE` is the jurisdiction-neutral role (AC-039): the core
+    // never names a specific tax. It resolves to VAT Payable for this
+    // business; a different jurisdiction's tax module binds it elsewhere
+    // and this report needs no change.
+    const vatPayableAccount = await this.resolver.resolve('TAX_PAYABLE');
     const [vatCollected, vatPayableBalance] = await Promise.all([
       this.balances.getAccountMovementForPeriod(vatPayableAccount.id, startDate, endDate),
       this.balances.getAccountBalance(vatPayableAccount.id),

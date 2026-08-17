@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
 import type {
-  Account,
+  AccountRole,
   MoneyAccount,
   Policy,
   RecurringItem,
@@ -25,6 +25,9 @@ import type {
   JournalLineInput,
   JournalPostingService,
 } from '../../../src/services/journal-posting/types.js';
+import type { AccountResolver } from '../../../src/services/account-resolver/types.js';
+import { makeAccount } from '../../helpers/account-fixture.js';
+import { fakeAccountWrites } from '../../helpers/account-repository-fake.js';
 
 /**
  * Service-level orchestration rules NOT already covered by a live-database
@@ -121,38 +124,31 @@ function fakeEvents(): EventPublisher & { events: NfosEvent[] } {
   };
 }
 
-const TOOLING_ACCOUNT: Account = {
+// The category account keeps a code — a founder picks a subscription's
+// category by code. The two money GL accounts are found by role instead,
+// so their codes are deliberately not the seeded ones.
+const TOOLING_ACCOUNT = makeAccount({
   id: 'account-tooling',
   code: '6200',
   name: 'Tooling & Subscriptions',
   type: 'EXPENSE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
-const BANK_GL_ACCOUNT: Account = {
+const BANK_GL_ACCOUNT = makeAccount({
   id: 'account-bank-gl',
-  code: '1100',
+  code: '9501',
   name: 'Bank Account(s)',
   type: 'ASSET',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'BANK',
+});
 
-const WALLET_GL_ACCOUNT: Account = {
+const WALLET_GL_ACCOUNT = makeAccount({
   id: 'account-wallet-gl',
-  code: '1120',
+  code: '9502',
   name: 'Mobile Wallet (bKash/Nagad)',
   type: 'ASSET',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'MOBILE_WALLET',
+});
 
 const MONEY_ACCOUNT: MoneyAccount = {
   id: 'money-1',
@@ -174,6 +170,7 @@ describe('SubscriptionServiceImpl', () => {
   let subscriptions: FakeRecurringItemRepo;
   let renewals: FakeRenewalRepo;
   let accounts: AccountRepository;
+  let resolver: AccountResolver;
   let moneyAccounts: MoneyAccountRepository;
   let policies: PolicyRepository;
   let journalPosting: JournalPostingService;
@@ -191,12 +188,11 @@ describe('SubscriptionServiceImpl', () => {
       findMany: vi.fn(),
       findByCode: vi.fn(async (code: string) => (code === '6200' ? TOOLING_ACCOUNT : null)),
       findById: vi.fn(),
+      ...fakeAccountWrites(),
       findFirstByFounderAndSubtype: vi.fn(),
-      getByCodeOrThrow: vi.fn(async (code: string) => {
-        if (code === '1100') return BANK_GL_ACCOUNT;
-        if (code === '1120') return WALLET_GL_ACCOUNT;
-        throw new NotFoundError(`Account ${code} does not exist`);
-      }),
+      findBySystemRole: vi.fn(),
+      findAllWithSystemRole: vi.fn(),
+      getByCodeOrThrow: vi.fn(),
       getByIdOrThrow: vi.fn(),
       getFirstByFounderAndSubtypeOrThrow: vi.fn(),
     };
@@ -215,11 +211,31 @@ describe('SubscriptionServiceImpl', () => {
 
     policies = {
       findAll: vi.fn(),
+      // `PolicyRepository` gained a writer when FR-03/FR-04 landed. This
+      // suite never writes a policy — but the mock has to satisfy the whole
+      // interface, and it is stubbed rather than omitted so that a change
+      // making this service write one fails loudly here rather than
+      // succeeding quietly against a partial double.
+      upsert: vi.fn(),
       findByKey: vi.fn(async (key: string) =>
         key === 'subscription_reminder_window_days'
           ? ({ key, value: 14, updatedAt: new Date() } satisfies Policy)
           : null,
       ),
+    };
+
+    // BANK and MOBILE_WALLET both appear because this suite exercises the
+    // "renew against a different Money Location than the registered one"
+    // path, which crosses money types.
+    resolver = {
+      resolve: vi.fn(async (role: AccountRole) => {
+        if (role === 'BANK') return BANK_GL_ACCOUNT;
+        if (role === 'MOBILE_WALLET') return WALLET_GL_ACCOUNT;
+        throw new NotFoundError(`No account is bound to the role ${role}`);
+      }),
+      resolveForOwner: vi.fn(),
+      resolveMany: vi.fn(),
+      verifyRolesBound: vi.fn(),
     };
 
     journalPosting = {
@@ -237,6 +253,10 @@ describe('SubscriptionServiceImpl', () => {
           reason: input.reason ?? null,
           reversalOfEntryId: null,
           sourceEntryId: null,
+          sourceType: null,
+          sourceId: null,
+          isAdjusting: false,
+          isClosing: false,
           lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
         };
       }),
@@ -258,6 +278,7 @@ describe('SubscriptionServiceImpl', () => {
     service = new SubscriptionServiceImpl(
       subscriptions,
       accounts,
+      resolver,
       moneyAccounts,
       policies,
       journalPosting,

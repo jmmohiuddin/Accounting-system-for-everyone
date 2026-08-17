@@ -8,22 +8,34 @@ import type { AccountRepository } from '../../repositories/account-repository/ty
 import { vendorRepository } from '../../repositories/vendor-repository/vendor.repository.js';
 import type { VendorRepository } from '../../repositories/vendor-repository/types.js';
 import { billRepository } from '../../repositories/bill-repository/bill.repository.js';
-import type { BillRepository, BillWithPayments } from '../../repositories/bill-repository/types.js';
+import type {
+  BillRepository,
+  BillWithDetails,
+  BillWithPayments,
+} from '../../repositories/bill-repository/types.js';
+import { billUnitOfWork } from '../../repositories/bill-unit-of-work/bill-unit-of-work.js';
+import type { BillUnitOfWork } from '../../repositories/bill-unit-of-work/types.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { paymentUnitOfWork } from '../../repositories/payment-unit-of-work/payment-unit-of-work.js';
 import type { PaymentUnitOfWork } from '../../repositories/payment-unit-of-work/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
-import { buildAgingBuckets, computeBillDue, computeSubtotal } from './due-calculation.js';
+import { formatTaka } from '../shared/error-copy.js';
+import { buildBillRecordLines, buildPaymentSettlementLines } from './accrual-posting.js';
+import { buildAgingBuckets, computeSubtotal } from './due-calculation.js';
+import { computeBillSettlement } from './settlement.js';
 import type {
   BillDue,
   BillListFilter,
   BillWithDue,
   CreateBillInput,
   CreateVendorInput,
+  PaymentAllocationInput,
   RecordPaymentInput,
   UpdateVendorInput,
   VendorDue,
@@ -40,10 +52,17 @@ export class VendorDueServiceImpl implements VendorDueService {
     private readonly vendors: VendorRepository = vendorRepository,
     private readonly bills: BillRepository = billRepository,
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly paymentUow: PaymentUnitOfWork = paymentUnitOfWork,
     private readonly events: EventPublisher = eventBus,
+    /** Appended last, following the same convention Client Due uses, so no
+     * existing positional test constructor call needs to change: recording
+     * a bill became a composed atomic write (the row plus its journal
+     * entry) with the accrual conversion, and gets its own narrowly-scoped
+     * unit of work rather than widening the Payment one. */
+    private readonly billUow: BillUnitOfWork = billUnitOfWork,
   ) {}
 
   async createVendor(input: CreateVendorInput): Promise<Vendor> {
@@ -125,39 +144,87 @@ export class VendorDueServiceImpl implements VendorDueService {
 
     const subtotal = computeSubtotal(input.lines);
 
-    const bill = await this.bills.create({
-      id: generateId(),
-      vendorId: vendor.id,
-      categoryAccountId: categoryAccount.id,
-      createdByFounderId: input.createdByFounderId,
-      billDate,
-      dueDate: input.dueDate,
-      subtotal,
-      vendorReferenceNumber: input.vendorReferenceNumber,
-      lines: input.lines.map((line) => ({
-        id: generateId(),
-        description: line.description,
-        amount: line.amount,
-      })),
+    // By ROLE, never by code (R-11/TR-COA-01) — the expense category is
+    // founder-picked by code above, but Accounts Payable is what the
+    // ENGINE finds for itself.
+    const payableAccount = await this.resolver.resolve('ACCOUNTS_PAYABLE');
+
+    // Generated up front so the entry can carry `sourceId` (FR-46) even
+    // though it is posted BEFORE the bill row exists — the same order
+    // Payment already uses.
+    const billId = generateId();
+    let postedReferenceNumber = '';
+
+    const bill = await this.billUow.runSerializable(async (ctx) => {
+      const entry = await this.journalPosting.postWithinTransaction(ctx, {
+        entryType: 'EXPENSE',
+        entryDate: billDate,
+        createdByFounderId: input.createdByFounderId,
+        // The bill number cannot appear here: Trigger 9 assigns it when the
+        // row below is inserted, which is after this entry exists.
+        reason: `Bill recorded from ${vendor.name}`,
+        sourceType: 'BILL',
+        sourceId: billId,
+        lines: buildBillRecordLines(subtotal, categoryAccount.id, payableAccount.id),
+      });
+      postedReferenceNumber = entry.referenceNumber;
+
+      return ctx.billRepository.create({
+        id: billId,
+        vendorId: vendor.id,
+        categoryAccountId: categoryAccount.id,
+        createdByFounderId: input.createdByFounderId,
+        billDate,
+        dueDate: input.dueDate,
+        subtotal,
+        vendorReferenceNumber: input.vendorReferenceNumber,
+        journalEntryId: entry.id,
+        lines: input.lines.map((line) => ({
+          id: generateId(),
+          description: line.description,
+          amount: line.amount,
+        })),
+      });
     });
 
-    this.events.publish(
-      createEvent('bill.created', {
-        billId: bill.id,
-        billNumber: bill.billNumber,
-        vendorId: vendor.id,
-        createdByFounderId: input.createdByFounderId,
-      }),
-    );
+    this.publishBillRecorded(bill, postedReferenceNumber);
 
-    const due = computeBillDue(bill, bill.payments, new Date());
+    const due = computeBillSettlement(bill, new Date());
     return { ...due, lines: bill.lines, payments: bill.payments };
+  }
+
+  /** Best-effort, post-commit only. `journal.posted` is republished here
+   * because postWithinTransaction never publishes anything itself — without
+   * it, the Dashboard, Timeline and Audit Trail would never see the entry
+   * that recognizes the expense. Mirrors publishInvoiceIssued exactly. */
+  private publishBillRecorded(bill: BillWithDetails, referenceNumber: string): void {
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: bill.journalEntryId!,
+          referenceNumber,
+          entryType: 'EXPENSE',
+          createdByFounderId: bill.createdByFounderId,
+        }),
+      );
+      this.events.publish(
+        createEvent('bill.created', {
+          billId: bill.id,
+          billNumber: bill.billNumber,
+          vendorId: bill.vendorId,
+          createdByFounderId: bill.createdByFounderId,
+        }),
+      );
+    } catch {
+      // Deliberately swallowed — same reasoning as every other post-commit
+      // publisher in this codebase.
+    }
   }
 
   async listBills(filter: BillListFilter = {}): Promise<BillDue[]> {
     const rows = await this.bills.findMany(filter);
     const asOf = new Date();
-    return rows.map((row) => computeBillDue(row, row.payments, asOf));
+    return rows.map((row) => computeBillSettlement(row, asOf));
   }
 
   async getBill(id: string): Promise<BillWithDue> {
@@ -165,7 +232,7 @@ export class VendorDueServiceImpl implements VendorDueService {
     if (!bill) {
       throw new NotFoundError(`Bill ${id} does not exist`);
     }
-    const due = computeBillDue(bill, bill.payments, new Date());
+    const due = computeBillSettlement(bill, new Date());
     return { ...due, lines: bill.lines, payments: bill.payments };
   }
 
@@ -178,13 +245,19 @@ export class VendorDueServiceImpl implements VendorDueService {
     this.events.publish(createEvent('bill.archived', { billId: id }));
   }
 
+  /**
+   * PAYING A SUPPLIER — debit Accounts Payable, credit the money location.
+   *
+   * This method used to post the EXPENSE, and that was the cash-basis
+   * defect on the payables side: the cost had already been incurred when
+   * the bill arrived, so recognizing it again when the money left counted
+   * it twice. A vendor payment is not a new expense (AC-111) — it
+   * discharges a liability with cash, and the P&L does not move.
+   */
   async recordPayment(input: RecordPaymentInput): Promise<Payment> {
     const bill = await this.bills.findById(input.billId);
     if (!bill) {
       throw new NotFoundError(`Bill ${input.billId} does not exist`);
-    }
-    if (bill.archivedAt) {
-      throw new ValidationError('Cannot record a payment against an archived bill');
     }
 
     const paymentAmount = new Prisma.Decimal(input.amount);
@@ -192,48 +265,46 @@ export class VendorDueServiceImpl implements VendorDueService {
       throw new ValidationError('A payment amount must be greater than zero');
     }
 
-    const due = computeBillDue(bill, bill.payments, new Date());
-    if (paymentAmount.greaterThan(due.outstandingAmount)) {
-      throw new ValidationError(
-        `Payment amount (${paymentAmount.toFixed(2)}) exceeds the bill's outstanding balance ` +
-          `(${due.outstandingAmount.toFixed(2)})`,
-      );
-    }
+    await this.validatePaymentAllocations(bill, paymentAmount, input);
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId,
     );
+    const payableAccount = await this.resolver.resolve('ACCOUNTS_PAYABLE');
 
     const paidDate = input.paidDate ?? new Date();
+    const paymentId = generateId();
     let postedReferenceNumber = '';
 
     // Unlike a Receipt (always an inflow), this is an outflow — Trigger 3
     // (Two-Check Rule / BR-19) can genuinely reject this transaction if
     // moneyAccount doesn't currently hold enough. That rejection
     // propagates as a normal thrown error; there is nothing to catch or
-    // special-case here — the same behavior every other EXPENSE-shaped
-    // posting in this codebase already has.
+    // special-case here, and the accrual conversion does not change it:
+    // the money line is identical to the one the old posting produced.
     const payment = await this.paymentUow.runSerializable(async (ctx) => {
       const entry = await this.journalPosting.postWithinTransaction(ctx, {
-        entryType: 'EXPENSE',
+        // Not EXPENSE any more: no cost is recognized here. A liability is
+        // settled with cash, which is what TRANSFER says truthfully.
+        entryType: 'TRANSFER',
         entryDate: paidDate,
         createdByFounderId: input.createdByFounderId,
         reason: `Vendor payment: bill ${bill.billNumber}`,
-        lines: [
-          { accountId: bill.categoryAccountId, debit: paymentAmount },
-          {
-            accountId: moneyGLAccount.id,
-            credit: paymentAmount,
-            moneyAccountId: moneyAccount.id,
-          },
-        ],
+        sourceType: 'PAYMENT',
+        sourceId: paymentId,
+        lines: buildPaymentSettlementLines(
+          paymentAmount,
+          payableAccount.id,
+          moneyGLAccount.id,
+          moneyAccount.id,
+        ),
       });
       postedReferenceNumber = entry.referenceNumber;
 
-      return ctx.paymentRepository.create({
-        id: generateId(),
+      const created = await ctx.paymentRepository.create({
+        id: paymentId,
         billId: bill.id,
         amount: paymentAmount,
         moneyAccountId: moneyAccount.id,
@@ -241,10 +312,104 @@ export class VendorDueServiceImpl implements VendorDueService {
         journalEntryId: entry.id,
         createdByFounderId: input.createdByFounderId,
       });
+
+      // Written only when the caller actually spread this payment across
+      // bills — a single-bill payment gets no allocation rows, which keeps
+      // `Payment.billId` authoritative for it and means nothing
+      // pre-existing needs migrating.
+      for (const allocation of input.allocations ?? []) {
+        await ctx.paymentAllocationRepository.create({
+          id: generateId(),
+          paymentId,
+          billId: allocation.billId,
+          amountApplied: new Prisma.Decimal(allocation.amount),
+        });
+      }
+
+      return created;
     });
 
     this.publishPaymentRecorded(bill, payment, postedReferenceNumber);
     return payment;
+  }
+
+  /**
+   * Validates what this payment settles — the payables twin of Client
+   * Due's `validateReceiptAllocations`, with the same three invariants and
+   * the same reasons: a bill must have been RECORDED to the ledger (else
+   * debiting Accounts Payable would drive it negative), no allocation may
+   * exceed its bill's outstanding balance, and the set must sum to exactly
+   * the payment amount, since the entry debits Accounts Payable for the
+   * full amount paid.
+   */
+  private async validatePaymentAllocations(
+    anchor: BillWithDetails,
+    paymentAmount: Prisma.Decimal,
+    input: RecordPaymentInput,
+  ): Promise<void> {
+    const requested: PaymentAllocationInput[] =
+      input.allocations && input.allocations.length > 0
+        ? input.allocations
+        : [{ billId: anchor.id, amount: paymentAmount.toFixed(2) }];
+
+    const seen = new Set<string>();
+    let total = zero();
+    for (const allocation of requested) {
+      if (seen.has(allocation.billId)) {
+        throw new ValidationError(
+          `Bill ${allocation.billId} appears twice in this payment's allocations — combine them ` +
+            'into one line',
+        );
+      }
+      seen.add(allocation.billId);
+
+      const amount = new Prisma.Decimal(allocation.amount);
+      if (!amount.greaterThan(0)) {
+        throw new ValidationError('Every allocated amount must be greater than zero');
+      }
+      total = total.plus(amount);
+
+      const bill =
+        allocation.billId === anchor.id ? anchor : await this.bills.findById(allocation.billId);
+      if (!bill) {
+        throw new NotFoundError(`Bill ${allocation.billId} does not exist`);
+      }
+      if (bill.archivedAt) {
+        throw new ValidationError('Cannot record a payment against an archived bill');
+      }
+      if (!bill.journalEntryId) {
+        throw new ValidationError(
+          `Bill ${bill.billNumber} was never recorded in your books, so there is no amount owed ` +
+            'against it to settle. It dates from before this business started tracking what it ' +
+            'owes suppliers. Ask for it to be brought in before paying it off here.',
+        );
+      }
+
+      const due = computeBillSettlement(bill, new Date());
+      if (amount.greaterThan(due.outstandingAmount)) {
+        throw new ValidationError(
+          `You put ${formatTaka(amount.toFixed(2))} against bill ${bill.billNumber}, but only ` +
+            `${formatTaka(due.outstandingAmount.toFixed(2))} is still owed on it. Lower the ` +
+            'amount, or put the rest against another bill.',
+        );
+      }
+    }
+
+    if (total.greaterThan(paymentAmount)) {
+      throw new ValidationError(
+        `You have shared out ${formatTaka(total.toFixed(2))} across the bills, which is ` +
+          `${formatTaka(total.minus(paymentAmount).toFixed(2))} more than the ` +
+          `${formatTaka(paymentAmount.toFixed(2))} paid. Lower one of the amounts.`,
+      );
+    }
+    if (!total.equals(paymentAmount)) {
+      throw new ValidationError(
+        `You have shared out ${formatTaka(total.toFixed(2))} of a ` +
+          `${formatTaka(paymentAmount.toFixed(2))} payment — ` +
+          `${formatTaka(paymentAmount.minus(total).toFixed(2))} is still unassigned. Every taka ` +
+          'paid reduces what you owe a supplier, so all of it has to be put against a bill.',
+      );
+    }
   }
 
   /** Best-effort, post-commit only (same rule as JournalPostingService's
@@ -264,7 +429,9 @@ export class VendorDueServiceImpl implements VendorDueService {
         createEvent('journal.posted', {
           entryId: payment.journalEntryId,
           referenceNumber,
-          entryType: 'EXPENSE',
+          // TRANSFER, matching what was actually posted — see recordPayment
+          // for why a supplier payment is no longer an EXPENSE entry.
+          entryType: 'TRANSFER',
           createdByFounderId: payment.createdByFounderId,
         }),
       );
@@ -287,7 +454,7 @@ export class VendorDueServiceImpl implements VendorDueService {
   async getVendorDueReport(): Promise<VendorDueReport> {
     const [vendors, billRows] = await Promise.all([this.vendors.findMany(), this.bills.findMany()]);
     const asOf = new Date();
-    const allDues = billRows.map((row) => computeBillDue(row, row.payments, asOf));
+    const allDues = billRows.map((row) => computeBillSettlement(row, asOf));
 
     const vendorDues: VendorDue[] = vendors.map((vendor) => {
       const dues = allDues.filter((due) => due.bill.vendorId === vendor.id);

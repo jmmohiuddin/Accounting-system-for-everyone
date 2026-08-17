@@ -1,4 +1,4 @@
-import { Prisma, type Client, type Receipt } from '@prisma/client';
+import { Prisma, type Account, type Client, type CreditNote, type Receipt } from '@prisma/client';
 import { generateId } from '../../lib/id.js';
 import { NotFoundError, ValidationError } from '../../errors/AppError.js';
 import { eventBus, type EventPublisher } from '../../events/event-bus.js';
@@ -7,29 +7,50 @@ import { accountRepository } from '../../repositories/account-repository/account
 import type { AccountRepository } from '../../repositories/account-repository/types.js';
 import { clientRepository } from '../../repositories/client-repository/client.repository.js';
 import type { ClientRepository } from '../../repositories/client-repository/types.js';
+import { creditNoteUnitOfWork } from '../../repositories/credit-note-unit-of-work/credit-note-unit-of-work.js';
+import type { CreditNoteUnitOfWork } from '../../repositories/credit-note-unit-of-work/types.js';
 import { dealRepository } from '../../repositories/deal-repository/deal.repository.js';
 import type { DealRepository } from '../../repositories/deal-repository/types.js';
 import { invoiceRepository } from '../../repositories/invoice-repository/invoice.repository.js';
 import type {
   InvoiceRepository,
+  InvoiceWithDetails,
   InvoiceWithReceipts,
 } from '../../repositories/invoice-repository/types.js';
+import { invoiceUnitOfWork } from '../../repositories/invoice-unit-of-work/invoice-unit-of-work.js';
+import type { InvoiceUnitOfWork } from '../../repositories/invoice-unit-of-work/types.js';
 import { moneyAccountRepository } from '../../repositories/money-account-repository/money-account.repository.js';
 import type { MoneyAccountRepository } from '../../repositories/money-account-repository/types.js';
 import { receiptUnitOfWork } from '../../repositories/receipt-unit-of-work/receipt-unit-of-work.js';
 import type { ReceiptUnitOfWork } from '../../repositories/receipt-unit-of-work/types.js';
 import { journalPostingService } from '../journal-posting/journal-posting.service.js';
 import type { JournalPostingService } from '../journal-posting/types.js';
+import { accountResolver } from '../account-resolver/account-resolver.service.js';
+import type { AccountResolver } from '../account-resolver/types.js';
 import { resolveAccountByCode } from '../shared/resolve-account-by-code.js';
 import { resolveMoneyLocation } from '../shared/resolve-money-location.js';
+import { formatTaka } from '../shared/error-copy.js';
+// FR-210, PARTIALLY: the rate is no longer declared inside the calculation
+// module — it comes from deployment config. This import is precisely the
+// part FR-210 still wants gone, the core reaching OUT for a rate instead of
+// being handed one. The full fix (FR-211/FR-213) is the M22 tax module
+// handing `createInvoice` a tax AMOUNT; src/config/tax-policy.ts states
+// that remaining step exactly.
+import { salesTaxRate } from '../../config/tax-policy.js';
+import {
+  CREDIT_NOTE_ACCOUNT_ROLE,
+  CREDIT_NOTE_ENTRY_TYPE,
+  buildCreditNoteLines,
+  buildInvoiceIssueLines,
+  buildReceiptSettlementLines,
+} from './accrual-posting.js';
 import {
   buildAgingBuckets,
   computeDueDate,
-  computeInvoiceDue,
   computeSubtotal,
   computeVatAmount,
-  splitReceiptAmount,
 } from './due-calculation.js';
+import { computeInvoiceSettlement } from './settlement.js';
 import type {
   ClientActivityItem,
   ClientDue,
@@ -40,11 +61,11 @@ import type {
   InvoiceDue,
   InvoiceListFilter,
   InvoiceWithDue,
+  ReceiptAllocationInput,
+  RecordCreditNoteInput,
   RecordReceiptInput,
   UpdateClientInput,
 } from './types.js';
-
-const VAT_PAYABLE_ACCOUNT_CODE = '2300';
 
 function zero(): Prisma.Decimal {
   return new Prisma.Decimal(0);
@@ -55,6 +76,7 @@ export class ClientDueServiceImpl implements ClientDueService {
     private readonly clients: ClientRepository = clientRepository,
     private readonly invoices: InvoiceRepository = invoiceRepository,
     private readonly accounts: AccountRepository = accountRepository,
+    private readonly resolver: AccountResolver = accountResolver,
     private readonly moneyAccounts: MoneyAccountRepository = moneyAccountRepository,
     private readonly journalPosting: JournalPostingService = journalPostingService,
     private readonly receiptUow: ReceiptUnitOfWork = receiptUnitOfWork,
@@ -63,6 +85,13 @@ export class ClientDueServiceImpl implements ClientDueService {
      * constructor call needs to change to keep compiling — only tests
      * that actually exercise a Deal-dependent path need to pass a fake. */
     private readonly deals: DealRepository = dealRepository,
+    /** Both appended by the accrual conversion, following the same
+     * append-only convention: issuing an invoice and issuing a credit note
+     * are each a new composed atomic write (row + its journal entry), so
+     * each gets its own narrowly-scoped unit of work rather than widening
+     * the Receipt one. */
+    private readonly invoiceUow: InvoiceUnitOfWork = invoiceUnitOfWork,
+    private readonly creditNoteUow: CreditNoteUnitOfWork = creditNoteUnitOfWork,
   ) {}
 
   async createClient(input: CreateClientInput): Promise<Client> {
@@ -173,13 +202,19 @@ export class ClientDueServiceImpl implements ClientDueService {
           .toDecimalPlaces(2);
         if (!expected.equals(new Prisma.Decimal(line.amount))) {
           throw new ValidationError(
-            `Line amount (${line.amount}) does not equal quantity * unit price (${expected.toFixed(2)})`,
+            `This line says ${formatTaka(line.amount)}, but the quantity times the unit price ` +
+              `comes to ${formatTaka(expected.toFixed(2))}. Fix the amount or the figures ` +
+              'behind it.',
           );
         }
       }
     }
     if (input.vatExempt && !input.vatExemptReason?.trim()) {
-      throw new ValidationError('A VAT-exempt invoice needs a reason (BR-15)');
+      throw new ValidationError(
+        'Say why this invoice has no VAT on it. The reason is kept with the invoice so it can ' +
+          'be explained later.',
+        { rule: 'BR-15' },
+      );
     }
 
     const revenueAccount = await resolveAccountByCode(
@@ -188,49 +223,156 @@ export class ClientDueServiceImpl implements ClientDueService {
       'REVENUE',
     );
 
+    // Per-line revenue categories (Phase 3.4). Each DISTINCT code is
+    // resolved once, not once per line — an invoice with twenty lines
+    // against two categories makes two lookups. A line that names no code
+    // of its own falls back to the invoice's account, which is the V1
+    // shape and stays the default.
+    const perLineAccounts = await this.resolveLineRevenueAccounts(input);
+
     const issueDate = input.issueDate ?? new Date();
     const dueDate = computeDueDate(issueDate);
     const subtotal = computeSubtotal(input.lines);
-    const vatAmount = computeVatAmount(subtotal, input.vatExempt);
+    // THE M22 SEAM. When the tax module lands (FR-211/FR-213) it supplies a
+    // tax AMOUNT, and this single assignment becomes
+    // `const vatAmount = <the module's amount>`. Nothing downstream moves:
+    // buildInvoiceIssueLines takes the amount already, Invoice.vatAmount
+    // stores it already, and no posting rule changes. Keeping the whole
+    // rate-to-amount step on one right-hand side is what makes that a
+    // one-line displacement instead of a restructuring, and is the only
+    // reason the call is shaped this way.
+    //
+    // Same 5% and the same posted amounts as before this refactor — only the
+    // source of the number moved (proved in tax-rate-boundary.test.ts).
+    const vatAmount = computeVatAmount(subtotal, input.vatExempt, salesTaxRate());
 
-    const invoice = await this.invoices.create({
+    // Both by ROLE, never by code (R-11/TR-COA-01). TAX_PAYABLE is
+    // resolved only when there is actually VAT to split off, so a business
+    // that charges none never depends on that role being bound.
+    const receivableAccount = await this.resolver.resolve('ACCOUNTS_RECEIVABLE');
+    const taxPayableAccount = vatAmount.greaterThan(0)
+      ? await this.resolver.resolve('TAX_PAYABLE')
+      : null;
+
+    const lineData = input.lines.map((line) => ({
       id: generateId(),
-      clientId: client.id,
-      dealId: deal.id,
-      revenueAccountId: revenueAccount.id,
-      createdByFounderId: input.createdByFounderId,
-      issueDate,
-      dueDate,
-      subtotal,
-      vatExempt: input.vatExempt,
-      vatExemptReason: input.vatExempt ? input.vatExemptReason : null,
-      vatAmount,
-      lines: input.lines.map((line) => ({
-        id: generateId(),
-        description: line.description,
-        quantity: line.quantity || null,
-        unitPrice: line.unitPrice || null,
-        amount: line.amount,
-      })),
+      description: line.description,
+      quantity: line.quantity || null,
+      unitPrice: line.unitPrice || null,
+      amount: line.amount,
+      revenueAccountId: line.revenueAccountCode
+        ? perLineAccounts.get(line.revenueAccountCode)!.id
+        : null,
+    }));
+
+    // Generated up front so the entry can carry `sourceId` (FR-46) even
+    // though the entry is posted BEFORE the invoice row exists — the same
+    // order Receipt already uses, and the reason `journalEntryId` is
+    // written at creation rather than by a later update.
+    const invoiceId = generateId();
+    let postedReferenceNumber = '';
+
+    const invoice = await this.invoiceUow.runSerializable(async (ctx) => {
+      const entry = await this.journalPosting.postWithinTransaction(ctx, {
+        entryType: 'REVENUE',
+        entryDate: issueDate,
+        createdByFounderId: input.createdByFounderId,
+        // The invoice number cannot appear here: Trigger 8 assigns it when
+        // the row below is inserted, which is after this entry exists. The
+        // link runs the other way — sourceType/sourceId name the invoice,
+        // and Invoice.journalEntryId names this entry.
+        reason: `Invoice issued to ${client.name}`,
+        sourceType: 'INVOICE',
+        sourceId: invoiceId,
+        lines: buildInvoiceIssueLines(
+          lineData.map((line) => ({
+            amount: new Prisma.Decimal(line.amount),
+            revenueAccountId: line.revenueAccountId ?? revenueAccount.id,
+          })),
+          vatAmount,
+          {
+            receivableAccountId: receivableAccount.id,
+            taxPayableAccountId: taxPayableAccount?.id ?? null,
+          },
+        ),
+      });
+      postedReferenceNumber = entry.referenceNumber;
+
+      return ctx.invoiceRepository.create({
+        id: invoiceId,
+        clientId: client.id,
+        dealId: deal.id,
+        revenueAccountId: revenueAccount.id,
+        createdByFounderId: input.createdByFounderId,
+        issueDate,
+        dueDate,
+        subtotal,
+        vatExempt: input.vatExempt,
+        vatExemptReason: input.vatExempt ? input.vatExemptReason : null,
+        vatAmount,
+        journalEntryId: entry.id,
+        lines: lineData,
+      });
     });
 
-    this.events.publish(
-      createEvent('invoice.created', {
-        invoiceId: invoice.id,
-        invoiceNumber: invoice.invoiceNumber,
-        clientId: client.id,
-        createdByFounderId: input.createdByFounderId,
-      }),
-    );
+    this.publishInvoiceIssued(invoice, postedReferenceNumber);
 
-    const due = computeInvoiceDue(invoice, invoice.receipts, new Date());
+    const due = computeInvoiceSettlement(invoice, new Date());
     return { ...due, lines: invoice.lines, receipts: invoice.receipts };
+  }
+
+  /** Resolves each DISTINCT per-line revenue code once, and verifies each
+   * is really a REVENUE account (resolveAccountByCode's own check) — a
+   * founder picking a category by code is exactly the by-code lookup R-11
+   * permits, unlike the AR/VAT accounts the ENGINE finds for itself. */
+  private async resolveLineRevenueAccounts(
+    input: CreateInvoiceInput,
+  ): Promise<Map<string, Account>> {
+    const codes = [
+      ...new Set(
+        input.lines.flatMap((line) => (line.revenueAccountCode ? [line.revenueAccountCode] : [])),
+      ),
+    ];
+    const resolved = new Map<string, Account>();
+    for (const code of codes) {
+      resolved.set(code, await resolveAccountByCode(this.accounts, code, 'REVENUE'));
+    }
+    return resolved;
+  }
+
+  /** Best-effort, post-commit only — same rule as every other publisher in
+   * this codebase. `journal.posted` is republished here because
+   * postWithinTransaction never publishes anything itself, so without this
+   * the Dashboard, Timeline and Audit Trail would never see the single
+   * most important entry the system now posts. */
+  private publishInvoiceIssued(invoice: InvoiceWithDetails, referenceNumber: string): void {
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: invoice.journalEntryId!,
+          referenceNumber,
+          entryType: 'REVENUE',
+          createdByFounderId: invoice.createdByFounderId,
+        }),
+      );
+      this.events.publish(
+        createEvent('invoice.created', {
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          clientId: invoice.clientId,
+          createdByFounderId: invoice.createdByFounderId,
+        }),
+      );
+    } catch {
+      // Deliberately swallowed — same reasoning as every other post-commit
+      // publisher in this codebase.
+    }
   }
 
   async listInvoices(filter: InvoiceListFilter = {}): Promise<InvoiceDue[]> {
     const rows = await this.invoices.findMany(filter);
     const asOf = new Date();
-    return rows.map((row) => computeInvoiceDue(row, row.receipts, asOf));
+    return rows.map((row) => computeInvoiceSettlement(row, asOf));
   }
 
   async getInvoice(id: string): Promise<InvoiceWithDue> {
@@ -238,7 +380,7 @@ export class ClientDueServiceImpl implements ClientDueService {
     if (!invoice) {
       throw new NotFoundError(`Invoice ${id} does not exist`);
     }
-    const due = computeInvoiceDue(invoice, invoice.receipts, new Date());
+    const due = computeInvoiceSettlement(invoice, new Date());
     return { ...due, lines: invoice.lines, receipts: invoice.receipts };
   }
 
@@ -251,13 +393,20 @@ export class ClientDueServiceImpl implements ClientDueService {
     this.events.publish(createEvent('invoice.archived', { invoiceId: id }));
   }
 
+  /**
+   * A CUSTOMER PAYS — debit the money location, credit Accounts
+   * Receivable.
+   *
+   * This method used to post REVENUE, and that was the cash-basis defect
+   * (AUD-03/C-05) at its sharpest: the sale had already happened, so
+   * recognizing revenue again when the money arrived counted it twice.
+   * A payment is not a sale (AC-106) — it converts a receivable into cash
+   * and nothing else. The P&L does not move here at all.
+   */
   async recordReceipt(input: RecordReceiptInput): Promise<Receipt> {
     const invoice = await this.invoices.findById(input.invoiceId);
     if (!invoice) {
       throw new NotFoundError(`Invoice ${input.invoiceId} does not exist`);
-    }
-    if (invoice.archivedAt) {
-      throw new ValidationError('Cannot record a receipt against an archived invoice');
     }
 
     const receiptAmount = new Prisma.Decimal(input.amount);
@@ -265,49 +414,43 @@ export class ClientDueServiceImpl implements ClientDueService {
       throw new ValidationError('A receipt amount must be greater than zero');
     }
 
-    const due = computeInvoiceDue(invoice, invoice.receipts, new Date());
-    if (receiptAmount.greaterThan(due.outstandingAmount)) {
-      throw new ValidationError(
-        `Receipt amount (${receiptAmount.toFixed(2)}) exceeds the invoice's outstanding balance ` +
-          `(${due.outstandingAmount.toFixed(2)})`,
-      );
-    }
+    await this.validateReceiptAllocations(invoice, receiptAmount, input);
 
     const { moneyAccount, moneyGLAccount } = await resolveMoneyLocation(
       this.moneyAccounts,
-      this.accounts,
+      this.resolver,
       input.moneyAccountId,
     );
-
-    const { revenuePortion, vatPortion } = splitReceiptAmount(receiptAmount, invoice);
-
-    const vatPayableAccount = vatPortion.greaterThan(0)
-      ? await this.accounts.getByCodeOrThrow(VAT_PAYABLE_ACCOUNT_CODE)
-      : null;
+    const receivableAccount = await this.resolver.resolve('ACCOUNTS_RECEIVABLE');
 
     const receivedDate = input.receivedDate ?? new Date();
+    const receiptId = generateId();
     let postedReferenceNumber = '';
 
     const receipt = await this.receiptUow.runSerializable(async (ctx) => {
       const entry = await this.journalPosting.postWithinTransaction(ctx, {
-        entryType: 'REVENUE',
+        // Not REVENUE any more, and deliberately: no revenue is recognized
+        // here. An asset (the receivable) becomes another asset (cash) —
+        // TRANSFER is the only entry type in the enum that says that
+        // truthfully, and the Timeline's plain-language wording for it
+        // ("Money moved") is exactly right for a settlement.
+        entryType: 'TRANSFER',
         entryDate: receivedDate,
         createdByFounderId: input.createdByFounderId,
         reason: `Client payment: invoice ${invoice.invoiceNumber}`,
-        lines: [
-          {
-            accountId: moneyGLAccount.id,
-            debit: receiptAmount,
-            moneyAccountId: moneyAccount.id,
-          },
-          { accountId: invoice.revenueAccountId, credit: revenuePortion },
-          ...(vatPayableAccount ? [{ accountId: vatPayableAccount.id, credit: vatPortion }] : []),
-        ],
+        sourceType: 'RECEIPT',
+        sourceId: receiptId,
+        lines: buildReceiptSettlementLines(
+          receiptAmount,
+          moneyGLAccount.id,
+          moneyAccount.id,
+          receivableAccount.id,
+        ),
       });
       postedReferenceNumber = entry.referenceNumber;
 
-      return ctx.receiptRepository.create({
-        id: generateId(),
+      const created = await ctx.receiptRepository.create({
+        id: receiptId,
         invoiceId: invoice.id,
         amount: receiptAmount,
         moneyAccountId: moneyAccount.id,
@@ -317,10 +460,216 @@ export class ClientDueServiceImpl implements ClientDueService {
         journalEntryId: entry.id,
         createdByFounderId: input.createdByFounderId,
       });
+
+      // Written only when the caller actually spread this receipt across
+      // invoices. A single-invoice receipt gets NO allocation rows at all,
+      // which is what keeps `Receipt.invoiceId` authoritative for it and
+      // means nothing pre-existing needs migrating (schema.prisma's
+      // allocation-section comment).
+      for (const allocation of input.allocations ?? []) {
+        await ctx.receiptAllocationRepository.create({
+          id: generateId(),
+          receiptId,
+          invoiceId: allocation.invoiceId,
+          amountApplied: new Prisma.Decimal(allocation.amount),
+        });
+      }
+
+      return created;
     });
 
     this.publishReceiptRecorded(invoice, receipt, postedReferenceNumber);
     return receipt;
+  }
+
+  /**
+   * Validates what this receipt settles. Works over an explicit list —
+   * one entry per invoice, synthesized for the single-invoice case so
+   * there is one shape to reason about rather than two branches.
+   *
+   * The invariants, and why each exists:
+   *   - every invoice must have been ISSUED to the ledger. Crediting
+   *     Accounts Receivable for an invoice that never debited it would
+   *     drive AR negative and silently corrupt the Balance Sheet — the
+   *     exact failure this whole conversion exists to end.
+   *   - no allocation may exceed its invoice's outstanding balance, which
+   *     is now settlement-aware: a partly written-off invoice owes less
+   *     than "total minus receipts" would suggest.
+   *   - the allocations must sum to EXACTLY the receipt amount. The stated
+   *     rule is "sum to no more than the receipt amount", and that is the
+   *     first check; the equality check is the second, because the entry
+   *     credits Accounts Receivable for the FULL amount received, so an
+   *     unallocated remainder would be a credit belonging to no invoice.
+   */
+  private async validateReceiptAllocations(
+    anchor: InvoiceWithDetails,
+    receiptAmount: Prisma.Decimal,
+    input: RecordReceiptInput,
+  ): Promise<void> {
+    const requested: ReceiptAllocationInput[] =
+      input.allocations && input.allocations.length > 0
+        ? input.allocations
+        : [{ invoiceId: anchor.id, amount: receiptAmount.toFixed(2) }];
+
+    const seen = new Set<string>();
+    let total = zero();
+    for (const allocation of requested) {
+      if (seen.has(allocation.invoiceId)) {
+        throw new ValidationError(
+          `Invoice ${allocation.invoiceId} appears twice in this receipt's allocations — ` +
+            'combine them into one line',
+        );
+      }
+      seen.add(allocation.invoiceId);
+
+      const amount = new Prisma.Decimal(allocation.amount);
+      if (!amount.greaterThan(0)) {
+        throw new ValidationError('Every allocated amount must be greater than zero');
+      }
+      total = total.plus(amount);
+
+      const invoice =
+        allocation.invoiceId === anchor.id
+          ? anchor
+          : await this.invoices.findById(allocation.invoiceId);
+      if (!invoice) {
+        throw new NotFoundError(`Invoice ${allocation.invoiceId} does not exist`);
+      }
+      if (invoice.archivedAt) {
+        throw new ValidationError('Cannot record a receipt against an archived invoice');
+      }
+      if (!invoice.journalEntryId) {
+        throw new ValidationError(
+          `Invoice ${invoice.invoiceNumber} was never recorded in your books, so there is no ` +
+            'amount owed against it to settle. It dates from before this business started ' +
+            'tracking what customers owe. Ask for it to be brought in before settling it.',
+        );
+      }
+
+      const due = computeInvoiceSettlement(invoice, new Date());
+      if (amount.greaterThan(due.outstandingAmount)) {
+        throw new ValidationError(
+          `You put ${formatTaka(amount.toFixed(2))} against invoice ${invoice.invoiceNumber}, ` +
+            `but only ${formatTaka(due.outstandingAmount.toFixed(2))} is still owed on it. ` +
+            'Lower the amount, or put the rest against another invoice.',
+        );
+      }
+    }
+
+    if (total.greaterThan(receiptAmount)) {
+      throw new ValidationError(
+        `You have shared out ${formatTaka(total.toFixed(2))} across the invoices, which is ` +
+          `${formatTaka(total.minus(receiptAmount).toFixed(2))} more than the ` +
+          `${formatTaka(receiptAmount.toFixed(2))} received. Lower one of the amounts.`,
+      );
+    }
+    if (!total.equals(receiptAmount)) {
+      throw new ValidationError(
+        `You have shared out ${formatTaka(total.toFixed(2))} of a ` +
+          `${formatTaka(receiptAmount.toFixed(2))} receipt — ` +
+          `${formatTaka(receiptAmount.minus(total).toFixed(2))} is still unassigned. Every taka ` +
+          'received reduces what a customer owes, so all of it has to be put against an invoice.',
+      );
+    }
+  }
+
+  /**
+   * A CREDIT NOTE — debit Bad Debt Expense (a write-off), Sales Returns, or
+   * Sales Discounts; credit Accounts Receivable (FR-74, FR-77, AC-105a,
+   * AC-109). No cash moves and no money location is touched: the customer
+   * simply owes less than they did.
+   */
+  async recordCreditNote(input: RecordCreditNoteInput): Promise<CreditNote> {
+    const invoice = await this.invoices.findById(input.invoiceId);
+    if (!invoice) {
+      throw new NotFoundError(`Invoice ${input.invoiceId} does not exist`);
+    }
+    if (invoice.archivedAt) {
+      throw new ValidationError(
+        'This invoice is archived, so it cannot be reduced. Restore it first if you need to ' +
+          'change what the customer owes.',
+      );
+    }
+    if (!invoice.journalEntryId) {
+      throw new ValidationError(
+        `Invoice ${invoice.invoiceNumber} was never recorded in your books, so there is no ` +
+          'amount owed against it to reduce. It dates from before this business started ' +
+          'tracking what customers owe. Ask for it to be brought in first.',
+      );
+    }
+    if (!input.reason.trim()) {
+      throw new ValidationError(
+        'A credit note needs a reason — a write-off with none stated is the first thing an ' +
+          'auditor asks about',
+      );
+    }
+
+    const amount = new Prisma.Decimal(input.amount);
+    if (!amount.greaterThan(0)) {
+      throw new ValidationError('A credit note amount must be greater than zero');
+    }
+
+    const due = computeInvoiceSettlement(invoice, new Date());
+    if (amount.greaterThan(due.outstandingAmount)) {
+      throw new ValidationError(
+        `This credit note is ${formatTaka(amount.toFixed(2))}, but only ` +
+          `${formatTaka(due.outstandingAmount.toFixed(2))} is still owed on invoice ` +
+          `${invoice.invoiceNumber}. Lower the amount to that or less.`,
+      );
+    }
+
+    // By role, never by code (R-11) — the account depends on WHY the debt
+    // is being cancelled, and accrual-posting.ts owns that mapping.
+    const contraAccount = await this.resolver.resolve(CREDIT_NOTE_ACCOUNT_ROLE[input.kind]);
+    const receivableAccount = await this.resolver.resolve('ACCOUNTS_RECEIVABLE');
+
+    const noteDate = input.noteDate ?? new Date();
+    const creditNoteId = generateId();
+    let postedReferenceNumber = '';
+
+    const creditNote = await this.creditNoteUow.runSerializable(async (ctx) => {
+      const entry = await this.journalPosting.postWithinTransaction(ctx, {
+        entryType: CREDIT_NOTE_ENTRY_TYPE[input.kind],
+        entryDate: noteDate,
+        createdByFounderId: input.createdByFounderId,
+        reason: `${input.kind} on invoice ${invoice.invoiceNumber}: ${input.reason}`,
+        sourceType: 'CREDIT_NOTE',
+        sourceId: creditNoteId,
+        lines: buildCreditNoteLines(amount, contraAccount.id, receivableAccount.id),
+      });
+      postedReferenceNumber = entry.referenceNumber;
+
+      return ctx.creditNoteRepository.create({
+        id: creditNoteId,
+        invoiceId: invoice.id,
+        noteDate,
+        amount,
+        kind: input.kind,
+        reason: input.reason,
+        journalEntryId: entry.id,
+        createdByFounderId: input.createdByFounderId,
+      });
+    });
+
+    // Only `journal.posted` — there is no credit-note event in the
+    // catalog, and inventing one here would be a second, redundant channel
+    // for something the Timeline and Audit Trail already see through the
+    // entry itself.
+    try {
+      this.events.publish(
+        createEvent('journal.posted', {
+          entryId: creditNote.journalEntryId,
+          referenceNumber: postedReferenceNumber,
+          entryType: CREDIT_NOTE_ENTRY_TYPE[input.kind],
+          createdByFounderId: creditNote.createdByFounderId,
+        }),
+      );
+    } catch {
+      // Deliberately swallowed — same reasoning as every other post-commit
+      // publisher in this codebase.
+    }
+
+    return creditNote;
   }
 
   /** Best-effort, post-commit only (same rule as JournalPostingService's
@@ -341,7 +690,9 @@ export class ClientDueServiceImpl implements ClientDueService {
         createEvent('journal.posted', {
           entryId: receipt.journalEntryId,
           referenceNumber,
-          entryType: 'REVENUE',
+          // TRANSFER, matching what was actually posted — see recordReceipt
+          // for why a customer payment is no longer a REVENUE entry.
+          entryType: 'TRANSFER',
           createdByFounderId: receipt.createdByFounderId,
         }),
       );
@@ -458,7 +809,7 @@ export class ClientDueServiceImpl implements ClientDueService {
       this.invoices.findMany(),
     ]);
     const asOf = new Date();
-    const allDues = invoiceRows.map((row) => computeInvoiceDue(row, row.receipts, asOf));
+    const allDues = invoiceRows.map((row) => computeInvoiceSettlement(row, asOf));
 
     const clientDues: ClientDue[] = clients.map((client) => {
       const dues = allDues.filter((due) => due.invoice.clientId === client.id);

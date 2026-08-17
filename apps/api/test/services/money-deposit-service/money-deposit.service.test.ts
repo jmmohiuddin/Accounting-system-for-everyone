@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '@prisma/client';
-import type { Account, MoneyAccount, MoneyDeposit } from '@prisma/client';
+import type { AccountRole, MoneyAccount, MoneyDeposit } from '@prisma/client';
 import { generateId } from '../../../src/lib/id.js';
 import { ValidationError } from '../../../src/errors/AppError.js';
 import type { EventPublisher } from '../../../src/events/event-bus.js';
@@ -16,6 +16,10 @@ import type {
   JournalLineInput,
   JournalPostingService,
 } from '../../../src/services/journal-posting/types.js';
+import type { AccountResolver } from '../../../src/services/account-resolver/types.js';
+import { makeAccount } from '../../helpers/account-fixture.js';
+import { fakeAccountWrites } from '../../helpers/account-repository-fake.js';
+import { assertBalanced, lineShape } from '../../helpers/balanced-posting.js';
 
 /**
  * Validation/orchestration and the reason-to-GL-account mapping only —
@@ -39,60 +43,54 @@ function fakeEvents(): EventPublisher & { events: NfosEvent[] } {
   };
 }
 
-const BANK_GL_ACCOUNT: Account = {
+// Codes here are deliberately NOT the seeded ones: the reason-to-account
+// mapping this suite exists to pin down is expressed in roles now, so the
+// mapping must hold whatever a business numbers its chart (R-11). The
+// founder capital account is the exception — it is still found by founder
+// + equity subtype, not by role, so it keeps its real shape.
+const BANK_GL_ACCOUNT = makeAccount({
   id: 'account-bank-gl',
-  code: '1100',
+  code: '9301',
   name: 'Bank Account(s)',
   type: 'ASSET',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'BANK',
+});
 
-const PROJECT_REVENUE_ACCOUNT: Account = {
-  id: 'account-4100',
-  code: '4100',
+const PROJECT_REVENUE_ACCOUNT = makeAccount({
+  id: 'account-sales-revenue',
+  code: '9302',
   name: 'Project Revenue',
   type: 'REVENUE',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'SALES_REVENUE',
+});
 
-const OTHER_INCOME_ACCOUNT: Account = {
-  id: 'account-7200',
-  code: '7200',
+const OTHER_INCOME_ACCOUNT = makeAccount({
+  id: 'account-other-income',
+  code: '9303',
   name: 'Other Income',
-  type: 'OTHER',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  // REVENUE, matching the seeded chart (TRD §4.3). Money added to the
+  // business that is not a client payment is still income of the period,
+  // and the period close sweeps income BY TYPE.
+  type: 'REVENUE',
+  systemRole: 'OTHER_INCOME',
+});
 
-const FOUNDER_LOAN_ACCOUNT: Account = {
-  id: 'account-2500',
-  code: '2500',
+const FOUNDER_LOAN_ACCOUNT = makeAccount({
+  id: 'account-notes-payable',
+  code: '9304',
   name: 'Loans from Founders',
   type: 'LIABILITY',
-  equitySubtype: null,
-  founderId: null,
-  archivedAt: null,
-  createdAt: new Date(),
-};
+  systemRole: 'NOTES_PAYABLE',
+});
 
-const FOUNDER_CAPITAL_ACCOUNT: Account = {
+const FOUNDER_CAPITAL_ACCOUNT = makeAccount({
   id: 'account-3100',
   code: '3100',
   name: 'Founder Capital — Abul Bashar Maruf',
   type: 'EQUITY',
   equitySubtype: 'CAPITAL',
   founderId: 'founder-1',
-  archivedAt: null,
-  createdAt: new Date(),
-};
+});
 
 const MONEY_ACCOUNT: MoneyAccount = {
   id: 'money-1',
@@ -104,6 +102,7 @@ const MONEY_ACCOUNT: MoneyAccount = {
 
 describe('MoneyDepositServiceImpl', () => {
   let accounts: AccountRepository;
+  let resolver: AccountResolver;
   let moneyAccounts: MoneyAccountRepository;
   let journalPosting: JournalPostingService;
   let moneyDepositUow: MoneyDepositUnitOfWork;
@@ -114,23 +113,35 @@ describe('MoneyDepositServiceImpl', () => {
   beforeEach(() => {
     created = [];
 
+    // The repository now serves only the per-founder equity lookup; every
+    // business-wide account the engine needs comes from the resolver below.
     accounts = {
       findMany: vi.fn(),
       findByCode: vi.fn(),
       findById: vi.fn(),
+      ...fakeAccountWrites(),
       findFirstByFounderAndSubtype: vi.fn(),
-      getByCodeOrThrow: vi.fn(async (code: string) => {
-        if (code === '1100') return BANK_GL_ACCOUNT;
-        if (code === '4100') return PROJECT_REVENUE_ACCOUNT;
-        if (code === '7200') return OTHER_INCOME_ACCOUNT;
-        if (code === '2500') return FOUNDER_LOAN_ACCOUNT;
-        throw new Error(`unexpected code ${code}`);
-      }),
+      findBySystemRole: vi.fn(),
+      findAllWithSystemRole: vi.fn(),
+      getByCodeOrThrow: vi.fn(),
       getByIdOrThrow: vi.fn(),
       getFirstByFounderAndSubtypeOrThrow: vi.fn(async (founderId: string, subtype: string) => {
         if (founderId === 'founder-1' && subtype === 'CAPITAL') return FOUNDER_CAPITAL_ACCOUNT;
         throw new Error(`unexpected founder/subtype ${founderId}/${subtype}`);
       }),
+    };
+
+    resolver = {
+      resolve: vi.fn(async (role: AccountRole) => {
+        if (role === 'BANK') return BANK_GL_ACCOUNT;
+        if (role === 'SALES_REVENUE') return PROJECT_REVENUE_ACCOUNT;
+        if (role === 'OTHER_INCOME') return OTHER_INCOME_ACCOUNT;
+        if (role === 'NOTES_PAYABLE') return FOUNDER_LOAN_ACCOUNT;
+        throw new Error(`unexpected role ${role}`);
+      }),
+      resolveForOwner: vi.fn(),
+      resolveMany: vi.fn(),
+      verifyRolesBound: vi.fn(),
     };
 
     moneyAccounts = {
@@ -144,18 +155,29 @@ describe('MoneyDepositServiceImpl', () => {
     journalPosting = {
       post: vi.fn(),
       reverse: vi.fn(),
-      postWithinTransaction: vi.fn(async (_ctx, input) => ({
-        id: generateId(),
-        entryType: input.entryType,
-        referenceNumber: 'JE-2026-000001',
-        entryDate: input.entryDate ?? new Date(),
-        serverCreatedAt: new Date(),
-        createdByFounderId: input.createdByFounderId,
-        reason: input.reason ?? null,
-        reversalOfEntryId: null,
-        sourceEntryId: null,
-        lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
-      })),
+      postWithinTransaction: vi.fn(async (_ctx, input) => {
+        // The real JournalPostingService (and Trigger 1 behind it) rejects
+        // an unbalanced entry; this fake accepted anything, so an
+        // unbalanced posting rule was invisible across this whole suite.
+        // Checked for EVERY entry, not only the ones a test inspects.
+        assertBalanced(input.lines);
+        return {
+          id: generateId(),
+          entryType: input.entryType,
+          referenceNumber: 'JE-2026-000001',
+          entryDate: input.entryDate ?? new Date(),
+          serverCreatedAt: new Date(),
+          createdByFounderId: input.createdByFounderId,
+          reason: input.reason ?? null,
+          reversalOfEntryId: null,
+          sourceEntryId: null,
+          sourceType: null,
+          sourceId: null,
+          isAdjusting: false,
+          isClosing: false,
+          lines: input.lines.map((l: JournalLineInput) => ({ ...l, id: generateId() })),
+        };
+      }),
       reverseWithinTransaction: vi.fn(),
     };
 
@@ -194,6 +216,7 @@ describe('MoneyDepositServiceImpl', () => {
     service = new MoneyDepositServiceImpl(
       { findMany: vi.fn(async () => created), findById: vi.fn(), archive: vi.fn() } as never,
       accounts,
+      resolver,
       moneyAccounts,
       journalPosting,
       moneyDepositUow,
@@ -248,12 +271,28 @@ describe('MoneyDepositServiceImpl', () => {
 
     const postCall = vi.mocked(journalPosting.postWithinTransaction).mock.calls[0]![1];
     expect(postCall.entryType).toBe('CAPITAL_CONTRIBUTION');
-    expect(postCall.lines).toHaveLength(2);
-    expect(postCall.lines[0]).toMatchObject({
-      accountId: BANK_GL_ACCOUNT.id,
-      moneyAccountId: MONEY_ACCOUNT.id,
-    });
-    expect(postCall.lines[1]).toMatchObject({ accountId: FOUNDER_CAPITAL_ACCOUNT.id });
+    // The WHOLE line array, with sides and amounts. The previous version
+    // asserted only the two account ids, so a debit/credit swap — the worst
+    // posting bug there is — passed it, as did a wrong amount.
+    expect(lineShape(postCall.lines)).toEqual([
+      {
+        accountId: BANK_GL_ACCOUNT.id,
+        debit: '50000.00',
+        credit: null,
+        moneyAccountId: MONEY_ACCOUNT.id,
+      },
+      {
+        accountId: FOUNDER_CAPITAL_ACCOUNT.id,
+        debit: null,
+        credit: '50000.00',
+        moneyAccountId: null,
+      },
+    ]);
+    assertBalanced(postCall.lines);
+    // 3100 is the founder's OWN capital account, so the line has to name
+    // them. Without this the trial balance still shows the 50,000 while
+    // every owner-scoped read omits it, and the owner's capital reads low.
+    expect(postCall.lines[1]!.founderId).toBe('founder-1');
 
     const eventTypes = events.events.map((e) => e.eventType);
     expect(eventTypes).toContain('journal.posted');
@@ -272,7 +311,24 @@ describe('MoneyDepositServiceImpl', () => {
 
     const postCall = vi.mocked(journalPosting.postWithinTransaction).mock.calls[0]![1];
     expect(postCall.entryType).toBe('REVENUE');
-    expect(postCall.lines[1]).toMatchObject({ accountId: PROJECT_REVENUE_ACCOUNT.id });
+    expect(lineShape(postCall.lines)).toEqual([
+      {
+        accountId: BANK_GL_ACCOUNT.id,
+        debit: '10000.00',
+        credit: null,
+        moneyAccountId: MONEY_ACCOUNT.id,
+      },
+      {
+        accountId: PROJECT_REVENUE_ACCOUNT.id,
+        debit: null,
+        credit: '10000.00',
+        moneyAccountId: null,
+      },
+    ]);
+    assertBalanced(postCall.lines);
+    // Business-wide account: tagging an owner here would make an
+    // account-scoped and an owner-scoped read of this posting disagree.
+    expect(postCall.lines[1]!.founderId).toBeUndefined();
   });
 
   it('OTHER_INCOME: posts Cr Other Income (7200) as REVENUE', async () => {
@@ -285,7 +341,19 @@ describe('MoneyDepositServiceImpl', () => {
 
     const postCall = vi.mocked(journalPosting.postWithinTransaction).mock.calls[0]![1];
     expect(postCall.entryType).toBe('REVENUE');
-    expect(postCall.lines[1]).toMatchObject({ accountId: OTHER_INCOME_ACCOUNT.id });
+    expect(lineShape(postCall.lines)).toEqual([
+      {
+        accountId: BANK_GL_ACCOUNT.id,
+        debit: '500.00',
+        credit: null,
+        moneyAccountId: MONEY_ACCOUNT.id,
+      },
+      { accountId: OTHER_INCOME_ACCOUNT.id, debit: null, credit: '500.00', moneyAccountId: null },
+    ]);
+    assertBalanced(postCall.lines);
+    // Business-wide account: tagging an owner here would make an
+    // account-scoped and an owner-scoped read of this posting disagree.
+    expect(postCall.lines[1]!.founderId).toBeUndefined();
   });
 
   it('FOUNDER_LOAN: posts Cr Loans from Founders (2500) as FOUNDER_LOAN, records which founder lent it', async () => {
@@ -302,6 +370,18 @@ describe('MoneyDepositServiceImpl', () => {
 
     const postCall = vi.mocked(journalPosting.postWithinTransaction).mock.calls[0]![1];
     expect(postCall.entryType).toBe('FOUNDER_LOAN');
-    expect(postCall.lines[1]).toMatchObject({ accountId: FOUNDER_LOAN_ACCOUNT.id });
+    expect(lineShape(postCall.lines)).toEqual([
+      {
+        accountId: BANK_GL_ACCOUNT.id,
+        debit: '30000.00',
+        credit: null,
+        moneyAccountId: MONEY_ACCOUNT.id,
+      },
+      { accountId: FOUNDER_LOAN_ACCOUNT.id, debit: null, credit: '30000.00', moneyAccountId: null },
+    ]);
+    assertBalanced(postCall.lines);
+    // Business-wide account: tagging an owner here would make an
+    // account-scoped and an owner-scoped read of this posting disagree.
+    expect(postCall.lines[1]!.founderId).toBeUndefined();
   });
 });

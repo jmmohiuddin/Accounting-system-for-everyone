@@ -15,7 +15,10 @@ export class JournalQueryServiceImpl implements JournalQueryService {
   async getById(id: string): Promise<JournalEntryWithLines> {
     const entry = await this.journal.findById(id);
     if (!entry) {
-      throw new NotFoundError(`Journal entry ${id} does not exist`);
+      throw new NotFoundError(
+        `We could not find that record (${id}). It may have been removed since this screen ` +
+          'loaded — refresh and try again.',
+      );
     }
     return entry;
   }
@@ -23,7 +26,10 @@ export class JournalQueryServiceImpl implements JournalQueryService {
   async getByReferenceNumber(referenceNumber: string): Promise<JournalEntryWithLines> {
     const entry = await this.journal.findByReferenceNumber(referenceNumber);
     if (!entry) {
-      throw new NotFoundError(`Journal entry ${referenceNumber} does not exist`);
+      throw new NotFoundError(
+        `Nothing was recorded under reference ${referenceNumber}. Check the reference and ` +
+          'try again.',
+      );
     }
     return entry;
   }

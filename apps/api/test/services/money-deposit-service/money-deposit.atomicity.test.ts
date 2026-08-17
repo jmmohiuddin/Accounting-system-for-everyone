@@ -12,6 +12,7 @@ import type {
   MoneyDepositWriteContext,
 } from '../../../src/repositories/money-deposit-unit-of-work/types.js';
 import type { MoneyDepositRepository } from '../../../src/repositories/money-deposit-repository/types.js';
+import { AccountResolverImpl } from '../../../src/services/account-resolver/account-resolver.service.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { MoneyDepositServiceImpl } from '../../../src/services/money-deposit-service/money-deposit.service.js';
 import {
@@ -74,6 +75,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
 
       const moneyDeposits = new PrismaMoneyDepositRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -83,6 +85,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
       const service = new MoneyDepositServiceImpl(
         moneyDeposits,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         moneyDepositUow,
@@ -122,6 +125,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
 
       const moneyDeposits = new PrismaMoneyDepositRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -131,6 +135,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
       const service = new MoneyDepositServiceImpl(
         moneyDeposits,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         moneyDepositUow,
@@ -166,6 +171,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
 
       const moneyDeposits = new PrismaMoneyDepositRepository(tx);
       const accounts = new PrismaAccountRepository(tx);
+      const resolver = new AccountResolverImpl(accounts);
       const moneyAccounts = new PrismaMoneyAccountRepository(tx);
       const journalPosting = new JournalPostingServiceImpl(
         new PrismaJournalUnitOfWork(txAsClient(tx)),
@@ -175,6 +181,7 @@ describe.skipIf(!dbAvailable)('MoneyDepositServiceImpl — atomicity (live datab
       const service = new MoneyDepositServiceImpl(
         moneyDeposits,
         accounts,
+        resolver,
         moneyAccounts,
         journalPosting,
         failingUow,

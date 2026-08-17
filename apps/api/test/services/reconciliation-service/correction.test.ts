@@ -102,7 +102,14 @@ describe('buildCorrectedLines (WRONG_AMOUNT)', () => {
         founderId: null,
       },
     ];
-    expect(() => buildCorrectedLines(original, 'money-1', d('550.00'))).toThrow();
+    // Matched on the SPECIFIC guard, not on "it threw". These two guards
+    // protect a money calculation, and the failure they are most likely to
+    // decay into is a TypeError from reading a property of an absent line —
+    // which a bare toThrow() accepts as a pass and is indistinguishable
+    // from the guard firing correctly.
+    expect(() => buildCorrectedLines(original, 'money-1', d('550.00'))).toThrow(
+      /no line touching Money Account money-1/,
+    );
   });
 
   it('throws rather than divide by zero when the original money line is zero', () => {
@@ -115,7 +122,22 @@ describe('buildCorrectedLines (WRONG_AMOUNT)', () => {
         founderId: null,
       },
     ];
-    expect(() => buildCorrectedLines(original, 'money-1', d('100.00'))).toThrow();
+    const error = (() => {
+      try {
+        buildCorrectedLines(original, 'money-1', d('100.00'));
+      } catch (e: unknown) {
+        return e;
+      }
+      throw new Error('expected buildCorrectedLines to throw on a zero-amount money line');
+    })();
+
+    // The named guard, and specifically NOT a TypeError or a RangeError
+    // arriving from the division itself. The whole point of this test is
+    // that the code refuses BEFORE dividing; an error raised BY the
+    // division would satisfy a bare toThrow() while proving the opposite.
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).constructor.name).toBe('Error');
+    expect((error as Error).message).toMatch(/zero amount — cannot compute a correction ratio/);
   });
 });
 

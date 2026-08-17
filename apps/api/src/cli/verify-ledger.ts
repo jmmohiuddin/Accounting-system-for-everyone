@@ -19,6 +19,7 @@ import { STATUS_ICON } from './format.js';
 
 const BALANCE_CHECK_IDS = new Set([
   'journal-entries-balanced',
+  'system-wide-debits-equal-credits',
   'money-account-balances-consistent',
   'founder-equity-consistent',
 ]);

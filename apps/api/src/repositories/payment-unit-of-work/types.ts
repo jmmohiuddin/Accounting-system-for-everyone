@@ -1,4 +1,5 @@
 import type { JournalWriteContext } from '../journal-unit-of-work/types.js';
+import type { PaymentAllocationRepository } from '../payment-allocation-repository/types.js';
 import type { PaymentRepository } from '../payment-repository/types.js';
 
 /** Everything a Payment recording needs, all scoped to the SAME open
@@ -8,6 +9,12 @@ import type { PaymentRepository } from '../payment-repository/types.js';
  * unmodified here too. Mirrors ReceiptWriteContext exactly. */
 export interface PaymentWriteContext extends JournalWriteContext {
   paymentRepository: PaymentRepository;
+  /** Added with the accrual conversion (FR-82) -- the payables twin of
+   * ReceiptWriteContext.receiptAllocationRepository, and for the identical
+   * reason: the allocation rows are the only record of how one payment's
+   * single "debit Accounts Payable" line was apportioned across several
+   * bills, so they commit with the payment or not at all. */
+  paymentAllocationRepository: PaymentAllocationRepository;
 }
 
 /**

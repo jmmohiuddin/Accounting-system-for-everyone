@@ -34,13 +34,30 @@ export interface CreateBillInput {
   lines: CreateBillLineInput[];
 }
 
+/** One bill a payment settles, and by how much (FR-82). */
+export interface PaymentAllocationInput {
+  billId: string;
+  amount: string;
+}
+
 export interface RecordPaymentInput {
+  /** The payment's anchor bill — `Payment.billId` is NOT NULL and is KEPT
+   * as the authoritative link whenever no allocation rows exist, so it is
+   * still required even for a payment spread across several bills. */
   billId: string;
   amount: string;
   moneyAccountId: string;
   createdByFounderId: string;
   /** Defaults to today. */
   paidDate?: Date;
+  /** FR-82: one payment may settle SEVERAL bills. Omitted means the
+   * pre-existing behaviour, unchanged — the whole amount settles `billId`
+   * and no allocation rows are written. When supplied, the amounts must sum
+   * to exactly the payment amount and none may exceed its bill's
+   * outstanding balance, because the entry debits Accounts Payable for the
+   * full amount and every cent of that debit has to belong to a named
+   * bill. */
+  allocations?: PaymentAllocationInput[];
 }
 
 /** The shared due-tracking module (services/due-tracking/) owns the
@@ -104,16 +121,26 @@ export interface VendorDueService {
   updateVendor(id: string, input: UpdateVendorInput): Promise<Vendor>;
   archiveVendor(id: string): Promise<void>;
 
+  /** Atomic, and no longer a subledger-only write (AC-086, AC-110):
+   * creates the bill AND posts its recording entry — debit the expense
+   * category, credit Accounts Payable — in one database transaction. This
+   * is the moment the expense is recognized; it is no longer recognized
+   * when cash leaves. */
   createBill(input: CreateBillInput): Promise<BillWithDue>;
   listBills(filter?: BillListFilter): Promise<BillDue[]>;
   /** Throws NotFoundError when no such Bill exists. */
   getBill(id: string): Promise<BillWithDue>;
   archiveBill(id: string): Promise<void>;
 
-  /** Atomic: creates the payment AND posts its journal entry in one
-   * database transaction (founder decision 2026-07-23). Unlike a
-   * Receipt, this is an outflow — subject to the Two-Check Rule/BR-19,
-   * so this can legitimately reject with an insufficient-funds error. */
+  /** Atomic: creates the payment, its allocation rows, AND posts its
+   * journal entry in one database transaction (founder decision
+   * 2026-07-23). Unlike a Receipt, this is an outflow — subject to the
+   * Two-Check Rule/BR-19, so this can legitimately reject with an
+   * insufficient-funds error.
+   *
+   * The entry is now debit Accounts Payable / credit money location — NOT
+   * an expense (AC-111). Paying a supplier is not a new cost; the cost was
+   * recognized when the bill was recorded. */
   recordPayment(input: RecordPaymentInput): Promise<Payment>;
 
   getVendorDueReport(): Promise<VendorDueReport>;

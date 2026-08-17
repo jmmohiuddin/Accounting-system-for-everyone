@@ -10,6 +10,7 @@ import { txRepositories } from '../../helpers/tx-repositories.js';
 import { JournalPostingServiceImpl } from '../../../src/services/journal-posting/journal-posting.service.js';
 import { BalanceEngineImpl } from '../../../src/services/balance-engine/balance-engine.service.js';
 import { ReportServiceImpl } from '../../../src/services/report-service/report.service.js';
+import { eventBus } from '../../../src/events/event-bus.js';
 import { NotFoundError, ValidationError } from '../../../src/errors/AppError.js';
 
 const dbAvailable = await isLiveDatabaseAvailable();
@@ -21,7 +22,20 @@ function buildReports(repos: ReturnType<typeof txRepositories>): ReportServiceIm
     repos.founders,
     repos.journalLines,
   );
-  return new ReportServiceImpl(repos.accounts, repos.founders, repos.reports, balances);
+  return new ReportServiceImpl(
+    repos.accounts,
+    repos.accountResolver,
+    repos.founders,
+    repos.reports,
+    balances,
+    eventBus,
+    // Must be the TRANSACTION-scoped line repository, not the default
+    // global one: the Unadjusted trial balance (FR-61) reads journal lines
+    // directly, and a globally-scoped repository would read committed rows
+    // this test's own uncommitted postings are invisible to — the same
+    // reasoning txRepositories' own file comment gives for the resolver.
+    repos.journalLines,
+  );
 }
 
 describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
@@ -108,7 +122,7 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
     });
   });
 
-  it('getProfitAndLoss classifies Revenue/Expense/Other correctly, excludes 3900, and ignores out-of-range activity', async () => {
+  it('getProfitAndLoss classifies operating and non-operating correctly, excludes 3900, and ignores out-of-range activity', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
@@ -160,8 +174,16 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
       // The sweep's own clearing leg -- must never surface in the report,
       // no matter how large its real balance is (founder decision
       // 2026-07-27).
+      //
+      // Posted as FORMAL_EQUITY_ADJUSTMENT, not REVENUE. 3900 is typed
+      // EQUITY since `OTHER` was retired (TRD 4.3), which brings it under
+      // Trigger 2 (the Equity Change Rule, BR-24) -- and BR-24 rejects a
+      // REVENUE-typed entry touching an equity account outright. That is a
+      // gain, not an obstacle: the clearing account is now protected from
+      // ad-hoc postings by the database, and only the close (which posts
+      // FORMAL_EQUITY_ADJUSTMENT) and a reopen (REVERSAL) can write to it.
       await posting.post({
-        entryType: 'REVENUE',
+        entryType: 'FORMAL_EQUITY_ADJUSTMENT',
         entryDate: inRange,
         createdByFounderId: maruf.id,
         lines: [
@@ -210,7 +232,32 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
     });
   });
 
-  it('getProfitAndLoss buckets an OTHER account with a negative period movement into Other Expense, not Other Income', async () => {
+  /**
+   * REPLACES an assertion that no longer describes correct behaviour.
+   *
+   * This test used to require that a non-operating income account sitting
+   * in a DEBIT position for the period be reported as an Other EXPENSE
+   * line, at its magnitude. That was the only bucketing available while
+   * these accounts carried the retired `OTHER` type: with no
+   * `incomeStatementClass` to read, the report had to guess from the sign
+   * of the period movement.
+   *
+   * It is the wrong presentation, and the sign convention is why. A
+   * negative movement in Interest Income means the account is DOWN 300 for
+   * the period — a reversal, a refunded credit, a correction. Reporting it
+   * as a 300 Other Expense states, in the reader's language, that the
+   * business incurred a 300 cost. It did not. The account moved backwards,
+   * and an account that migrates between sections of the statement
+   * depending on which way it moved this month cannot be compared with
+   * itself period to period.
+   *
+   * With the account typed REVENUE and classified NON_OPERATING, it stays
+   * in Other Income and reports −300, which is what happened. Net profit is
+   * −300 either way — this is a presentation correction, not an arithmetic
+   * one — and the Income Statement (`buildIncomeStatement`) has always
+   * presented it this way, so the two reports now agree.
+   */
+  it('getProfitAndLoss reports a non-operating income account that moved backwards as negative Other Income, not as an expense the business never incurred', async () => {
     await withRollback(async (tx) => {
       const { maruf } = await getSeededFounders(tx);
       const bank = await createTestMoneyAccount(tx);
@@ -227,8 +274,8 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
       // Fund the money account first so the Two-Check Rule (BR-19) doesn't
       // reject the larger of the two postings below -- this test isolates
       // the Other Income/Expense bucketing, not cash sufficiency. Dated
-      // well outside the query range and posted to Capital (not Revenue/
-      // Expense/Other), so it cannot affect the P&L figures asserted below.
+      // well outside the query range and posted to Capital (not Revenue or
+      // Expense), so it cannot affect the P&L figures asserted below.
       const capitalAccount = await tx.account.findFirstOrThrow({
         where: { founderId: maruf.id, equitySubtype: 'CAPITAL' },
       });
@@ -269,13 +316,25 @@ describe.skipIf(!dbAvailable)('ReportServiceImpl (live database)', () => {
 
       const pnl = await reports.getProfitAndLoss(start, end);
 
-      expect(pnl.otherIncomeLines).toEqual([]);
-      expect(pnl.totalOtherIncome.toFixed(2)).toBe('0.00');
-      expect(pnl.otherExpenseLines).toEqual([
+      // 500.00 credited less 800.00 debited = -300.00, reported as such and
+      // in the section the account belongs to. Never absoluted: a hidden
+      // magnitude is how "income went down by 300" becomes "a 300 cost".
+      expect(pnl.otherIncomeLines).toEqual([
         { accountCode: '7300', accountName: interestIncomeAccount.name, amount: expect.anything() },
       ]);
-      expect(pnl.totalOtherExpense.toFixed(2)).toBe('300.00');
-      expect(pnl.otherExpenseLines[0]!.amount.toFixed(2)).toBe('300.00');
+      expect(pnl.otherIncomeLines[0]!.amount.toFixed(2)).toBe('-300.00');
+      expect(pnl.totalOtherIncome.toFixed(2)).toBe('-300.00');
+      expect(pnl.otherExpenseLines).toEqual([]);
+      expect(pnl.totalOtherExpense.toFixed(2)).toBe('0.00');
+
+      // The arithmetic is unchanged by the presentation, which is the point:
+      // this was never a figure error.
+      expect(pnl.netProfit.toFixed(2)).toBe('-300.00');
+
+      // And it is NOT promoted into operating revenue by being typed
+      // REVENUE — operating profit for the period is untouched.
+      expect(pnl.totalRevenue.toFixed(2)).toBe('0.00');
+      expect(pnl.operatingProfit.toFixed(2)).toBe('0.00');
     });
   });
 

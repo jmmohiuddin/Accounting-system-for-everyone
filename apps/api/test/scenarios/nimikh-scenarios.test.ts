@@ -159,6 +159,13 @@ describe.skipIf(!dbAvailable)('Scenario Test Library — realistic Nimikh narrat
 
       // The whole narrative, end to end, is provably correct.
       const report = await runLedgerVerification(tx);
+      // Named, not merely counted. A bare PASS assertion says the narrative
+      // broke something and nothing about what — which, on a fixture that
+      // builds ten scenarios in sequence, is most of the debugging cost.
+      const notPassing = report.checks
+        .filter((c) => c.status !== 'PASS')
+        .map((c) => `[${c.status}] ${c.id}: ${c.message}`);
+      expect(notPassing).toEqual([]);
       expect(report.summary.overallStatus).toBe('PASS');
       expect(report.summary.fail).toBe(0);
     });

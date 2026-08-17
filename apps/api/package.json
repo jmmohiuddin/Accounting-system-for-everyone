@@ -20,6 +20,7 @@
     "audit:db": "tsx --env-file=.env src/cli/audit-db.ts",
     "auth:set-password": "tsx --env-file=.env src/cli/set-password.ts",
     "auth:reset-mfa": "tsx --env-file=.env src/cli/reset-mfa.ts",
+    "accrual:backfill": "tsx --env-file=.env src/cli/accrual-backfill.ts",
     "verify:ledger": "tsx --env-file=.env src/cli/verify-ledger.ts",
     "verify:audit-trail": "tsx --env-file=.env src/cli/verify-audit-trail.ts",
     "verify:rollback": "tsx --env-file=.env src/cli/verify-rollback.ts",

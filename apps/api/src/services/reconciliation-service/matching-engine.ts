@@ -27,7 +27,27 @@ import type { Prisma } from '@prisma/client';
  * existing.
  */
 
-const DATE_TOLERANCE_DAYS = 3;
+/**
+ * The fallback, used only when a caller does not state one.
+ *
+ * ── This used to be the only tolerance there was ────────────────────────
+ *
+ * `seed.ts` has stored `reconciliation_date_tolerance_days: 3` as a Policy
+ * since Phase 1B, and nothing read it. This constant was the real rule, the
+ * Policy row was decoration, and editing it changed nothing — which is
+ * worse than having no setting, because a settings screen would have
+ * promised behaviour the engine ignored. `config/tax-policy.ts` cites this
+ * exact pair in its own file comment as the reason it declined to store a
+ * tax rate in that table.
+ *
+ * The tolerance now arrives as a parameter, read from the Policy by
+ * `ReconciliationService` (FR-04: "Computes: ... reconciliation
+ * tolerance"). This constant survives as the default for the ONE case that
+ * genuinely has no configuration to consult: a caller unit-testing the pure
+ * decision table itself. It is not a second source of truth for production
+ * — `reconciliation.service.ts` always passes an explicit value.
+ */
+export const DEFAULT_DATE_TOLERANCE_DAYS = 3;
 
 export interface MatchCandidateJournalLine {
   id: string;
@@ -109,6 +129,17 @@ function sameCalendarDay(a: Date, b: Date): boolean {
 export function runMatchingPass(
   statementLines: MatchCandidateStatementLine[],
   journalLines: MatchCandidateJournalLine[],
+  /**
+   * How many days apart a bank line and a recorded line may be and still be
+   * the same event (FR-04). Supplied by the caller from the founder's own
+   * Policy; the default here is for unit tests of this table only.
+   *
+   * Zero is a legal, meaningful value — "same calendar day or nothing" is a
+   * real choice for a business whose money moves instantly — so this is
+   * read with `??` and never with `||`, which would silently turn a
+   * deliberate zero back into three.
+   */
+  dateToleranceDays: number = DEFAULT_DATE_TOLERANCE_DAYS,
 ): MatchDecision[] {
   const decisions: MatchDecision[] = [];
 
@@ -117,7 +148,7 @@ export function runMatchingPass(
     const candidates = journalLines.filter(
       (jLine) =>
         jLine.amount.equals(sLine.amount) &&
-        daysBetween(jLine.date, sLine.date) <= DATE_TOLERANCE_DAYS,
+        daysBetween(jLine.date, sLine.date) <= dateToleranceDays,
     );
     exactCandidatesByStatementLine.set(
       sLine.id,
@@ -194,7 +225,7 @@ export function runMatchingPass(
     const sameAmountDifferentDay = journalLines.filter(
       (jLine) =>
         jLine.amount.equals(sLine.amount) &&
-        daysBetween(jLine.date, sLine.date) > DATE_TOLERANCE_DAYS,
+        daysBetween(jLine.date, sLine.date) > dateToleranceDays,
     );
     if (sameAmountDifferentDay.length === 1) {
       decisions.push({

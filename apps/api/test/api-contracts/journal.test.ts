@@ -13,6 +13,10 @@ const fakeEntry: JournalEntryWithLines = {
   reason: 'Client payment: Acme Corp',
   reversalOfEntryId: null,
   sourceEntryId: null,
+  sourceType: null,
+  sourceId: null,
+  isAdjusting: false,
+  isClosing: false,
   lines: [
     {
       id: 'line-1',

@@ -211,6 +211,9 @@ describe('ReconciliationServiceImpl', () => {
       findById: vi.fn(),
       findByReferenceNumber: vi.fn(),
       findFirstBySourceEntryId: vi.fn(),
+      // Added with the Period Close engine's provenance lookup (TR-CLO-02);
+      // Reconciliation Service never calls it.
+      findManyBySource: vi.fn().mockResolvedValue([]),
       findMany: vi.fn(),
     };
     journalPosting = {
