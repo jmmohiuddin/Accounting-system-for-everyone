@@ -93,7 +93,8 @@
 // the full reasoning):
 //  - Architecture §2.3 already names a "P&L Summary" clearing account in its
 //    own worked example but does not add it to §2.4's Chart of Accounts
-//    list — added here as account 3900 (OTHER type) to close that gap.
+//    list — added here as account 3900 to close that gap. Typed EQUITY,
+//    carrying systemRole INCOME_SUMMARY (TRD §4.3).
 //  - "Profit Withdrawal" is used throughout Architecture (§7.5, §10.1,
 //    Example D) as a distinct founder action from the automatic "Profit
 //    Allocation" sweep — modeled here as its own JournalEntryType so the
@@ -171,6 +172,11 @@ model Founder {
   reconciliationMatchesResolved ReconciliationMatch[]
   reconciliationReports         ReconciliationReport[]
   invoicesCreated               Invoice[]              @relation("InvoiceCreator")
+  creditNotesCreated            CreditNote[]           @relation("CreditNoteCreator")
+  prepaidItemsCreated           PrepaidItem[]          @relation("PrepaidCreator")
+  deferredItemsCreated          DeferredRevenueItem[]  @relation("DeferredCreator")
+  loansCreated                  Loan[]                 @relation("LoanCreator")
+  closeRunsStarted              ClosePeriodRun[]       @relation("CloseStarter")
   receiptsRecorded              Receipt[]              @relation("ReceiptRecorder")
   billsCreated                  Bill[]                 @relation("BillCreator")
   paymentsRecorded              Payment[]              @relation("PaymentRecorder")
@@ -219,13 +225,27 @@ model RefreshToken {
 // Chart of Accounts (Architecture §2.4)
 // ─────────────────────────────────────────────────────────────
 
+/// Five types, and there is no sixth (TRD §4.3).
+///
+/// Normal balance is DERIVED from this, never stored: ASSET and EXPENSE are
+/// debit-normal, LIABILITY, EQUITY and REVENUE are credit-normal.
+///
+/// A sixth value, `OTHER`, existed until 20260817110000 and held gains,
+/// other income and the P&L clearing account. It was removed because three
+/// consumers disagreed about what it meant: the Income Statement counted it
+/// in net income, the period close never swept it, and INV-09 shared the
+/// close's definition — so a gain on disposal was published as profit,
+/// never reached equity, and every verification check passed while it
+/// happened. Gains and other income are REVENUE; the clearing account is
+/// EQUITY with systemRole INCOME_SUMMARY. Keeping the set of temporary
+/// accounts expressible as `type IN (REVENUE, EXPENSE)` is what makes the
+/// three definitions provably the same one.
 enum AccountType {
   ASSET
   LIABILITY
   EQUITY
   REVENUE
   EXPENSE
-  OTHER
 }
 
 /// Distinguishes the two founder-equity account natures the Equity Change
@@ -238,12 +258,155 @@ enum EquitySubtype {
   PROFIT_SHARE
 }
 
+/// Semantic account roles (AC-039, TR-COA-01). The engine addresses accounts
+/// by ROLE, never by code or name: `resolveAccount(role)`, never
+/// `getByCodeOrThrow('6900')`. This is what lets a business rename and
+/// renumber its entire chart with zero engine impact, and it is the single
+/// defect that AUD-27 records — fourteen hard-coded four-digit string
+/// literals across eight services, each of which pins the engine to one
+/// specific company's chart.
+///
+/// Roles are jurisdiction-neutral by rule: `TAX_PAYABLE`, never
+/// `VAT_PAYABLE` — a tax module binds the generic role to its own account.
+///
+/// The list below is Document 3 §4.4's canonical 40, plus two marked
+/// [N-FOS] at the end. Those two exist because this codebase has registers
+/// Document 3 did not model, and a named role is strictly better than the
+/// hard-coded code it replaces. They are additions to the canonical set,
+/// not redefinitions of it.
+enum AccountRole {
+  // Assets
+  CASH
+  BANK
+  MOBILE_WALLET
+  ACCOUNTS_RECEIVABLE
+  INVENTORY
+  PREPAID_EXPENSE
+  ACCRUED_REVENUE
+  FIXED_ASSET
+  ACCUMULATED_DEPRECIATION
+  INTANGIBLE_ASSET
+  ACCUMULATED_AMORTIZATION
+  TAX_RECEIVABLE
+
+  // Liabilities
+  ACCOUNTS_PAYABLE
+  ACCRUED_LIABILITY
+  UNEARNED_REVENUE
+  NOTES_PAYABLE
+  INTEREST_PAYABLE
+  TAX_PAYABLE
+
+  // Equity
+  OWNER_CAPITAL
+  OWNER_DRAWINGS
+  RETAINED_EARNINGS
+  INCOME_SUMMARY
+  OPENING_BALANCE_SUSPENSE
+
+  // Revenue
+  SALES_REVENUE
+  SALES_RETURNS
+  SALES_DISCOUNTS
+  OTHER_INCOME
+  INTEREST_INCOME
+  GAIN_ON_DISPOSAL
+
+  // Cost of sales
+  COST_OF_GOODS_SOLD
+  PURCHASES
+  PURCHASE_RETURNS
+  PURCHASE_DISCOUNTS
+  FREIGHT_IN
+  INVENTORY_SHRINKAGE
+
+  // Expenses
+  DEPRECIATION_EXPENSE
+  AMORTIZATION_EXPENSE
+  BAD_DEBT_EXPENSE
+  INTEREST_EXPENSE
+  LOSS_ON_DISPOSAL
+
+  /// [N-FOS] The Office Expense register's fixed posting account. Replaces
+  /// the hard-coded '6900' in office-expense.service.ts. Not in Document 3's
+  /// list because Document 3 does not model that register.
+  OFFICE_EXPENSE
+
+  /// [N-FOS] Amounts owed BY the owners to the company — the mirror of
+  /// NOTES_PAYABLE for founder loans in the other direction. Replaces no
+  /// literal today; declared so the pair is complete and 1250 is nameable.
+  DUE_FROM_OWNERS
+}
+
+/// Balance Sheet section (AC-150, AC-151). Current = expected to convert to
+/// cash or come due within twelve months.
+enum LiquidityClass {
+  CURRENT
+  NON_CURRENT
+}
+
+/// Income Statement section (AC-159, AC-161). Named `incomeStatementClass`
+/// rather than Document 3 §4.3's first-draft `expenseClass` because it
+/// classifies revenue accounts too — that document's own naming note
+/// supersedes its schema block and declares every other mention an alias.
+enum IncomeStatementClass {
+  OPERATING
+  NON_OPERATING
+}
+
+/// Cash Flow Statement section (AC-167d–f). Per conflict C-09, interest and
+/// dividends RECEIVED default to OPERATING rather than the source book's
+/// INVESTING — a deliberate, recorded deviation, overridable per account.
+enum CashFlowClass {
+  OPERATING
+  INVESTING
+  FINANCING
+}
+
 model Account {
   id            String         @id @db.Uuid
   code          String         @unique
   name          String
   type          AccountType
   equitySubtype EquitySubtype? @map("equity_subtype")
+
+  /// The semantic role this account plays for the engine (AC-039,
+  /// TR-COA-01). Nullable: a user-created revenue or expense CATEGORY has
+  /// no engine role — only accounts the engine must find by itself carry
+  /// one. Uniqueness is enforced by two PARTIAL unique indexes written by
+  /// hand in the migration, because Prisma cannot express a `WHERE` clause
+  /// on `@@unique`:
+  ///   - business-wide roles: one account per role, where founder_id IS NULL
+  ///   - per-owner roles (OWNER_CAPITAL, OWNER_DRAWINGS): one per role per
+  ///     founder, where founder_id IS NOT NULL
+  /// Without that split, a second owner's capital account would be
+  /// impossible to create — which is precisely the two-founder failure mode
+  /// this whole change exists to remove (TR-COA-03).
+  systemRole AccountRole? @map("system_role")
+
+  /// Statement placement. Defaulted by type at seed and overridable per
+  /// account (FR-14). Nullable so an account that belongs on no statement
+  /// section is not forced into a wrong one.
+  liquidityClass       LiquidityClass?       @map("liquidity_class")
+  incomeStatementClass IncomeStatementClass? @map("income_statement_class")
+  cashFlowClass        CashFlowClass?        @map("cash_flow_class")
+
+  /// Parent/subaccount hierarchy for report rollup (AC-027, FR-11).
+  parentAccountId String?   @map("parent_account_id") @db.Uuid
+  parentAccount   Account?  @relation("AccountHierarchy", fields: [parentAccountId], references: [id])
+  childAccounts   Account[] @relation("AccountHierarchy")
+
+  /// Contra account (AC-030) — deliberately carries the opposite of its
+  /// section's normal balance and is netted against its companion on
+  /// statements. Accumulated Depreciation is the archetype.
+  isContra          Boolean   @default(false) @map("is_contra")
+  contraOfAccountId String?   @map("contra_of_account_id") @db.Uuid
+  contraOfAccount   Account?  @relation("AccountContra", fields: [contraOfAccountId], references: [id])
+  contraAccounts    Account[] @relation("AccountContra")
+
+  /// A system account carries a systemRole the engine depends on; it may be
+  /// renamed and renumbered but never deleted (FR-10, FR-12).
+  isSystem Boolean @default(false) @map("is_system")
 
   /// Set only for the per-founder 3100/3110/3200/3210-style accounts.
   founderId String?  @map("founder_id") @db.Uuid
@@ -258,6 +421,18 @@ model Account {
   recurringItems RecurringItem[]
   budgets        Budget[]
 
+  // Accrual / adjustment / loan back-relations
+  invoiceLineRevenue  InvoiceLine[]         @relation("InvoiceLineRevenue")
+  prepaidAsset        PrepaidItem[]         @relation("PrepaidAsset")
+  prepaidExpense      PrepaidItem[]         @relation("PrepaidExpense")
+  deferredLiability   DeferredRevenueItem[] @relation("DeferredLiability")
+  deferredRevenue     DeferredRevenueItem[] @relation("DeferredRevenue")
+  loanPrincipal       Loan[]                @relation("LoanPrincipal")
+  loanInterestExpense Loan[]                @relation("LoanInterestExpense")
+  loanInterestPayable Loan[]                @relation("LoanInterestPayable")
+
+  @@index([systemRole])
+  @@index([parentAccountId])
   @@map("accounts")
 }
 
@@ -298,21 +473,80 @@ model MoneyAccount {
 // Fiscal Periods (Architecture BR-04, AR-06 — Bangladesh statutory year)
 // ─────────────────────────────────────────────────────────────
 
+/// OPEN accepts any posting. CLOSING is the transient state during the close
+/// workflow, during which ONLY adjusting and closing entries may post
+/// (TR-PER-02). CLOSED and LOCKED reject every posting from every path
+/// (TR-PER-01, INV-14) — a correction discovered afterwards posts in the
+/// current open period as a prior-period adjustment (AC-188), rather than
+/// history being reopened.
 enum FiscalPeriodStatus {
   OPEN
+  CLOSING
+  CLOSED
   LOCKED
+}
+
+/// The granularity of a period GRID (TRD §4.6). A fiscal year is opened as
+/// exactly one grid — twelve MONTHs, four QUARTERs, or a single YEAR — whose
+/// rows are contiguous and cover the year end to end.
+///
+/// The type is also the unit the non-overlap constraint partitions by, and
+/// that is the whole reason it has to be a column rather than a convention:
+/// two grids of DIFFERENT granularity may legitimately cover the same dates
+/// (the seeded statutory YEAR, with a MONTH grid nested inside it), while two
+/// periods of the SAME granularity never may. Trigger 10 resolves the
+/// resulting overlap by picking the shortest period containing the date —
+/// most specific wins — and `FiscalPeriodRepository.findContaining` resolves
+/// it identically.
+enum FiscalPeriodType {
+  MONTH
+  QUARTER
+  YEAR
 }
 
 model FiscalPeriod {
   id          String             @id @db.Uuid
   periodStart DateTime           @map("period_start") @db.Date
   periodEnd   DateTime           @map("period_end") @db.Date
+  periodType  FiscalPeriodType   @default(MONTH) @map("period_type")
+  /// The fiscal year this period belongs to, labelled by the CALENDAR YEAR
+  /// IT STARTS IN — Bangladesh's statutory year runs July–June, so every
+  /// period from 2026-07-01 to 2027-06-30 carries `fiscalYear = 2026`.
+  ///
+  /// Nullable because it is the grid's grouping key, not a property of any
+  /// date range: a row created outside `CloseService.openFiscalYear` (an
+  /// ad-hoc period, a fixture) genuinely does not belong to a generated
+  /// grid, and inventing a year for it would let the year-end rollforward
+  /// treat it as a year's final period when nobody ever opened that year.
+  /// `rollForwardYearEnd` requires it and says so.
+  fiscalYear  Int?               @map("fiscal_year")
   status      FiscalPeriodStatus @default(OPEN)
-  lockedAt    DateTime?          @map("locked_at") @db.Timestamptz(3)
+
+  /// Set together with `status = CLOSED` by `postClosingEntries`, and cleared
+  /// on a reopen. Distinct from `lockedAt`: a period can sit CLOSED —
+  /// verified, but not yet permanently sealed — for as long as the founder
+  /// wants, and "when were the closing entries posted" and "when was this
+  /// sealed" are different questions the audit answers separately.
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(3)
+  closedByFounderId String?   @map("closed_by_founder_id") @db.Uuid
+  lockedAt          DateTime? @map("locked_at") @db.Timestamptz(3)
+  lockedByFounderId String?   @map("locked_by_founder_id") @db.Uuid
+
+  /// FR-144 requires a reopen to record actor and reason. Both were already
+  /// written to the audit trail as a `close.periodReopened` event and NOWHERE
+  /// ELSE — so the period itself could not say it had ever been reopened, and
+  /// anyone reading the row had to go and find the event to learn that the
+  /// figures behind it had been touched. These two carry the last reopen on
+  /// the row; the audit chain remains the full, ordered history.
+  reopenedAt   DateTime? @map("reopened_at") @db.Timestamptz(3)
+  reopenReason String?   @map("reopen_reason")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  closeRuns ClosePeriodRun[]
+
   @@unique([periodStart, periodEnd])
+  @@index([fiscalYear, periodStart])
   @@map("fiscal_periods")
 }
 
@@ -360,8 +594,6 @@ enum JournalEntryType {
   EXPENSE
   CAPITAL_CONTRIBUTION
   CAPITAL_RETURN
-  PROFIT_ALLOCATION
-  LOSS_ALLOCATION
   PROFIT_WITHDRAWAL
   FORMAL_EQUITY_ADJUSTMENT
   TRANSFER
@@ -371,6 +603,13 @@ enum JournalEntryType {
   FOUNDER_LOAN_REPAYMENT
   OPENING_BALANCE
   REVERSAL
+
+  /// The hand-written multi-line entry (FR-40) — the one posting path whose
+  /// lines the caller chooses. It is on Trigger 2's allow-list because such
+  /// an entry may legitimately touch equity; see
+  /// 20260817150000_manual_journal_entry_type for that, and for the recorded
+  /// decision on whether the WD-02/BR-25 equity floors bind it (they do not).
+  MANUAL_JOURNAL
 }
 
 model JournalEntry {
@@ -398,17 +637,52 @@ model JournalEntry {
   /// per Architecture EQ-01.
   reason String?
 
+  /// An ADJUSTING entry — an accrual, a prepaid release, deferred-revenue
+  /// recognition, depreciation, amortization, an inventory adjustment
+  /// (AC-186, TR-ADJ-02). Adjusting entries precede closing entries and are
+  /// what separates the unadjusted from the adjusted trial balance (AC-079).
+  isAdjusting Boolean @default(false) @map("is_adjusting")
+
+  /// Which action or engine produced this entry (FR-46: "Every entry states
+  /// its origin"). Free-form `sourceType`/`sourceId` rather than a dozen
+  /// nullable FKs, because the producers are open-ended — an invoice, a bill,
+  /// a depreciation schedule row, a migration batch — and a polymorphic pair
+  /// is the same trade-off already accepted for EntityTag.
+  ///
+  /// TR-TXN-04 also relies on it: an action producing MORE THAN ONE entry
+  /// (the perpetual sale's revenue entry plus its cost entry) links them by
+  /// a shared sourceType/sourceId so they can be reversed together.
+  sourceType String? @map("source_type")
+  sourceId   String? @map("source_id") @db.Uuid
+
+  /// A CLOSING entry — one of the four steps that zero the temporary accounts
+  /// into equity through Income Summary (AC-184, FR-142).
+  ///
+  /// Both flags exist so the period-close workflow can post into a CLOSING
+  /// period, which Trigger 10 otherwise seals: during the close, ordinary
+  /// business postings must already be shut out while the close's own entries
+  /// still have to land.
+  isClosing Boolean @default(false) @map("is_closing")
+
   /// Set when this entry reverses another (BR-02). Unique: an entry can be
   /// reversed at most once.
   reversalOfEntryId String?       @unique @map("reversal_of_entry_id") @db.Uuid
   reversalOfEntry   JournalEntry? @relation("Reversal", fields: [reversalOfEntryId], references: [id])
   reversedByEntry   JournalEntry? @relation("Reversal")
 
-  /// Set on a PROFIT_ALLOCATION/LOSS_ALLOCATION entry, pointing back to the
-  /// REVENUE/EXPENSE entry that triggered it (Architecture §7.3's
-  /// continuous, per-transaction sweep). Used by Trigger 4 to enforce
-  /// atomic reversal (BR-26): reversing the source entry must also reverse
-  /// this one, in the same transaction.
+  /// The generic "this entry was derived from that one" link: set on a
+  /// derived entry, pointing back at the entry that caused it. Used by
+  /// Trigger 4 to enforce atomic reversal (BR-26): reversing the source
+  /// entry must also reverse this one, in the same transaction.
+  ///
+  /// It has NO producer at the moment. Its original writer was the 50/50
+  /// Profit/Loss Allocation sweep, retired in
+  /// 20260817130000_retire_fifty_fifty_profit_allocation because two engines
+  /// were draining the same Income Summary. The column, the relation and
+  /// Trigger 4 all stay: the trigger's body is entry-type-agnostic, so the
+  /// rule holds for whatever writes this next. The relation name
+  /// `AllocationSweep` is kept only because renaming a Prisma relation
+  /// rewrites every generated type for no behavioural gain.
   sourceEntryId   String?       @unique @map("source_entry_id") @db.Uuid
   sourceEntry     JournalEntry? @relation("AllocationSweep", fields: [sourceEntryId], references: [id])
   allocationEntry JournalEntry? @relation("AllocationSweep")
@@ -418,6 +692,15 @@ model JournalEntry {
   /// Set only when this entry is the one a Receipt (Client Due,
   /// Architecture §14.1) posted atomically with — the inverse side of
   /// Receipt.journalEntryId's unique FK.
+  invoiceIssue        Invoice?             @relation("InvoiceIssue")
+  billRecord          Bill?                @relation("BillRecord")
+  creditNote          CreditNote?          @relation("CreditNotePosting")
+  prepaidSource       PrepaidItem?         @relation("PrepaidSource")
+  deferredSource      DeferredRevenueItem? @relation("DeferredSource")
+  adjustmentPosting   AdjustmentSchedule?  @relation("AdjustmentPosting")
+  loanDrawdown        Loan?                @relation("LoanDrawdown")
+  loanSchedulePosting LoanSchedule?        @relation("LoanSchedulePosting")
+
   receipt Receipt?
 
   /// Set only when this entry is the one a Payment (Vendor Due,
@@ -452,6 +735,21 @@ model JournalEntry {
   /// side of MoneyDeposit.journalEntryId's unique FK.
   moneyDeposit MoneyDeposit?
 
+  /// Every date-bounded read of the ledger goes through this column and
+  /// nothing indexed it: the P&L and as-of-date reports, the timeline,
+  /// and the journal list's keyset page (`orderBy: [{ entryDate: 'desc'
+  /// }, { id: 'desc' }]` plus its `gte`/`lte` range filter in
+  /// journal.repository.ts). Without an index each of those is a full
+  /// scan of a table that only ever grows — the journal is append-only
+  /// (BR-02), so rows are never reclaimed.
+  @@index([entryDate])
+  /// Equality filter on a low-cardinality enum
+  /// (`JournalQueryFilters.entryType`, exposed by both the journal list
+  /// and the timeline). Cheap to maintain, and it lets the narrow
+  /// single-type reads — a REVERSAL audit, or the close reading back its
+  /// own FORMAL_EQUITY_ADJUSTMENT entries — skip the rest of the journal
+  /// instead of scanning it.
+  @@index([entryType])
   @@map("journal_entries")
 }
 
@@ -482,6 +780,12 @@ model JournalLine {
 
   reconciliationMatches ReconciliationMatch[]
 
+  /// The hottest lookup in the system: every entry read is
+  /// `include: { lines: true }`, i.e. fetch all lines for one parent
+  /// entry. Postgres does not index a foreign key automatically, so
+  /// until now each of those reads — and every cascading FK check on
+  /// journal_entries — scanned journal_lines end to end.
+  @@index([journalEntryId])
   @@index([accountId])
   @@index([moneyAccountId])
   @@index([founderId])
@@ -980,11 +1284,29 @@ model Client {
   /// DECISIONS.md 2026-08-09).
   notesUpdatedAt DateTime? @map("notes_updated_at") @db.Timestamptz(3)
 
+  /// FR-70 — payment terms, in days from an invoice's issue date. Default
+  /// 15 for the reason recorded on Vendor.paymentTermDays: it is what BR-10
+  /// has always done, and this column governs rows that already exist.
+  paymentTermDays Int @default(15) @map("payment_term_days")
+
+  /// FR-70 — credit limit. NULL means NO LIMIT (see Vendor.creditLimit).
+  ///
+  /// Stored, surfaced as a warning, never enforced as a refusal (ratified
+  /// 2026-08-17). A credit limit is a POLICY, not a physical impossibility:
+  /// the money floor refuses because the cash genuinely is not there, while
+  /// a customer exceeding their limit is a business judgement. An accounting
+  /// system that will not record something that actually happened pushes the
+  /// user to record it wrongly somewhere else, and that is the workaround
+  /// that corrupts books.
+  creditLimit Decimal? @map("credit_limit") @db.Decimal(18, 2)
+
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   deals    Deal[]
   invoices Invoice[]
+
+  deferredRevenueItems DeferredRevenueItem[]
 
   @@map("clients")
 }
@@ -1037,11 +1359,28 @@ model Invoice {
   createdByFounderId String  @map("created_by_founder_id") @db.Uuid
   createdByFounder   Founder @relation("InvoiceCreator", fields: [createdByFounderId], references: [id])
 
+  /// THE ACCRUAL CHANGE (C-05, AC-085, AC-104). Set when the invoice is
+  /// issued: debit Accounts Receivable, credit revenue (and credit
+  /// TAX_PAYABLE for the VAT portion). Before this, an invoice was a
+  /// subledger record that never touched the ledger and revenue was
+  /// recognized at CASH RECEIPT — which is why AR carried no balance and no
+  /// correct Balance Sheet was possible.
+  ///
+  /// Nullable, unlike Receipt.journalEntryId which is mandatory, for two
+  /// reasons: every invoice that existed before the conversion has none
+  /// until the backfill posts one, and a DRAFT invoice legitimately has not
+  /// been issued yet. Unique — one invoice, at most one issuing entry.
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("InvoiceIssue", fields: [journalEntryId], references: [id])
+
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   lines    InvoiceLine[]
   receipts Receipt[]
+
+  receiptAllocations ReceiptAllocation[]
+  creditNotes        CreditNote[]
 
   @@index([clientId])
   @@index([dealId])
@@ -1064,6 +1403,15 @@ model InvoiceLine {
   unitPrice   Decimal? @map("unit_price") @db.Decimal(18, 2)
   amount      Decimal  @db.Decimal(18, 2)
 
+  /// Per-line revenue account (Phase 3.4). Nullable and falling back to
+  /// `Invoice.revenueAccountId`: one revenue account per INVOICE was the V1
+  /// shape, and every pre-existing line must stay valid without a backfill.
+  /// A line that sets this overrides the invoice-level account, which is
+  /// what lets one invoice split across several revenue categories.
+  revenueAccountId String?  @map("revenue_account_id") @db.Uuid
+  revenueAccount   Account? @relation("InvoiceLineRevenue", fields: [revenueAccountId], references: [id])
+
+  @@index([invoiceId])
   @@map("invoice_lines")
 }
 
@@ -1106,6 +1454,8 @@ model Receipt {
   createdByFounder   Founder @relation("ReceiptRecorder", fields: [createdByFounderId], references: [id])
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  allocations ReceiptAllocation[]
 
   @@index([invoiceId])
   @@map("receipts")
@@ -1325,7 +1675,45 @@ model BillNumberCounter {
 model Vendor {
   id          String  @id @db.Uuid
   name        String
+  /// Pre-parity free-text contact field — kept as-is, never migrated away,
+  /// exactly as Client.contactInfo was when the structured fields landed
+  /// there.
   contactInfo String? @map("contact_info")
+
+  /// FR-80 parity with Client (20260817160000). A vendor had a name and one
+  /// free-text field while a client had six structured ones; FR-80 says
+  /// vendors mirror customers, and it was about 30% true.
+  companyName    String?   @map("company_name")
+  phone          String?
+  email          String?
+  address        String?
+  logoUrl        String?   @map("logo_url")
+  notes          String?
+  /// Set by the service whenever `notes` changes — same convention, and the
+  /// same honest limit, as Client.notesUpdatedAt: the only "history" a
+  /// single overwritable field can offer.
+  notesUpdatedAt DateTime? @map("notes_updated_at") @db.Timestamptz(3)
+
+  /// FR-70/FR-80 — payment terms, in days from the document date.
+  ///
+  /// Default 15, not 30. Net 30 is the commoner commercial default and the
+  /// PRD's own illustration, but this column also decides what happens to
+  /// rows that already exist, and BR-10 has issued every invoice at issue +
+  /// 15 since the beginning. Ratified 2026-08-17: 15 preserves today's
+  /// behaviour, so no aging bucket moves and nothing currently overdue
+  /// silently stops being overdue. A business that wants Net 30 sets it;
+  /// nothing is re-dated retrospectively.
+  paymentTermDays Int @default(15) @map("payment_term_days")
+
+  /// FR-70/FR-80 — credit limit. NULL means NO LIMIT, which is why it is
+  /// nullable rather than defaulted: "no limit agreed" and "a limit of
+  /// zero, cash only" are different commercial facts and must not collapse
+  /// into one another.
+  ///
+  /// A credit limit is a POLICY, not a physical impossibility (ratified
+  /// 2026-08-17) — the service warns and records rather than refusing. See
+  /// the note on Client.creditLimit for why that distinction matters.
+  creditLimit Decimal? @map("credit_limit") @db.Decimal(18, 2)
 
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -1372,11 +1760,19 @@ model Bill {
   createdByFounderId String  @map("created_by_founder_id") @db.Uuid
   createdByFounder   Founder @relation("BillCreator", fields: [createdByFounderId], references: [id])
 
+  /// The payables mirror of Invoice.journalEntryId (AC-086, AC-110): set
+  /// when the bill is recorded — credit Accounts Payable, debit the expense
+  /// category. Same nullability reasoning.
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("BillRecord", fields: [journalEntryId], references: [id])
+
   archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   lines    BillLine[]
   payments Payment[]
+
+  paymentAllocations PaymentAllocation[]
 
   @@index([vendorId])
   @@map("bills")
@@ -1418,6 +1814,8 @@ model Payment {
   createdByFounder   Founder @relation("PaymentRecorder", fields: [createdByFounderId], references: [id])
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  allocations PaymentAllocation[]
 
   @@index([billId])
   @@map("payments")
@@ -1555,7 +1953,7 @@ model RecurringItemRenewal {
 // AssetRegisterService by rejecting a second call, not by a DB
 // constraint beyond this column's own uniqueness). Gain/loss posts to
 // two SEPARATE accounts (founder decision: no netting) — see seed.ts
-// for `Gain on Asset Disposal` (OTHER, credit-normal) and
+// for `Gain on Asset Disposal` (REVENUE, non-operating, credit-normal) and
 // `Loss on Asset Disposal` (EXPENSE, debit-normal).
 //
 // Category (Equipment/Furniture/Electronics/Vehicle/Other) is pure
@@ -1719,4 +2117,353 @@ model Document {
 
   @@index([linkedEntityType, linkedEntityId])
   @@map("documents")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ACCRUAL SETTLEMENT — allocations (Phase 3.3, FR-73, FR-82)
+//
+// N-FOS modelled one receipt against exactly one invoice (`Receipt.invoiceId`)
+// and one payment against exactly one bill. That cannot express the two
+// commonest real settlements: a single payment covering several invoices, and
+// a single invoice settled by several payments over time.
+//
+// The one-to-one columns are KEPT and are still authoritative for every
+// receipt that has no allocation rows — nothing pre-existing has to be
+// migrated for the register to keep working. An allocation set, when present,
+// is the finer-grained truth; the invariant is that allocations for a receipt
+// sum to no more than that receipt's amount.
+// ─────────────────────────────────────────────────────────────
+
+model ReceiptAllocation {
+  id        String  @id @db.Uuid
+  receiptId String  @map("receipt_id") @db.Uuid
+  receipt   Receipt @relation(fields: [receiptId], references: [id])
+  invoiceId String  @map("invoice_id") @db.Uuid
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  /// How much of this receipt settles this invoice. Positive; the service
+  /// layer enforces that the sum across a receipt never exceeds its amount
+  /// and never exceeds the invoice's own outstanding balance.
+  amountApplied Decimal @map("amount_applied") @db.Decimal(18, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([receiptId, invoiceId])
+  @@index([invoiceId])
+  @@map("receipt_allocations")
+}
+
+model PaymentAllocation {
+  id        String  @id @db.Uuid
+  paymentId String  @map("payment_id") @db.Uuid
+  payment   Payment @relation(fields: [paymentId], references: [id])
+  billId    String  @map("bill_id") @db.Uuid
+  bill      Bill    @relation(fields: [billId], references: [id])
+
+  amountApplied Decimal @map("amount_applied") @db.Decimal(18, 2)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([paymentId, billId])
+  @@index([billId])
+  @@map("payment_allocations")
+}
+
+/// Bad debt write-off and sales credits (FR-74, FR-77, AC-109, AC-105a).
+/// A credit note reduces what a customer owes without cash moving: debit Bad
+/// Debt Expense (write-off) or Sales Returns/Discounts (a credit), credit
+/// Accounts Receivable. Always posts — `journalEntryId` is mandatory and
+/// unique, the same discipline as Receipt.
+model CreditNote {
+  id        String  @id @db.Uuid
+  invoiceId String  @map("invoice_id") @db.Uuid
+  invoice   Invoice @relation(fields: [invoiceId], references: [id])
+
+  noteDate DateTime       @map("note_date") @db.Date
+  amount   Decimal        @db.Decimal(18, 2)
+  kind     CreditNoteKind
+  /// Mandatory in the service layer — a write-off without a stated reason is
+  /// exactly the entry an auditor asks about first (same convention as
+  /// Invoice.vatExemptReason and FORMAL_EQUITY_ADJUSTMENT.reason).
+  reason   String
+
+  journalEntryId String       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry @relation("CreditNotePosting", fields: [journalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("CreditNoteCreator", fields: [createdByFounderId], references: [id])
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([invoiceId])
+  @@map("credit_notes")
+}
+
+enum CreditNoteKind {
+  /// The customer will never pay — debit Bad Debt Expense (AC-109, FR-77).
+  BAD_DEBT_WRITE_OFF
+  /// Goods or services returned/credited — debit Sales Returns (AC-105a).
+  SALES_RETURN
+  /// A discount granted after invoicing — debit Sales Discounts (AC-105c).
+  SALES_DISCOUNT
+}
+
+// ─────────────────────────────────────────────────────────────
+// ADJUSTMENTS — prepaid, deferred revenue, accruals (Phase 4.2, M14)
+//
+// AC-186: adjusting entries precede closing entries, and they are what makes
+// a period's statements truthful rather than merely arithmetically balanced.
+//
+// These registers are a DELIBERATE, DOCUMENTED EXCEPTION to principle A2
+// ("no stored balances"), and the reason matters: a release schedule is not
+// derived FROM the ledger, it is a forward-looking plan that PRODUCES ledger
+// entries. There is nothing in the journal to re-derive it from until it has
+// already posted. Same exception, same reasoning, as DepreciationSchedule.
+// ─────────────────────────────────────────────────────────────
+
+enum AdjustmentItemType {
+  PREPAID_EXPENSE
+  DEFERRED_REVENUE
+  LOAN_INTEREST
+}
+
+enum AdjustmentStatus {
+  SCHEDULED
+  POSTED
+  /// Cancelled before posting — never deleted, so the plan stays auditable.
+  SKIPPED
+}
+
+/// Cash paid before the benefit is received (AC-090): an ASSET consumed into
+/// expense over the coverage period. Twelve months of insurance paid in
+/// advance is one prepaid item and twelve schedule rows.
+model PrepaidItem {
+  id          String  @id @db.Uuid
+  description String
+  totalAmount Decimal @map("total_amount") @db.Decimal(18, 2)
+
+  coverageStart DateTime @map("coverage_start") @db.Date
+  coverageEnd   DateTime @map("coverage_end") @db.Date
+  /// Number of equal periods the amount is released over (F-43:
+  /// prepaid release per period = amount / periods covered).
+  periodCount   Int      @map("period_count")
+
+  /// Resolved at creation and STORED rather than re-resolved at each release:
+  /// if the chart changes mid-schedule, every remaining release must still
+  /// land in the same pair of accounts the first one did, or the item never
+  /// nets to zero.
+  prepaidAccountId String  @map("prepaid_account_id") @db.Uuid
+  prepaidAccount   Account @relation("PrepaidAsset", fields: [prepaidAccountId], references: [id])
+  expenseAccountId String  @map("expense_account_id") @db.Uuid
+  expenseAccount   Account @relation("PrepaidExpense", fields: [expenseAccountId], references: [id])
+
+  /// The entry that CREATED the prepaid asset (debit Prepaid, credit money).
+  sourceJournalEntryId String?       @unique @map("source_journal_entry_id") @db.Uuid
+  sourceJournalEntry   JournalEntry? @relation("PrepaidSource", fields: [sourceJournalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("PrepaidCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("prepaid_items")
+}
+
+/// Cash received before delivery (AC-091): a LIABILITY recognized into
+/// revenue as it is earned. The exact mirror of PrepaidItem across two
+/// parties in the same arrangement (AC-092).
+model DeferredRevenueItem {
+  id          String  @id @db.Uuid
+  description String
+  totalAmount Decimal @map("total_amount") @db.Decimal(18, 2)
+
+  coverageStart DateTime @map("coverage_start") @db.Date
+  coverageEnd   DateTime @map("coverage_end") @db.Date
+  periodCount   Int      @map("period_count")
+
+  deferredAccountId String  @map("deferred_account_id") @db.Uuid
+  deferredAccount   Account @relation("DeferredLiability", fields: [deferredAccountId], references: [id])
+  revenueAccountId  String  @map("revenue_account_id") @db.Uuid
+  revenueAccount    Account @relation("DeferredRevenue", fields: [revenueAccountId], references: [id])
+
+  clientId String? @map("client_id") @db.Uuid
+  client   Client? @relation(fields: [clientId], references: [id])
+
+  sourceJournalEntryId String?       @unique @map("source_journal_entry_id") @db.Uuid
+  sourceJournalEntry   JournalEntry? @relation("DeferredSource", fields: [sourceJournalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("DeferredCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("deferred_revenue_items")
+}
+
+/// One period's slice of a prepaid release, deferred-revenue recognition, or
+/// loan interest accrual. Polymorphic over `itemType`/`itemId` for the same
+/// reason JournalEntry.sourceType is: the producers are open-ended.
+model AdjustmentSchedule {
+  id       String             @id @db.Uuid
+  itemType AdjustmentItemType @map("item_type")
+  itemId   String             @map("item_id") @db.Uuid
+
+  periodNumber Int      @map("period_number")
+  periodStart  DateTime @map("period_start") @db.Date
+  periodEnd    DateTime @map("period_end") @db.Date
+  amount       Decimal  @db.Decimal(18, 2)
+
+  status AdjustmentStatus @default(SCHEDULED)
+
+  /// Set when this row posts. Its presence is what makes the job idempotent
+  /// (TR-JOB-01): a release that has already produced an entry can never
+  /// produce a second one.
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("AdjustmentPosting", fields: [journalEntryId], references: [id])
+  postedAt       DateTime?     @map("posted_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([itemType, itemId, periodNumber])
+  @@index([status, periodEnd])
+  @@map("adjustment_schedules")
+}
+
+// ─────────────────────────────────────────────────────────────
+// LOANS (Phase 4.10, FR-134, M14)
+//
+// Pulled forward from Phase 10 because the BALANCE SHEET depends on it:
+// AC-154/FR-151 require a term loan to be split into the next twelve months
+// of principal (CURRENT) and the remainder (LONG-TERM). Shipping a Balance
+// Sheet without the split presents every term loan wholly as long-term —
+// current liabilities understated, current ratio overstated, and no flag
+// telling the reader.
+// ─────────────────────────────────────────────────────────────
+
+model Loan {
+  id         String @id @db.Uuid
+  lenderName String @map("lender_name")
+
+  principal    Decimal @db.Decimal(18, 2)
+  /// Annual nominal rate as a decimal fraction (0.12 = 12% p.a.). Decimal,
+  /// never a float — a rate multiplies money, so it inherits money's rules.
+  interestRate Decimal @map("interest_rate") @db.Decimal(9, 6)
+
+  startDate  DateTime @map("start_date") @db.Date
+  termMonths Int      @map("term_months")
+
+  notesPayableAccountId    String  @map("notes_payable_account_id") @db.Uuid
+  notesPayableAccount      Account @relation("LoanPrincipal", fields: [notesPayableAccountId], references: [id])
+  interestExpenseAccountId String  @map("interest_expense_account_id") @db.Uuid
+  interestExpenseAccount   Account @relation("LoanInterestExpense", fields: [interestExpenseAccountId], references: [id])
+  interestPayableAccountId String  @map("interest_payable_account_id") @db.Uuid
+  interestPayableAccount   Account @relation("LoanInterestPayable", fields: [interestPayableAccountId], references: [id])
+
+  /// The drawdown entry (debit money location, credit Notes Payable).
+  drawdownJournalEntryId String?       @unique @map("drawdown_journal_entry_id") @db.Uuid
+  drawdownJournalEntry   JournalEntry? @relation("LoanDrawdown", fields: [drawdownJournalEntryId], references: [id])
+
+  createdByFounderId String  @map("created_by_founder_id") @db.Uuid
+  createdByFounder   Founder @relation("LoanCreator", fields: [createdByFounderId], references: [id])
+
+  archivedAt DateTime? @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  schedule LoanSchedule[]
+
+  @@map("loans")
+}
+
+model LoanSchedule {
+  id     String @id @db.Uuid
+  loanId String @map("loan_id") @db.Uuid
+  loan   Loan   @relation(fields: [loanId], references: [id])
+
+  periodNumber Int      @map("period_number")
+  dueDate      DateTime @map("due_date") @db.Date
+
+  principalPortion Decimal @map("principal_portion") @db.Decimal(18, 2)
+  interestPortion  Decimal @map("interest_portion") @db.Decimal(18, 2)
+  /// Principal still outstanding AFTER this period's payment. This is the
+  /// column the current-vs-long-term split (F-42) reads.
+  closingBalance   Decimal @map("closing_balance") @db.Decimal(18, 2)
+
+  status AdjustmentStatus @default(SCHEDULED)
+
+  journalEntryId String?       @unique @map("journal_entry_id") @db.Uuid
+  journalEntry   JournalEntry? @relation("LoanSchedulePosting", fields: [journalEntryId], references: [id])
+  postedAt       DateTime?     @map("posted_at") @db.Timestamptz(3)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([loanId, periodNumber])
+  @@index([dueDate])
+  @@map("loan_schedules")
+}
+
+// ─────────────────────────────────────────────────────────────
+// PERIOD CLOSE (Phase 4.5–4.8, M15)
+// ─────────────────────────────────────────────────────────────
+
+enum CloseRunStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum ChecklistItemStatus {
+  PENDING
+  BLOCKED
+  COMPLETE
+  /// Explicitly waived by a user, with a reason. Distinct from COMPLETE so a
+  /// close that skipped a step never reads as one that performed it.
+  SKIPPED
+}
+
+model ClosePeriodRun {
+  id             String       @id @db.Uuid
+  fiscalPeriodId String       @map("fiscal_period_id") @db.Uuid
+  fiscalPeriod   FiscalPeriod @relation(fields: [fiscalPeriodId], references: [id])
+
+  status CloseRunStatus @default(IN_PROGRESS)
+
+  startedAt   DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  startedByFounderId String  @map("started_by_founder_id") @db.Uuid
+  startedByFounder   Founder @relation("CloseStarter", fields: [startedByFounderId], references: [id])
+
+  /// The post-close verification result (TR-CLO-01), stored so a completed
+  /// close can be shown to have been checked rather than merely asserted.
+  verificationResult Json? @map("verification_result")
+
+  items CloseChecklistItem[]
+
+  @@index([fiscalPeriodId])
+  @@map("close_period_runs")
+}
+
+model CloseChecklistItem {
+  id         String         @id @db.Uuid
+  closeRunId String         @map("close_run_id") @db.Uuid
+  closeRun   ClosePeriodRun @relation(fields: [closeRunId], references: [id])
+
+  /// Stable machine key (`RECONCILE_MONEY_LOCATIONS`, `POST_ADJUSTMENTS`…)
+  /// so the UI and the engine agree without matching on prose.
+  itemKey  String              @map("item_key")
+  label    String
+  sequence Int
+  status   ChecklistItemStatus @default(PENDING)
+
+  /// Why this step cannot proceed, in the user's language (FR-140: "Each
+  /// step shows status and blockers").
+  blockerReason String? @map("blocker_reason")
+  skipReason    String? @map("skip_reason")
+
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  @@unique([closeRunId, itemKey])
+  @@map("close_checklist_items")
 }

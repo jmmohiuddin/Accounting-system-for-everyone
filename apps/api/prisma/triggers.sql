@@ -1,13 +1,47 @@
 -- N-FOS — Ledger Integrity Triggers
 --
--- STAGED SQL, NOT YET APPLIED. This is Step 1 (Database Schema) design work
--- for Phase 1A. It will be inserted into the real migration file generated
--- by `prisma migrate dev --create-only` once a live PostgreSQL instance is
--- available (Step 2 — subject to the Migration Review Rule, Development
--- Specification §"Migration Review Rule": generated, reviewed, approved,
--- only then applied — never a blind apply), then verified with real
--- inserts (Step 3) before this file is deleted and its content lives only
--- in the applied migration.
+-- ┌───────────────────────────────────────────────────────────────────────┐
+-- │ STATUS: APPLIED. This file is REFERENCE, not a pending change.        │
+-- └───────────────────────────────────────────────────────────────────────┘
+--
+-- This header previously read "STAGED SQL, NOT YET APPLIED", describing
+-- itself as design work waiting to be pasted into a migration. That claim
+-- was stale, and because every integrity guarantee in this system is
+-- described as database-enforced, a reader could not tell whether ANY of
+-- them were actually in force. It was raised as audit finding AUD-02 and
+-- required by TR-DB-02 to be settled before anything further depended on
+-- trigger enforcement.
+--
+-- Settled by direct query against the live database on 2026-08-17:
+--
+--   SELECT t.tgname, c.relname, t.tgdeferrable, t.tginitdeferred, t.tgenabled
+--     FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
+--    WHERE NOT t.tgisinternal;
+--
+-- All ten trigger objects (Triggers 1–9; Trigger 5 is two objects, one per
+-- table) are present and enabled, with `tgdeferrable`/`tginitdeferred` true
+-- on exactly Triggers 1 and 4, and all eight ERRCODEs P0001–P0008 are raised
+-- by applied migrations. They live in:
+--
+--   20260717200419_phase_1a_core_ledger    Triggers 1–6
+--   20260720124815_audit_trail_hash_chain  Trigger 7
+--   20260723020303_client_due_engine       Trigger 8
+--   20260723042248_vendor_due_engine       Trigger 9
+--
+-- The applied migrations are the authority. This file is kept rather than
+-- deleted because roughly a dozen sites across the schema, services, tests
+-- and docs cite it as the canonical explanation of WHY each trigger is
+-- shaped as it is, and that reasoning exists nowhere else. Any change to a
+-- trigger must be made as a new migration; editing this file changes
+-- nothing at runtime.
+--
+-- One behaviour discovered while verifying the above, which matters to
+-- anyone reading the two DEFERRED triggers here: Prisma does not throw when
+-- a deferred constraint trigger rejects at COMMIT — it logs
+-- "transaction failed to commit" and resolves normally, so the caller is
+-- told the write succeeded while nothing was written. Every Unit of Work
+-- therefore forces the check inside the transaction; see
+-- src/repositories/shared/serializable-write.ts.
 --
 -- Prisma's schema.prisma cannot author triggers (Development Specification
 -- §2.2) — this file is authored by hand, reviewed here, then pasted into
@@ -107,24 +141,47 @@ CREATE CONSTRAINT TRIGGER trg_1_journal_balance
 -- the permitted types. OPENING_BALANCE and REVERSAL are included because
 -- (a) OPENING_BALANCE may seed 3300 Retained Earnings at setup time, and
 -- (b) REVERSAL must be able to undo a prior equity-touching entry.
+--
+-- The list is SEVEN types. MANUAL_JOURNAL (20260817150000) is the newest
+-- member: the hand-written multi-line entry (FR-40) may legitimately
+-- reclassify between equity accounts, and it is admitted on the same
+-- grounds as FORMAL_EQUITY_ADJUSTMENT — a deliberate, reasoned movement,
+-- whose service makes `reason` mandatory. That migration also records the
+-- decision NOT to extend Trigger 3's WD-02/BR-25 equity floors to it, and
+-- the alternative reading, in full; read it before changing either.
+--
+-- The six that preceded it were not the original eight: PROFIT_ALLOCATION and
+-- LOSS_ALLOCATION were removed when the 50/50 profit sweep was retired
+-- (PRD §11.6 supersedes the old fixed two-founder rule). They were on the
+-- list for one reason — they were the types that sweep posted — and with
+-- it gone nothing writes either. Leaving them would have left a door into
+-- the per-founder equity accounts that only the retired engine ever walked
+-- through, which is exactly how a period's profit could reach equity
+-- twice.
+--
+-- This rule became materially more load-bearing when account 3900 (P&L
+-- Summary) was retyped from OTHER to EQUITY: the closing entries now pass
+-- through here, and they are admitted only because they post as
+-- FORMAL_EQUITY_ADJUSTMENT. Income Summary is an EQUITY account whose only
+-- legitimate writer is the close, and this list is what makes that true.
 -- ═══════════════════════════════════════════════════════════════════════
 
 CREATE OR REPLACE FUNCTION enforce_equity_change_rule()
 RETURNS TRIGGER AS $$
 DECLARE
   acct_type  "AccountType";
-  entry_type "JournalEntryType";
+  entry_type TEXT;
 BEGIN
   SELECT type INTO acct_type FROM accounts WHERE id = NEW.account_id;
 
   IF acct_type = 'EQUITY' THEN
-    SELECT je.entry_type INTO entry_type
+    SELECT je.entry_type::text INTO entry_type
       FROM journal_entries je WHERE je.id = NEW.journal_entry_id;
 
     IF entry_type NOT IN (
-      'CAPITAL_CONTRIBUTION', 'CAPITAL_RETURN', 'PROFIT_ALLOCATION',
-      'LOSS_ALLOCATION', 'PROFIT_WITHDRAWAL', 'FORMAL_EQUITY_ADJUSTMENT',
-      'OPENING_BALANCE', 'REVERSAL'
+      'CAPITAL_CONTRIBUTION', 'CAPITAL_RETURN', 'PROFIT_WITHDRAWAL',
+      'FORMAL_EQUITY_ADJUSTMENT', 'OPENING_BALANCE', 'REVERSAL',
+      'MANUAL_JOURNAL'
     ) THEN
       RAISE EXCEPTION 'BR-24 violation: entry type % may not post to equity account % (Equity Change Rule)',
         entry_type, NEW.account_id
