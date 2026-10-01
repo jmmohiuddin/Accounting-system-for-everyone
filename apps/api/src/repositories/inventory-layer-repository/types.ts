@@ -75,6 +75,12 @@ export interface InventoryLayerRepository {
    * requires the valuation report to show. */
   findAllLayers(productId: string): Promise<InventoryLayer[]>;
 
+  /** The named layers in ONE query — consumption history rendering, where
+   * one movement may have swept many layers and a query per layer would be
+   * a round trip per row. Order is not meaningful here: callers look the
+   * results up by id, they do not iterate them in sequence. */
+  findByIds(ids: string[]): Promise<InventoryLayer[]>;
+
   /**
    * Takes quantity and cost out of one layer.
    *

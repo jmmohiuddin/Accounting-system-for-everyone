@@ -61,6 +61,13 @@ export class PrismaInventoryLayerRepository implements InventoryLayerRepository 
     });
   }
 
+  async findByIds(ids: string[]): Promise<InventoryLayer[]> {
+    if (ids.length === 0) return [];
+    return this.db.inventoryLayer.findMany({
+      where: { id: { in: ids } },
+    });
+  }
+
   async consume(layerId: string, data: ConsumeLayerData): Promise<boolean> {
     // ONE statement: the condition and the decrement cannot be separated by
     // another transaction. `updateMany` rather than `update` because a
